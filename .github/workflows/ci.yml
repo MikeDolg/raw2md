@@ -2,7 +2,7 @@ name: CI
 
 on:
   # No test reads these paths, and docs.yml lints the Markdown. A run holds
-  # eight runners for minutes, and the next push queues behind it.
+  # ten runners for minutes, and the next push queues behind it.
   # tests/corpus/ Markdown is absent on purpose: the fast layer reads it. A
   # new top-level folder joins the list only if no test reads it. The list is
   # written twice: GitHub Actions does not resolve YAML anchors.
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         include:
           - os: ubuntu-24.04
             python: "3.12"
