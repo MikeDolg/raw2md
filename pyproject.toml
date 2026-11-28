@@ -105,7 +105,7 @@ dependencies = [
     "tokenizers>=0.23.1,<0.24",
     # The range holds the one minor release that the engine output is checked
     # on. tool.uv.sources picks the CUDA build of this direct requirement.
-    "torch>=2.14,<2.15",
+    "torch>=2.15,<2.16",
     # raw2md imports tqdm as well.
     "tqdm>=4.66.1,<5",
     # 5.10 is the first release outside the published security advisories.
@@ -125,16 +125,16 @@ Changelog = "https://github.com/MikeDolg/raw2md/blob/main/CHANGELOG.md"
 [tool.uv]
 package = true
 
-# The CUDA 13.0 build of torch on 64-bit x86 only. Linux says `x86_64`,
+# The CUDA 13.2 build of torch on 64-bit x86 only. Linux says `x86_64`,
 # Windows `AMD64`. ARM targets carry no NVIDIA GPU and take the default wheel.
 [[tool.uv.index]]
-name = "pytorch-cu130"
-url = "https://download.pytorch.org/whl/cu130"
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [tool.uv.sources]
 torch = [
-    { index = "pytorch-cu130", marker = "(sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')" },
+    { index = "pytorch-cu132", marker = "(sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')" },
 ]
 
 [tool.hatch.build.targets.sdist]

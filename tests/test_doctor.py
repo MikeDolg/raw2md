@@ -17,7 +17,7 @@ from raw2md.exit_codes import ExitCode
 from raw2md.paths import models_dir, settings_file
 
 _MISSING_CMD = "definitely-not-a-real-command-xyz"
-_GPU = _CudaStatus(torch_importable=True, cuda_build="13.0", vram_mb=4096)
+_GPU = _CudaStatus(torch_importable=True, cuda_build="13.2", vram_mb=4096)
 _CPU_BUILD = _CudaStatus(torch_importable=True, cuda_build=None, vram_mb=None)
 
 
@@ -281,14 +281,14 @@ def test_cuda_status_reads_a_cpu_build(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cuda_status_reads_a_cuda_build_without_a_gpu(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "torch", _fake_torch("13.0", gpu_visible=False))
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch("13.2", gpu_visible=False))
     assert _cuda_status() == _CudaStatus(
-        torch_importable=True, cuda_build="13.0", vram_mb=None
+        torch_importable=True, cuda_build="13.2", vram_mb=None
     )
 
 
 def test_cuda_status_reads_a_visible_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "torch", _fake_torch("13.0", gpu_visible=True))
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch("13.2", gpu_visible=True))
     assert _cuda_status() == _GPU
 
 
@@ -309,20 +309,20 @@ def test_report_points_a_cpu_build_to_a_reinstall(
     out = capsys.readouterr().out
     assert "torch is a CPU build" in out
     assert "For an install from PyPI" in out
-    assert "--torch-backend cu130" in out
+    assert "--torch-backend cu132" in out
     assert "driver" not in out
 
 
 def test_report_points_a_cuda_build_without_a_gpu_to_the_driver(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    status = _CudaStatus(torch_importable=True, cuda_build="13.0", vram_mb=None)
+    status = _CudaStatus(torch_importable=True, cuda_build="13.2", vram_mb=None)
     monkeypatch.setattr("raw2md.doctor._cuda_status", lambda: status)
     write_settings(gemini_only())
     run_doctor()
     out = capsys.readouterr().out
-    assert "torch is a CUDA 13.0 build" in out
-    assert "driver supports CUDA 13.0" in out
+    assert "torch is a CUDA 13.2 build" in out
+    assert "driver supports CUDA 13.2" in out
     assert "--torch-backend" not in out
 
 
