@@ -116,6 +116,21 @@ def test_clear_root_removes_a_stopped_run_folder(tmp_path: Path) -> None:
     assert not stopped.exists()
 
 
+def test_clear_root_does_not_open_a_lock_that_is_a_link(tmp_path: Path) -> None:
+    target = tmp_path / "outside.txt"
+    target.write_bytes(b"keep me")
+    root = tmp_path / "root"
+    folder = root / "run-linked"
+    folder.mkdir(parents=True)
+    try:
+        (folder / "run.lock").symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    clear_root(root)
+    assert folder.is_dir()
+    assert target.read_bytes() == b"keep me"
+
+
 @pytest.mark.parametrize("lock_content", [None, b""])
 def test_clear_root_keeps_a_run_folder_its_owner_has_not_locked_yet(
     tmp_path: Path, lock_content: bytes | None

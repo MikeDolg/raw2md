@@ -2596,7 +2596,7 @@ def test_djvu_to_pdf_wraps_copy_failure(tmp_path: Path) -> None:
     temp_root = tmp_path / "tmp"
 
     with (
-        patch("raw2md.engines.djvu.shutil.copy2", side_effect=OSError("disk full")),
+        patch("raw2md.engines.djvu.shutil.copyfile", side_effect=OSError("disk full")),
         pytest.raises(ConversionError, match="could not stage djvu source"),
     ):
         djvu_to_pdf(source, tmp_path / "out.pdf", temp_root)

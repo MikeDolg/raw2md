@@ -217,6 +217,18 @@ def drop_log_buffer() -> None:
         buffer.close()
 
 
+def close_log_file() -> None:
+    """Close the log file, so the next run can move it once the lock is free.
+
+    Windows refuses to rename a file that another process holds open.
+    """
+    logger = logging.getLogger("raw2md")
+    for handler in logger.handlers[:]:
+        if isinstance(handler, logging.FileHandler):
+            logger.removeHandler(handler)
+            handler.close()
+
+
 def attach_log_file(keep: int) -> None:
     """Open `raw2md.log`, move the past log to `logs/old/`, and flush the buffer.
 
@@ -264,12 +276,16 @@ def _move_past_log(log_path: Path, old_dir: Path) -> None:
     modified = datetime.fromtimestamp(log_path.stat().st_mtime, tz=UTC)
     stamp = modified.astimezone().strftime(_STAMP_FORMAT)
     old_dir.mkdir(exist_ok=True)
-    target = old_dir / f"raw2md-{stamp}.log"
-    number = 2
-    while target.exists():
-        target = old_dir / f"raw2md-{stamp}-{number}.log"
-        number += 1
-    log_path.replace(target)
+    # A number above every survivor of the second: pruning may have freed the
+    # plain name while a `-N` file stays, and a reused name would sort oldest.
+    taken = [
+        int(match["number"] or 1)
+        for entry in old_dir.iterdir()
+        if (match := _OLD_LOG_PATTERN.match(entry.name)) and match["stamp"] == stamp
+    ]
+    number = max(taken, default=0) + 1
+    name = f"raw2md-{stamp}.log" if number == 1 else f"raw2md-{stamp}-{number}.log"
+    log_path.replace(old_dir / name)
 
 
 def _prune_old_logs(old_dir: Path, keep: int) -> list[str]:

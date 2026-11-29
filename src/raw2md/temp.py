@@ -162,6 +162,8 @@ def _clear_run_folder(folder: Path) -> None:
     between the two calls, so such a folder stays.
     """
     lock_path = folder / _RUN_LOCK_NAME
+    if lock_path.is_symlink():
+        return
     try:
         if lock_path.stat().st_size == 0:
             return

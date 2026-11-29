@@ -16,6 +16,7 @@ from raw2md import logging_setup
 from raw2md.logging_setup import (
     _wrap_console_message,
     attach_log_file,
+    close_log_file,
     drop_log_buffer,
     screen_info,
     setup_logging,
@@ -331,6 +332,29 @@ def test_same_second_names_get_a_suffix(
         "raw2md-20260102-030405-3.log",
         "raw2md-20260102-030405.log",
     ]
+
+
+def test_suffix_is_not_reused_after_the_plain_name_is_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    when = _local(2026, 1, 2, 3, 4, 5)
+    for _ in range(4):
+        _past_log(tmp_path, "past run\n", when)
+        setup_logging(log_file=True)
+        attach_log_file(1)
+    assert _old_names(tmp_path) == ["raw2md-20260102-030405-4.log"]
+
+
+def test_close_log_file_releases_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    _start_file_logging()
+    close_log_file()
+    handlers = logging.getLogger("raw2md").handlers
+    assert not any(isinstance(h, logging.FileHandler) for h in handlers)
+    _log_path(tmp_path).replace(tmp_path / "moved.log")
 
 
 def test_oldest_past_logs_go_first(

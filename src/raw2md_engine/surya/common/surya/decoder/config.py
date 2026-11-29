@@ -75,8 +75,10 @@ class SuryaDecoderConfig(PretrainedConfig):
         if "type" in rope_parameters:
             rope_parameters["rope_type"] = rope_parameters.pop("type")
         rope_parameters.setdefault("rope_type", "default")
-        rope_parameters["rope_theta"] = rope_theta
+        rope_parameters.setdefault("rope_theta", rope_theta)
         self.rope_parameters = rope_parameters
+        if kwargs.get("rope_parameters") is None:
+            kwargs.pop("rope_parameters", None)
 
         super().__init__(
             tie_word_embeddings=tie_word_embeddings,

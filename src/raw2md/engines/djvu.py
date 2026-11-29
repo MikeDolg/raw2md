@@ -83,7 +83,8 @@ def djvu_to_pdf(
                 work_source = resolved
             else:
                 work_source = tmp / f"input{source.suffix.lower()}"
-                shutil.copy2(resolved, work_source)
+                # Contents only: a read-only flag would block the cleanup.
+                shutil.copyfile(resolved, work_source)
             pages_dir = tmp / "pages"
             pages_dir.mkdir()
             _assemble_pdf(_ddjvu_to_tiffs(work_source, pages_dir, on_phase), dest_pdf)

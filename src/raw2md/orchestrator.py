@@ -31,6 +31,7 @@ from raw2md.llm.post.common import PostOperation
 from raw2md.lock import LockHeldError, RunLock
 from raw2md.logging_setup import (
     attach_log_file,
+    close_log_file,
     drop_log_buffer,
     screen_info,
     setup_logging,
@@ -226,6 +227,7 @@ def _under_lock(body: Callable[[], int]) -> int:
     try:
         return body()
     finally:
+        close_log_file()
         lock.release()
 
 

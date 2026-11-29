@@ -34,7 +34,7 @@ _SURYA_PREDICTORS = {
 
 # The `__init__` of this package builds the model; the builders need only a
 # plain submodule of it.
-_SURYA_PLAIN_PACKAGES = ("common.surya",)
+_SURYA_PLAIN_PACKAGES = ("common.surya", "common.surya.decoder")
 
 Loader = Callable[[str], types.ModuleType]
 

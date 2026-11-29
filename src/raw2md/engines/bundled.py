@@ -251,7 +251,7 @@ class BundledEngine(Engine):
         self._temp_root.mkdir(parents=True, exist_ok=True)
         work_dir = Path(tempfile.mkdtemp(prefix="raw2md_engine_", dir=self._temp_root))
         dest = work_dir / f"input{source.suffix.lower()}"
-        shutil.copy2(absolute, dest)
+        shutil.copyfile(absolute, dest)
         return dest, lambda: remove_tree(work_dir)
 
 
