@@ -3,6 +3,42 @@
 Each section holds the notes of one release, newest first. The GitHub release
 of the version carries the same text.
 
+## v0.4.0 - 2026-11-29
+
+### Security
+
+- Refuse the OpenRouter `:online` model variant, which turns on web search: an instruction in a document could make the model send the document text in a search query
+
+### Bug fixes
+
+- Fix four rules that change correct text, and keep the per-sample scores of MPDocBench ([#43](https://github.com/MikeDolg/raw2md/pull/43))
+- Join cut paragraphs, level headings and lists by their numbers, and keep fullwidth punctuation ([#46](https://github.com/MikeDolg/raw2md/pull/46))
+- Keep the text of formula blocks and of lines beside pictures, and drop repeated logos ([#47](https://github.com/MikeDolg/raw2md/pull/47))
+- Join tables that a page break cuts, and repair table cell lines and rows ([#48](https://github.com/MikeDolg/raw2md/pull/48))
+- Join more paragraphs and tables that the engine leaves cut ([#50](https://github.com/MikeDolg/raw2md/pull/50))
+- Join cut paragraphs in caseless scripts, drop stray spaces, and relax the table join ([#52](https://github.com/MikeDolg/raw2md/pull/52))
+- Repair attested tokens only on the text that the engine recognized ([#59](https://github.com/MikeDolg/raw2md/pull/59))
+- Re-read the bad lines of a text layer on scan pages ([#61](https://github.com/MikeDolg/raw2md/pull/61))
+- Exclude `lxml` 6.2.1, which has no Python 3.15 wheels, so that the install works on Python 3.15
+
+### Features
+
+- Add a Codex CLI provider, and crop figures in LLM-OCR ([#55](https://github.com/MikeDolg/raw2md/pull/55))
+- Add an OpenRouter provider for all LLM operations ([#58](https://github.com/MikeDolg/raw2md/pull/58))
+
+### Documentation
+
+- Drop the Python range from the `uv tool install` commands
+- Publish the 0.4.0 benchmark scores, the examples, and the video memory use of the engine
+
+### Maintenance
+
+- Share the text tests and move text rules to the cleaning ([#54](https://github.com/MikeDolg/raw2md/pull/54))
+- Move to torch 2.15 with CUDA 13.2 and support Python 3.15; the engine output changes ([#62](https://github.com/MikeDolg/raw2md/pull/62))
+- Run the install smoke test on the lowest and the highest supported Python
+
+Full changelog: <https://github.com/MikeDolg/raw2md/compare/v0.3.0...v0.4.0>
+
 ## v0.3.0 - 2026-11-06
 
 ### Bug fixes
