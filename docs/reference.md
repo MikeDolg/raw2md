@@ -410,6 +410,11 @@ base64, and a page with many photographs, drawn at 200 dpi, can weigh twice
 that. At 2000 pixels, such a page passes. With a larger `image_long_side`, the
 refusal fails the whole file.
 
+The `model` of an `openrouter_api` model cannot have the `:online` variant,
+for example `vendor/model:online`. This variant turns on web search, and an
+instruction in a document could then make the model send the document text in
+a search query. Such a model is a settings error with the code `2`.
+
 The `rpd` counter is in `~/.raw2md/state/rpd.json`, by model name, and it
 survives a restart. After a provider error `429` or `5xx`, the tool repeats the
 request several times with a growing pause.

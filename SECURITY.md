@@ -17,9 +17,14 @@ does not add a warranty or a commitment.
    commit that the release fixes. The download runs in `raw2md init`, or
    before the first PDF or DjVu conversion when files are missing. The
    document is not passed to that step.
-4. **LLM isolation.** LLM providers get no tools. The `claude_cli`
-   provider runs without tools, MCP servers, or user settings, preventing
-   document instructions from invoking those capabilities.
+4. **LLM isolation.** LLM providers get no tools, so document
+   instructions cannot invoke them:
+   - `claude_cli` runs without tools, MCP servers, or user settings;
+   - `codex_cli` runs without the shell, web search, MCP servers, or
+     user configuration, in a read-only sandbox. A reply that reports a
+     tool run is discarded;
+   - `gemini_api` and `openrouter_api` requests declare no tools. The
+     OpenRouter `:online` variant, which searches the web, is refused.
 5. **LLM output.** Instructions in a document can still change what an
    LLM stage writes. Edit guards limit the extent of a change; they do
    not prove that the result is correct.

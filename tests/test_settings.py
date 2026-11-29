@@ -305,6 +305,25 @@ def _cli_post_model_data(**fields: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.parametrize("model", ["vendor/model:online", "vendor/model:free:online"])
+def test_openrouter_web_search_variant_rejected(model: str) -> None:
+    data = _api_model_data(access="openrouter_api", model=model)
+    with pytest.raises(SettingsError, match="web search"):
+        parse_settings(data)
+
+
+@pytest.mark.parametrize("model", ["vendor/online-model", "vendor/model:free"])
+def test_openrouter_model_without_the_variant_accepted(model: str) -> None:
+    data = _api_model_data(access="openrouter_api", model=model)
+    assert parse_settings(data).models["m"].model == model
+
+
+def test_online_variant_check_is_for_openrouter_only() -> None:
+    assert parse_settings(_api_model_data(model="x:online")).models["m"].model == (
+        "x:online"
+    )
+
+
 @pytest.mark.parametrize("value", [0, 0.2, 2])
 def test_temperature_is_read_as_a_float(value: float) -> None:
     # An integer temperature reaches the provider as a float.

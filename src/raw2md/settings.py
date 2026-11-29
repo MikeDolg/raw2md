@@ -28,6 +28,9 @@ VISION_ACCESS_TYPES = ("gemini_api", "codex_cli", "openrouter_api")
 IMAGE_SIZE_ACCESS_TYPES = ("codex_cli", "openrouter_api")
 OPERATIONS = ("ocr", "inspection", "post")
 
+# The OpenRouter model variant that searches the web.
+_ONLINE_VARIANT = "online"
+
 # Built-in route names: a model key equal to one would make an --engine value
 # ambiguous. The retired engine name stays, so `-e marker` never names a model.
 RESERVED_ENGINE_NAMES = frozenset({DEFAULT_ENGINE, RETIRED_ENGINE, "pandoc", "djvu"})
@@ -267,9 +270,17 @@ def _parse_model(name: str, spec: Any) -> ModelConfig:
         raise SettingsError(
             f"model '{name}': 'access' must be one of {list(ACCESS_TYPES)}"
         )
+    model = _require_str(name, spec, "model")
+    # The `:online` variant turns on web search, and a document can then steer
+    # the model to send its text out in search queries.
+    if access == "openrouter_api" and _ONLINE_VARIANT in model.split(":")[1:]:
+        raise SettingsError(
+            f"model '{name}': the ':{_ONLINE_VARIANT}' variant turns on web "
+            "search, which raw2md does not allow"
+        )
     return ModelConfig(
         access=access,
-        model=_require_str(name, spec, "model"),
+        model=model,
         key_env=(
             _require_str(name, spec, "key_env") if access in KEY_ACCESS_TYPES else None
         ),
