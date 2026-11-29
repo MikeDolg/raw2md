@@ -323,7 +323,13 @@ of the repository holds each change with its diff.
   math. The page keeps its text layer for the other lines (2026-11-26).
   Changed files, under src/raw2md_engine/: `marker/providers/pdf.py` and
   `marker/builders/ocr.py`.
+- The decoder config sets `rope_parameters` instead of `rope_scaling`, and
+  the rotary embedding reads its type from it, so transformers 5.22 raises
+  no deprecation warning and the frequencies stay the same (2026-11-29).
+  Changed files, under src/raw2md_engine/surya/:
+  `common/surya/decoder/__init__.py` and
+  `common/surya/decoder/config.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-11-26.
+Last change: 2026-11-29.

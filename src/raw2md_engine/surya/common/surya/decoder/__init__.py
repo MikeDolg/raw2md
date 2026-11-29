@@ -351,13 +351,7 @@ def _compute_default_rope_parameters(config, device=None, seq_len=None):
 class Qwen2RotaryEmbedding(nn.Module):
     def __init__(self, config: SuryaDecoderConfig):
         super().__init__()
-        # BC: "rope_type" was originally "type"
-        if hasattr(config, "rope_scaling") and config.rope_scaling is not None:
-            self.rope_type = config.rope_scaling.get(
-                "rope_type", config.rope_scaling.get("type")
-            )
-        else:
-            self.rope_type = "default"
+        self.rope_type = config.rope_parameters["rope_type"]
         self.max_seq_len_cached = config.max_position_embeddings
         self.original_max_seq_len = config.max_position_embeddings
 
