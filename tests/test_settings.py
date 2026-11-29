@@ -565,6 +565,36 @@ def test_log_file_must_be_bool() -> None:
         parse_settings(data)
 
 
+def _log_keep_data(value: object) -> dict[str, object]:
+    return {
+        "models": {"m": {"access": "claude_cli", "command": "c", "model": "x"}},
+        "operations": {},
+        "log_keep": value,
+    }
+
+
+def test_log_keep_defaults_to_ten() -> None:
+    data = _log_keep_data(0)
+    del data["log_keep"]
+    assert parse_settings(data).log_keep == 10
+    assert default_settings().log_keep == 10
+
+
+@pytest.mark.parametrize("value", [0, 1, 25])
+def test_log_keep_accepts_an_integer_from_zero(value: int) -> None:
+    assert parse_settings(_log_keep_data(value)).log_keep == value
+
+
+@pytest.mark.parametrize("value", [-1, True, False, 1.5, "10", [3]])
+def test_log_keep_rejects_other_values(value: object) -> None:
+    with pytest.raises(SettingsError, match="log_keep"):
+        parse_settings(_log_keep_data(value))
+
+
+def test_default_template_names_log_keep() -> None:
+    assert json.loads(default_settings_text())["log_keep"] == 10
+
+
 # --- Precedence and capability matrix --------------------------------------
 
 

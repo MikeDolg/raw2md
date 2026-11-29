@@ -43,6 +43,7 @@ _TEMPERATURE_MAX = 2.0
 
 # "No override", written out so the knob shows in the template.
 _ENGINE_BATCH_SIZE_DEFAULT = "default"
+LOG_KEEP_DEFAULT = 10
 
 # Below two occurrences a spelling is not the document's own.
 _WITNESS_MIN_FLOOR = 2
@@ -108,6 +109,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "ok_score": DEFAULT_OK_SCORE,
     },
     "log_file": True,
+    "log_keep": LOG_KEEP_DEFAULT,
 }
 
 
@@ -156,7 +158,8 @@ class ModelConfig:
 class Settings:
     """Parsed settings.json.
 
-    `log_file` can only be turned off by `--no-log-file`. None in
+    `log_file` can only be turned off by `--no-log-file`. `log_keep` is the
+    number of past run logs kept in `logs/old/`. None in
     `engine_recognition_batch_size` or `cleaning_witness_min` leaves the
     built-in default in force; the same holds for `quality_ok_score`.
     """
@@ -164,6 +167,7 @@ class Settings:
     models: Mapping[str, ModelConfig]
     operations: Mapping[str, frozenset[str]]
     log_file: bool
+    log_keep: int = LOG_KEEP_DEFAULT
     engine_recognition_batch_size: int | None = None
     cleaning_witness_min: int | None = None
     quality_ok_score: int | None = None
@@ -232,6 +236,7 @@ def parse_settings(data: Any) -> Settings:
         models=_parse_models(data.get("models")),
         operations=_parse_operations(data.get("operations")),
         log_file=_parse_log_file(data.get("log_file")),
+        log_keep=_parse_log_keep(data.get("log_keep")),
         engine_recognition_batch_size=_parse_engine(data.get(DEFAULT_ENGINE)),
         cleaning_witness_min=_parse_cleaning(data.get("cleaning")),
         quality_ok_score=_parse_quality(data.get("quality")),
@@ -445,6 +450,15 @@ def _parse_log_file(raw: Any) -> bool:
         return True
     if not isinstance(raw, bool):
         raise SettingsError("'log_file' must be a boolean")
+    return raw
+
+
+def _parse_log_keep(raw: Any) -> int:
+    if raw is None:
+        return LOG_KEEP_DEFAULT
+    # bool is an int subclass.
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise SettingsError("'log_keep' must be an integer from 0")
     return raw
 
 

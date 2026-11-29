@@ -2,8 +2,9 @@
 
 The console shows WARNING and above plus the INFO records flagged by
 `screen_info` (the run start and the summary); other INFO stays in the file.
-The file handler logs DEBUG to ~/.raw2md/logs/raw2md.log, rewritten each run.
-Raw engine output never reaches the log: it would bury the records.
+The file handler logs DEBUG to ~/.raw2md/logs/raw2md.log. It opens after the
+run lock; the previous log moves to logs/old/ first. Raw engine output never
+reaches the log: it would bury the records.
 
 The console wraps each record to the terminal width, colors it on a tty
 (honoring NO_COLOR), and drops tracebacks, which go to the file only. All
@@ -13,9 +14,12 @@ records go through the "raw2md" logger, not the root logger.
 from __future__ import annotations
 
 import logging
+import logging.handlers
 import os
+import re
 import sys
 import textwrap
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
@@ -24,6 +28,13 @@ import tqdm as _tqdm_mod
 from raw2md.paths import logs_dir
 
 _LOG_FILENAME = "raw2md.log"
+_OLD_DIRNAME = "old"
+_STAMP_FORMAT = "%Y%m%d-%H%M%S"
+_OLD_LOG_PATTERN = re.compile(
+    r"^raw2md-(?P<stamp>\d{8}-\d{6})(?:-(?P<number>\d+))?\.log$"
+)
+# Records held before the lock; a run logs far fewer.
+_BUFFER_CAPACITY = 100_000
 _CONSOLE_FORMAT = "%(levelname)s: %(message)s"
 _FILE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
@@ -152,8 +163,21 @@ class _TqdmStreamHandler(_StreamHandlerBase):
         return _level_color(levelno)
 
 
+class _LogBuffer(logging.handlers.MemoryHandler):
+    """Holds records until the run lock is taken and the log file exists."""
+
+    def __init__(self) -> None:
+        # No target and a flush level above CRITICAL: nothing leaves the buffer
+        # before `attach_log_file`.
+        super().__init__(_BUFFER_CAPACITY, flushLevel=logging.CRITICAL + 1)
+        self.setLevel(logging.DEBUG)
+
+
 def setup_logging(log_file: bool) -> TextIO | None:
-    """Configure the raw2md logger; `log_file` adds the file handler.
+    """Configure the raw2md logger; `log_file` buffers records for the file.
+
+    The file opens only in `attach_log_file`, after the run lock: a run that
+    the lock refuses must not touch the log of the live run.
 
     Always returns None: engine output is not written to the log. The return
     type keeps room for an engine output sink.
@@ -172,17 +196,103 @@ def setup_logging(log_file: bool) -> TextIO | None:
     console.setFormatter(_ConsoleFormatter(_CONSOLE_FORMAT))
     logger.addHandler(console)
 
-    if not log_file:
-        return None
+    if log_file:
+        logger.addHandler(_LogBuffer())
+    return None
 
+
+def _log_buffer(logger: logging.Logger) -> _LogBuffer | None:
+    for handler in logger.handlers:
+        if isinstance(handler, _LogBuffer):
+            return handler
+    return None
+
+
+def drop_log_buffer() -> None:
+    """Discard the buffered records of a run that never got the lock."""
+    logger = logging.getLogger("raw2md")
+    buffer = _log_buffer(logger)
+    if buffer is not None:
+        logger.removeHandler(buffer)
+        buffer.close()
+
+
+def attach_log_file(keep: int) -> None:
+    """Open `raw2md.log`, move the past log to `logs/old/`, and flush the buffer.
+
+    `keep` is the number of past logs left in `logs/old/`; 0 overwrites the
+    past log. A failed move or delete is a warning, and the log is rewritten.
+    No-op when the run has no file logging.
+    """
+    logger = logging.getLogger("raw2md")
+    buffer = _log_buffer(logger)
+    if buffer is None:
+        return
     log_dir: Path = logs_dir()
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / _LOG_FILENAME
+    warnings = _rotate_logs(log_dir, log_path, keep)
 
     # FileHandler closes its file on close(), so reconfiguring leaks nothing.
     file_handler = logging.FileHandler(log_path, mode="w", encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(logging.Formatter(_FILE_FORMAT))
     logger.addHandler(file_handler)
+    buffer.setTarget(file_handler)
+    buffer.flush()
+    logger.removeHandler(buffer)
+    buffer.close()
+    for message in warnings:
+        logger.warning("%s", message)
 
-    return None
+
+def _rotate_logs(log_dir: Path, log_path: Path, keep: int) -> list[str]:
+    """Move the past log into `logs/old/` and prune it; return the warnings."""
+    old_dir = log_dir / _OLD_DIRNAME
+    warnings: list[str] = []
+    if keep > 0 and log_path.is_file():
+        try:
+            _move_past_log(log_path, old_dir)
+        except OSError as error:
+            warnings.append(f"could not move the past log {log_path}: {error}")
+    warnings.extend(_prune_old_logs(old_dir, keep))
+    return warnings
+
+
+def _move_past_log(log_path: Path, old_dir: Path) -> None:
+    # Local time, as the console banner shows it.
+    modified = datetime.fromtimestamp(log_path.stat().st_mtime, tz=UTC)
+    stamp = modified.astimezone().strftime(_STAMP_FORMAT)
+    old_dir.mkdir(exist_ok=True)
+    target = old_dir / f"raw2md-{stamp}.log"
+    number = 2
+    while target.exists():
+        target = old_dir / f"raw2md-{stamp}-{number}.log"
+        number += 1
+    log_path.replace(target)
+
+
+def _prune_old_logs(old_dir: Path, keep: int) -> list[str]:
+    """Delete the oldest past logs beyond `keep`; other files stay."""
+    try:
+        names = [entry.name for entry in old_dir.iterdir()]
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        return [f"could not list {old_dir}: {error}"]
+    found: list[tuple[str, int, str]] = []
+    for name in names:
+        match = _OLD_LOG_PATTERN.match(name)
+        if match is not None:
+            # No suffix sorts as the first of its second, `-2` as the second.
+            found.append((match["stamp"], int(match["number"] or 1), name))
+    found.sort()
+    warnings: list[str] = []
+    for _, _, name in found[: max(len(found) - keep, 0)]:
+        try:
+            (old_dir / name).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            warnings.append(f"could not delete the past log {old_dir / name}: {error}")
+    return warnings

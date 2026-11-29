@@ -1487,6 +1487,84 @@ def test_log_file_is_created(home: Path) -> None:
     assert log_path.exists()
 
 
+def test_refused_run_leaves_the_live_run_log_alone(home: Path) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    log_dir = home / ".raw2md" / "logs"
+    log_dir.mkdir(parents=True)
+    live = log_dir / "raw2md.log"
+    live.write_text("live run record\n", encoding="utf-8")
+    lock = RunLock()
+    lock.acquire()
+    try:
+        code = run(
+            make_run_config(src, log_file=True), registry=registry_for(StubEngine())
+        )
+    finally:
+        lock.release()
+    assert code == int(ExitCode.MISSING_DEPENDENCY)
+    assert live.read_text(encoding="utf-8") == "live run record\n"
+    assert not (log_dir / "old").exists()
+
+
+def test_second_run_moves_the_first_log_to_old(home: Path) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    for _ in range(2):
+        code = run(
+            make_run_config(src, log_file=True), registry=registry_for(StubEngine())
+        )
+        assert code == int(ExitCode.SUCCESS)
+    log_dir = home / ".raw2md" / "logs"
+    assert len(list((log_dir / "old").glob("raw2md-*.log"))) == 1
+    assert (log_dir / "raw2md.log").exists()
+
+
+def test_log_keep_zero_keeps_no_past_log(home: Path) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    raw2md = home / ".raw2md"
+    raw2md.mkdir(exist_ok=True)
+    (raw2md / "settings.json").write_text(
+        json.dumps(
+            {
+                "models": {
+                    "gemini_api": {
+                        "access": "gemini_api",
+                        "key_env": "FAKE_KEY",
+                        "model": "fake",
+                    }
+                },
+                "operations": {},
+                "log_keep": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    for _ in range(2):
+        code = run(
+            make_run_config(src, log_file=True), registry=registry_for(StubEngine())
+        )
+        assert code == int(ExitCode.SUCCESS)
+    assert not list((raw2md / "logs" / "old").glob("*.log"))
+
+
+def test_resume_moves_the_past_log_to_old(home: Path) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    log_dir = home / ".raw2md" / "logs"
+    log_dir.mkdir(parents=True)
+    (log_dir / "raw2md.log").write_text("past run\n", encoding="utf-8")
+    _queue_for(src, log_file=True)
+
+    code = run_resume(registry=registry_for(StubEngine()))
+
+    assert code == int(ExitCode.SUCCESS)
+    moved = list((log_dir / "old").glob("raw2md-*.log"))
+    assert len(moved) == 1
+    assert moved[0].read_text(encoding="utf-8") == "past run\n"
+
+
 def test_settings_log_file_false_disables_it_without_the_flag(home: Path) -> None:
     # log_file=True is the CLI default; settings.json's false still wins.
     src = home / "a.pdf"

@@ -29,7 +29,12 @@ from raw2md.llm.inspection.common import InspectOperation
 from raw2md.llm.ocr import OcrOperation
 from raw2md.llm.post.common import PostOperation
 from raw2md.lock import LockHeldError, RunLock
-from raw2md.logging_setup import screen_info, setup_logging
+from raw2md.logging_setup import (
+    attach_log_file,
+    drop_log_buffer,
+    screen_info,
+    setup_logging,
+)
 from raw2md.paths import keywords_file, prompts_file, settings_file
 from raw2md.pipeline import FileResult, Outcome, RunContext, process_file
 from raw2md.progress import BatchProgress
@@ -157,6 +162,7 @@ def _run_locked(
     *,
     single_file: bool,
 ) -> int:
+    attach_log_file(run_settings.settings.log_keep)
     with ExitStack() as cleanup:
         ctx = _start_context(
             config, registry, log_stream, run_settings, cleanup, resume=False
@@ -198,6 +204,7 @@ def _resume_locked(registry: EngineRegistry | None) -> int:
     # Before any file, as in `run`.
     single_file = config.input_path.is_file()
     run_settings, log_stream = _open_run(config)
+    attach_log_file(run_settings.settings.log_keep)
     with ExitStack() as cleanup:
         ctx = _start_context(
             config, registry, log_stream, run_settings, cleanup, resume=True
@@ -213,6 +220,7 @@ def _under_lock(body: Callable[[], int]) -> int:
     try:
         lock.acquire()
     except LockHeldError as exc:
+        drop_log_buffer()
         _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
         return int(ExitCode.MISSING_DEPENDENCY)
     try:

@@ -6,13 +6,25 @@ import io
 import logging
 import os
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from raw2md import logging_setup
-from raw2md.logging_setup import _wrap_console_message, screen_info, setup_logging
+from raw2md.logging_setup import (
+    _wrap_console_message,
+    attach_log_file,
+    drop_log_buffer,
+    screen_info,
+    setup_logging,
+)
+
+
+def _start_file_logging() -> None:
+    setup_logging(log_file=True)
+    attach_log_file(10)
 
 
 class _FakeStream(io.StringIO):
@@ -137,7 +149,7 @@ def test_screen_info_still_reaches_log_file(
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     screen_info(logger, "raw2md: finished %d file(s)", 3)
     for handler in logger.handlers:
         handler.flush()
@@ -157,7 +169,7 @@ def test_log_file_returns_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_log_file_creates_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    setup_logging(log_file=True)
+    _start_file_logging()
     log_path = tmp_path / ".raw2md" / "logs" / "raw2md.log"
     assert log_path.exists()
 
@@ -166,7 +178,7 @@ def test_log_file_has_two_handlers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger = logging.getLogger("raw2md")
     assert len(logger.handlers) == 2
 
@@ -175,7 +187,7 @@ def test_log_file_handler_level_is_debug(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger = logging.getLogger("raw2md")
     file_handlers = [
         h
@@ -191,7 +203,7 @@ def test_log_file_records_structured_messages(
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger.info("converting doc.pdf via raw2md-engine")
     for handler in logger.handlers:
         handler.flush()
@@ -201,31 +213,231 @@ def test_log_file_records_structured_messages(
     )
 
 
-def test_log_file_rewritten_each_run(
+def test_current_log_holds_only_the_latest_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger.info("first run record")
-    for handler in logger.handlers:
-        handler.flush()
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger.info("second run record")
     for handler in logger.handlers:
         handler.flush()
-    log_path = tmp_path / ".raw2md" / "logs" / "raw2md.log"
-    text = log_path.read_text(encoding="utf-8")
+    text = _log_path(tmp_path).read_text(encoding="utf-8")
     assert "second run record" in text
     assert "first run record" not in text
+
+
+# ---------------------------------------------------------------------------
+# Buffer before the lock, rotation into logs/old/
+# ---------------------------------------------------------------------------
+
+
+def _log_path(home: Path) -> Path:
+    return home / ".raw2md" / "logs" / "raw2md.log"
+
+
+def _old_dir(home: Path) -> Path:
+    return home / ".raw2md" / "logs" / "old"
+
+
+def _local(
+    year: int, month: int, day: int, hour: int, minute: int, second: int
+) -> float:
+    """The timestamp of a local wall-clock time, as the log name shows it."""
+    return time.mktime((year, month, day, hour, minute, second, 0, 0, -1))
+
+
+def _past_log(home: Path, text: str, mtime: float) -> Path:
+    path = _log_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def _old_names(home: Path) -> list[str]:
+    return sorted(p.name for p in _old_dir(home).iterdir())
+
+
+def test_file_is_not_opened_before_attach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    _past_log(tmp_path, "live run record\n", _local(2026, 1, 2, 3, 4, 5))
+    setup_logging(log_file=True)
+    logging.getLogger("raw2md").info("early record")
+    assert _log_path(tmp_path).read_text(encoding="utf-8") == "live run record\n"
+
+
+def test_records_before_attach_reach_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    setup_logging(log_file=True)
+    logging.getLogger("raw2md").debug("early record")
+    attach_log_file(10)
+    for handler in logging.getLogger("raw2md").handlers:
+        handler.flush()
+    assert "early record" in _log_path(tmp_path).read_text(encoding="utf-8")
+
+
+def test_dropped_buffer_leaves_the_live_log_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    _past_log(tmp_path, "live run record\n", _local(2026, 1, 2, 3, 4, 5))
+    setup_logging(log_file=True)
+    logging.getLogger("raw2md").error("lock is held")
+    drop_log_buffer()
+    attach_log_file(10)
+    assert _log_path(tmp_path).read_text(encoding="utf-8") == "live run record\n"
+    assert not _old_dir(tmp_path).exists()
+
+
+def test_attach_without_file_logging_is_a_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    past = _past_log(tmp_path, "past\n", _local(2026, 1, 2, 3, 4, 5))
+    setup_logging(log_file=False)
+    attach_log_file(10)
+    assert past.read_text(encoding="utf-8") == "past\n"
+    assert not _old_dir(tmp_path).exists()
+
+
+def test_past_log_moves_under_its_last_write_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    _past_log(tmp_path, "past run\n", _local(2026, 1, 2, 3, 4, 5))
+    _start_file_logging()
+    assert _old_names(tmp_path) == ["raw2md-20260102-030405.log"]
+    moved = _old_dir(tmp_path) / "raw2md-20260102-030405.log"
+    assert moved.read_text(encoding="utf-8") == "past run\n"
+
+
+def test_same_second_names_get_a_suffix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    when = _local(2026, 1, 2, 3, 4, 5)
+    for _ in range(3):
+        _past_log(tmp_path, "past run\n", when)
+        _start_file_logging()
+    assert _old_names(tmp_path) == [
+        "raw2md-20260102-030405-2.log",
+        "raw2md-20260102-030405-3.log",
+        "raw2md-20260102-030405.log",
+    ]
+
+
+def test_oldest_past_logs_go_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    old = _old_dir(tmp_path)
+    old.mkdir(parents=True)
+    # "-2" sorts before ".log" as a string, yet it is the later log.
+    for name in (
+        "raw2md-20260101-000000.log",
+        "raw2md-20260101-000000-2.log",
+        "raw2md-20260101-000000-3.log",
+        "raw2md-20251231-235959.log",
+    ):
+        (old / name).write_text("x", encoding="utf-8")
+    _past_log(tmp_path, "past run\n", _local(2026, 2, 1, 0, 0, 0))
+    setup_logging(log_file=True)
+    attach_log_file(3)
+    assert _old_names(tmp_path) == [
+        "raw2md-20260101-000000-2.log",
+        "raw2md-20260101-000000-3.log",
+        "raw2md-20260201-000000.log",
+    ]
+
+
+def test_files_outside_the_pattern_are_not_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    old = _old_dir(tmp_path)
+    old.mkdir(parents=True)
+    (old / "notes.txt").write_text("keep", encoding="utf-8")
+    (old / "raw2md-latest.log").write_text("keep", encoding="utf-8")
+    setup_logging(log_file=True)
+    attach_log_file(0)
+    assert _old_names(tmp_path) == ["notes.txt", "raw2md-latest.log"]
+
+
+def test_keep_zero_overwrites_and_empties_old(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    old = _old_dir(tmp_path)
+    old.mkdir(parents=True)
+    (old / "raw2md-20260101-000000.log").write_text("x", encoding="utf-8")
+    _past_log(tmp_path, "past run\n", _local(2026, 2, 1, 0, 0, 0))
+    setup_logging(log_file=True)
+    logging.getLogger("raw2md").info("fresh")
+    attach_log_file(0)
+    for handler in logging.getLogger("raw2md").handlers:
+        handler.flush()
+    assert _old_names(tmp_path) == []
+    text = _log_path(tmp_path).read_text(encoding="utf-8")
+    assert "fresh" in text
+    assert "past run" not in text
+
+
+def test_failed_move_warns_and_rewrites_the_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    _past_log(tmp_path, "past run\n", _local(2026, 1, 2, 3, 4, 5))
+
+    def refuse(self: Path, target: object) -> Path:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    _start_file_logging()
+    logging.getLogger("raw2md").info("fresh")
+    for handler in logging.getLogger("raw2md").handlers:
+        handler.flush()
+    text = _log_path(tmp_path).read_text(encoding="utf-8")
+    assert "could not move the past log" in text
+    assert "fresh" in text
+    assert "past run" not in text
+    assert "could not move the past log" in capsys.readouterr().err
+
+
+def test_failed_delete_warns_and_the_run_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    old = _old_dir(tmp_path)
+    old.mkdir(parents=True)
+    stale = old / "raw2md-20250101-000000.log"
+    stale.write_text("x", encoding="utf-8")
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    setup_logging(log_file=True)
+    attach_log_file(0)
+    for handler in logging.getLogger("raw2md").handlers:
+        handler.flush()
+    text = _log_path(tmp_path).read_text(encoding="utf-8")
+    assert f"could not delete the past log {stale}" in text
+    assert stale.exists()
 
 
 def test_setup_logging_is_idempotent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    setup_logging(log_file=True)
-    setup_logging(log_file=True)
+    _start_file_logging()
+    _start_file_logging()
     logger = logging.getLogger("raw2md")
     assert len(logger.handlers) == 2
 
@@ -249,7 +461,7 @@ def test_console_omits_traceback_even_with_exc_info(
     fake_stderr = _FakeStream(tty=False)
     monkeypatch.setattr(sys, "stderr", fake_stderr)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     _log_with_exc_info(logger)
     for handler in logger.handlers:
         handler.flush()
@@ -264,7 +476,7 @@ def test_log_file_keeps_traceback_with_exc_info(
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     _log_with_exc_info(logger)
     for handler in logger.handlers:
         handler.flush()
@@ -453,7 +665,7 @@ def test_log_file_never_contains_ansi_even_when_console_is_tty(
     fake_stderr = _FakeStream(tty=True)
     monkeypatch.setattr(sys, "stderr", fake_stderr)
     logger = logging.getLogger("raw2md")
-    setup_logging(log_file=True)
+    _start_file_logging()
     logger.error("disk full")
     for handler in logger.handlers:
         handler.flush()
