@@ -156,7 +156,8 @@ All service files live in the `.raw2md` folder in your home directory:
   keywords.yaml     # words that the cleaning rules look for; created by raw2md init
   models/           # weights of raw2md-engine; downloaded by raw2md init
   state/            # queue, lock, daily request counter
-  logs/raw2md.log   # log of the last run
+  logs/raw2md.log   # log of the current or the last run
+  logs/old/         # logs of the past runs, 10 by default
   tmp/              # temporary conversion files
 ```
 

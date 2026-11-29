@@ -92,9 +92,15 @@ book.debug/       # stage snapshots, only with -d
 ```
 
 The image links are relative and use the `/` separator. Therefore you can move
-the result together with the image folder. In a link path, spaces and the
-characters `%`, `<`, `>`, `(`, `)`, `#`, and `?` become `%xx`. Cyrillic letters
-stay as they are. The tool deletes the internal page links of the converter and
+the result together with the image folder. In a link path, these characters
+become `%xx`: the spaces, the no-break space and the other Unicode spaces
+included, the control characters, and `%`, `<`, `>`, `(`, `)`, `#`, `?`, and
+`:`. Cyrillic letters stay as they are.
+
+An `md` input that `-o` writes to another drive on Windows gets image links
+with the absolute path of the source folder, because no relative path leads to
+another drive. The `:` after the drive letter becomes `%3A`, so a viewer does
+not open such a link. The tool deletes the internal page links of the converter and
 keeps their visible text.
 
 ### Names
@@ -237,14 +243,16 @@ The service files are in the `.raw2md` folder in the home folder of the user:
   keywords.yaml     # words that the cleaning rules look for
   models/           # weights of raw2md-engine
   state/            # queue, lock, daily request counter
-  logs/raw2md.log   # log of the last run
+  logs/raw2md.log   # log of the current or the last run
+  logs/old/         # logs of the past runs, 10 by default
   tmp/              # temporary conversion files
 ```
 
 The `raw2md init` command creates the missing files from the shipped templates
 and does not touch the existing files. Without a file, the built-in values
 apply. The `raw2md init MODEL ...` command keeps only the named models in the
-new `settings.json`. If none of them can read images, `init` warns that LLM-OCR
+new `settings.json`. A model key that the template does not have ends `init`
+with the code `2`, and `init` creates no file. If none of them can read images, `init` warns that LLM-OCR
 and inspection have no model. Then `init` downloads the missing
 [weights](#weights) and shows a progress bar for each file. If the download
 fails, `init` ends with the code `1`, and the files that it created stay.
@@ -310,7 +318,8 @@ priority over a built-in value. This is the template that `init` writes:
   "raw2md-engine": {"recognition_batch_size": "default"},
   "cleaning": {"witness_min": 20},
   "quality": {"ok_score": 50},
-  "log_file": true
+  "log_file": true,
+  "log_keep": 10
 }
 ```
 
@@ -392,7 +401,7 @@ An `openrouter_api` model has these limits:
 | `rpm` | all | requests per minute; the pause between requests is `60/rpm` seconds at least | no pause |
 | `tpm` | all | tokens per minute; inspection uses it to divide the document into chunks and to pause between requests | chunks of up to 100,000 tokens, no pauses |
 | `rpd` | all | requests per day; the tool does not send a request over the limit, and the run ends with an LLM error | no limit |
-| `rpd_reset_zone` | all | the IANA time zone in which `rpd` resets | `America/Los_Angeles` for `gemini_api`, `UTC` for the others |
+| `rpd_reset_zone` | all | the IANA time zone in which `rpd` resets; a name that is not a known time zone is a settings error | `America/Los_Angeles` for `gemini_api`, `UTC` for the others |
 | `pages_per_request` | all | pages of the source in one request | 8 |
 | `max_request_bytes` | all | the size of one request | 20 MB |
 | `temperature` | `gemini_api`, `openrouter_api` | the temperature of the model, from 0.0 to 2.0; the model of the `openrouter_api` template does not accept it | the provider value |
@@ -425,6 +434,11 @@ request several times with a growing pause.
 | `cleaning` | `witness_min` | how many times a spelling must occur in the document before cleaning repairs a damaged word with it; only when `raw2md-engine` converts a `pdf` or a `djvu`; 2 at least | 20 |
 | `quality` | `ok_score` | the total score that a result needs for `status: ok`, an integer from 0 to 100; a [veto](quality.md#how-the-evaluation-works) gives `bad` at any value | 50 |
 | – | `log_file` | whether to write the detailed log; `--no-log-file` turns the log off, but it cannot turn the log on | `true` |
+| – | `log_keep` | how many logs of past runs stay in `logs/old/`, an integer from 0; `0` keeps none | 10 |
+
+A settings error stops a run with an LLM stage before the first file. A run
+without LLM stages writes a warning and uses the built-in values of every
+field, `log_keep` included.
 
 A `marker` section, the name of this section in raw2md 0.1.x, is a settings
 error with the code `2`. The message names `raw2md-engine`.
@@ -536,6 +550,13 @@ value `status: bad` is a quality verdict, not an error, and it does not change
 the exit code. If an LLM stage fails, the tool still writes the result without
 it, and the exit code reports the error.
 
+Inspection and post-processing send the document in parts. Two failures of a
+part are warnings: the model gives no usable reply, or the request is larger
+than `max_request_bytes`. The result stands, and the exit code stays `0`. A
+part lost to the provider, such as a broken connection or an overload that
+outlasts the repeats, is an LLM error. It gives the code `5` for a single file
+and `1` for a folder, even when the stage goes on with the next part.
+
 The subcommands `settings`, `prompts`, `keywords`, `init`, and `resume show`
 return `1` if they cannot read or write a file, and `init` also returns `1` if
 it cannot download the weights. The `doctor` subcommand returns
@@ -560,6 +581,10 @@ file, and the processing goes on.
 The console always shows:
 
 - the start line of the run: the folder, the number of files, and the time;
+- the warnings before the first file: an engine that is not available, whose
+  format the run skips; a folder with no file to convert, with the number of
+  files of other formats and of earlier results in it; an invalid
+  `settings.json` or `keywords.yaml`; the `--llm-latex-fix` flag;
 - a warning for each `bad` result, with the total score, the checks behind it
   and their scores, and, if there is one, a [hint](quality.md#hints-in-the-log)
   from the quality evaluation guide;
@@ -584,11 +609,25 @@ These are the phases of a `pdf` or `djvu` conversion:
 - the phases of the engine models inside these steps, such as `layout`, `OCR`,
   and `tables`.
 
-The tool writes the detailed log to `~/.raw2md/logs/raw2md.log` and overwrites
-it at the start of each run. The log holds the same lines as the console, plus
-the details of each stage. The output of the engine, its weight download
-included, does not go into the log. To
-turn the log off, use the `--no-log-file` flag or the `log_file: false` field.
+The tool writes the detailed log to `~/.raw2md/logs/raw2md.log`. The log holds
+the same lines as the console, plus the details of each stage. The output of
+the engine, its weight download included, does not go into the log. To turn
+the log off, use the `--no-log-file` flag or the `log_file: false` field.
+
+The tool opens the log file only after it makes sure that no other run goes
+on. Until then, it keeps the records in memory, and then it writes them to the
+file. A run that ends with the code `3` because another run goes on writes to
+the console only. The log of the other run stays whole.
+
+When the tool opens the log file, it moves the log of the previous run to
+`logs/old/raw2md-YYYYMMDD-HHMMSS.log`. The name holds the local time of the
+last write to that log. If a log with that time is already there, the name
+gets the suffix `-2`, `-3`, and higher. Then the tool deletes the oldest logs
+in `logs/old/` above the `log_keep` count. It does not touch the other files
+in `logs/old/`. With `log_keep: 0`, the tool overwrites the log of the
+previous run and deletes all logs in `logs/old/`. If a move or a deletion
+fails, the tool writes a warning with the path and overwrites the log. Without
+the log file, the tool moves and deletes nothing.
 
 The log also records the progress of each file. The bars can stay the same
 for minutes during a long phase, and the log shows that the run continues. A
@@ -611,7 +650,7 @@ UTF-8 without a byte order mark.
 
 | Requirement | What you need |
 |---|---|
-| System | Windows or Linux; macOS is not tested |
+| System | Windows or Linux on 64-bit x86 (Intel or AMD); on ARM Linux, CI checks only the install and a `docx` conversion; macOS is not tested |
 | Python | 3.11.5 to 3.15 |
 | GPU | NVIDIA Turing or newer (`sm_75`+), 4 GB of VRAM or more, driver 580 or newer; without a GPU, `raw2md-engine` runs on the CPU, which is much slower |
 | `pandoc` | 3.1.9 or newer, only for `docx` |
@@ -641,3 +680,14 @@ folder must be writable. Without `RAW2MD_TMP`, the tool uses `~/.raw2md/tmp` if
 its path is Latin. Otherwise it uses `C:\raw2md-tmp` on Windows and
 `/tmp/raw2md` on Linux. If the path is not suitable, the run ends with the code
 `3` before the conversion.
+
+Each run works in its own `run-*` folder inside the temporary folder. The run
+locks the `run.lock` file in that folder until it ends, and then it deletes
+the folder. A run that ends abnormally, such as a killed process, leaves its
+folder. At the start, the tool deletes each `run-*` folder whose lock no live
+run holds. Therefore it does not touch a live run of another user who shares
+the temporary folder. A `run-*` folder with an empty or missing `run.lock`
+stays, because a run that only starts looks the same. The tool also deletes
+the `raw2md_*` folders that raw2md 0.4.0 and earlier left directly in the
+temporary folder. If a deletion fails, the tool writes a warning with the
+path, and the run goes on.
