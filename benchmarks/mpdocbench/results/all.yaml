@@ -1,9 +1,9 @@
 benchmark: MPDocBench-Parse
-raw2md: 0.3.0
+raw2md: 0.4.0
 command: raw2md <pdf> -d -s -e raw2md-engine
 llm: null
 language: all
-scored_at: '2026-11-04'
+scored_at: '2026-11-29'
 pins:
   upstream_commit: 4e5aee32280febb7b0844237ba087f837e3c8905
   dataset_sha256: 212d3af3ecea9a095ba61234f58a8c3e99a2ab3bdda6757d71121c6eaedf254d
@@ -14,8 +14,8 @@ machine:
   scoring_cpus: 96
   scoring_platform: Ubuntu 22.04.5 LTS
 time:
-  conversion_minutes: 375.9
-  scoring_minutes: 63.2
+  conversion_minutes: 361.7
+  scoring_minutes: 30.8
 documents:
   annotated: 420
   missing: 0
@@ -29,20 +29,18 @@ documents:
   failed_list: []
 llm_requests: 0
 scores:
-  text_block.Edit_dist: 0.13
-  merged_text_block.Edit_dist: 0.2987
-  table.TEDS: 0.6956
-  merged_table.TEDS: 0.5526
-  text_relation.Relation_F1: 0.1318
-  reading_order.Edit_dist: 0.2061
-  head.HeadTEDS: 0.453
-  display_formula.CDM: 0.8258
-  figure.FigureF1: 0.6518
+  text_block.Edit_dist: 0.1075
+  merged_text_block.Edit_dist: 0.1812
+  table.TEDS: 0.712
+  merged_table.TEDS: 0.6782
+  text_relation.Relation_F1: 0.3358
+  reading_order.Edit_dist: 0.204
+  head.HeadTEDS: 0.4761
+  display_formula.CDM: 0.8278
+  figure.FigureF1: 0.6645
   table_relation.Relation_F1: n/a
 notes:
 - 'table_relation.Relation_F1 is n/a: the metric reads a merged table out of the HTML tables of a prediction,
   and raw2md writes a table as Markdown.'
-- The text match fell back to the simple algorithm on 2 documents.
-- figure.FigureF1 was scored on 2026-11-04 from the same outputs as the other metrics, after the image
-  names were changed to carry the figure box.
-overall: 69.3
+- The text match fell back to the simple algorithm on 1 document.
+overall: 73.32

@@ -1,17 +1,17 @@
 ---
-raw2md_version: 0.3.0
+raw2md_version: 0.4.0
 source: Schwamb (2014).pdf
 engine: raw2md-engine
-inspection: gemini_api
-post: gemini_api
-converted_at: 2026-11-03
+inspection: openrouter_haiku-5-5_api
+post: openrouter_haiku-5-5_api
+converted_at: 2026-11-29
 source_hash: ASnuYIKCpWkJkvKAUriFPm1aGnr5VCFMxhMDVliIrzs
 status: ok
-score: 69.4
+score: 69.0
 ---
 # Performance Monitoring and Numerical Modelling of a Deep Circular Excavation
 
-# Tina Schwamb
+## Tina Schwamb
 
 Department of Engineering University of Cambridge
 
@@ -37,9 +37,7 @@ My sincere thanks go to JV MVB (Joint venture between Morgan Sindall, Vinci Cons
 
 The sometimes challenging problems I faced in my FLAC model seemed much more manageable with the help of Krishna Kumar, Dr. Shun Uchida and Dr. Yu Sheng Hsu (Mott MacDonald) and I am very grateful for their support. Many thanks also go to Krishna Kumar for creating this LATEX template.
 
-I would also like to thank Prof. Hongwei Huang, Dr. Dongmei Zhang, Dr. Fei Wang and the other students in Office 729 at Tongji University in Shanghai for inviting me to spend 3 months on an academic exchange and for the memorable
-
-time I had there. Many thanks also go to Prof. Jun Jian and Dr. Xuesong (Jonathan) Cheng for their kind invitations to Zhejiang and Tianjin University.
+I would also like to thank Prof. Hongwei Huang, Dr. Dongmei Zhang, Dr. Fei Wang and the other students in Office 729 at Tongji University in Shanghai for inviting me to spend 3 months on an academic exchange and for the memorable time I had there. Many thanks also go to Prof. Jun Jian and Dr. Xuesong (Jonathan) Cheng for their kind invitations to Zhejiang and Tianjin University.
 
 My time in the GRO would not have been so enjoyable without my friends and colleagues. Thank you Ahmed, Cise, Denis, Djihan, Krishna, Leonard, Osama, Ouge, Samila, Shun, Te, Tim, Yemi and Ziyad. I am very grateful for the memorable time we spent together, for the support and encouragement from all of you. Special thanks go to Rakshya for sharing all the ups and downs of the PhD life while working side-by-side for almost 3 years.
 
@@ -53,11 +51,9 @@ For the design of deep excavations, codes and standards advise to base estimates
 
 Further uncertainty is induced for diaphragm wall shafts. The discontinuous nature of the wall due to the joints between the individual panels may cause anisotropic wall behaviour. There is a complete lack of understanding if, and how, the design of diaphragm wall shafts should consider anisotropic wall stiffness.
 
-The construction of Thames Water's Abbey Mills shaft in East London provided a unique opportunity to monitor the structural performance and the ground movements of one of the largest shafts ever built in the UK. The 71 m deep excavation penetrates a typical London strata and one third is in unweathered medium to hard Chalk. The monitoring scheme included distributed fibre optic strain sensing instrumentation and conventional inclinometers in the shaft wall to measure bending and hoop strains, as well as wall deflections during several construction stages. Further inclinometers and extensometers were installed around the shaft to monitor surface and subsurface ground movements. The monitoring results were then compared to the initial PLAXIS design predictions. A further numerical investigation was conducted in FLAC2D which allowed a more flexible parametric study.
+The construction of Thames Water’s Abbey Mills shaft in East London provided a unique opportunity to monitor the structural performance and the ground movements of one of the largest shafts ever built in the UK. The 71 m deep excavation penetrates a typical London strata and one third is in unweathered medium to hard Chalk. The monitoring scheme included distributed fibre optic strain sensing instrumentation and conventional inclinometers in the shaft wall to measure bending and hoop strains, as well as wall deflections during several construction stages. Further inclinometers and extensometers were installed around the shaft to monitor surface and sub-surface ground movements. The monitoring results were then compared to the initial PLAXIS design predictions. A further numerical investigation was conducted in FLAC2D which allowed a more flexible parametric study.
 
-The measured bending moments during shaft excavation exceeded the predictions mainly in the wall sections in the Chalk group. It was found that this was caused by assigning a low cohesion to the Chalk to induce conservative ground movements, so that the Chalk yielded in the analysis. In reality however, it remained elastic and hence induced larger bending moments in the wall. For
-
-future excavations in Chalk it is recommended to investigate the effect of a low and a high cohesion of the Chalk on the wall bending moment.
+The measured bending moments during shaft excavation exceeded the predictions mainly in the wall sections in the Chalk group. It was found that this was caused by assigning a low cohesion to the Chalk to induce conservative ground movements, so that the Chalk yielded in the analysis. In reality however, it remained elastic and hence induced larger bending moments in the wall. For future excavations in Chalk it is recommended to investigate the effect of a low and a high cohesion of the Chalk on the wall bending moment.
 
 The hoop strain measurements indicate that the shaft has undergone a three-dimensional deformation pattern during a dewatering trial prior to shaft excavation.
 
@@ -101,7 +97,7 @@ The findings from this study provide valuable information for future excavations
 | 3 |   |   | Fibre optic instrumentation | 49 |
 |---|---|---|---|---|
 |   | 3.1 | Overview of shaft construction and monitoring scheme 49 |   |   |
-|   | 3.2 |   | Background of fibre optic technology | 54 |
+|   | 3.2 | Background of fibre optic technology 54 |   |   |
 |   | 3.3 |   | Fibre optic installation | 58 |
 |   |   | 3.3.1 | Overview | 58 |
 |   |   | 3.3.2 | Pre-installation stage | 60 |
@@ -187,7 +183,7 @@ The findings from this study provide valuable information for future excavations
 
 | 1.1 | Lowering the cutter head portion of a 120 m long tunnel boring |   |
 |---|---|---|
-|   | machine (TBM) called 'Busy-Lizzie' into a 80 m deep shaft at |   |
+|   | machine (TBM) called ‘Busy-Lizzie’ into a 80 m deep shaft at |   |
 |   | Beckton (Courtesy of Thames Water) . | 2 |
 | 1.2 | Overview Lee Tunnel project (Courtesy of Thames Water) | 4 |
 | 2.1 | Overview of several shaft construction methods | 9 |
@@ -197,8 +193,8 @@ The findings from this study provide valuable information for future excavations
 | 2.5 | Surface settlement of centrifuge tests by<br>Lade et al.<br>(1981) in<br>comparison to predictions (prototype dimensions) | 28 |
 | 2.6 | Laboratory tests from<br>Hagiwara et al.<br>(1998) and<br>Tobar and<br>Meguid<br>(2011) on surface settlement depending on lateral wall |   |
 |   | movement | 30 |
-| 2.7 | Results from<br>Kusakabe's<br>(1982)<br>unsupported axisymmetric cen |   |
-|   | trifuge studies: Comparison of measurements with upper bound<br>predictions | 31 |
+| 2.7 | Results from<br>Kusakabe’s<br>(1982)<br>unsupported axisymmetric cen |   |
+|   | trifuge studies: Comparison of measurements with upper bound<br>predictions. . | 31 |
 | 2.8 | Deflection of individual diaphragm wall panels compared with |   |
 |   | FE<br>predictions for different excavation stages - reproduced from |   |
 |   | Cabarkapa et al.<br>(2003) | 33 |
@@ -211,13 +207,11 @@ The findings from this study provide valuable information for future excavations
 |   | and Bourgeois<br>(2005) | 37 |
 | 2.12 | Deflections of two diaphragm wall panels in comparison with |   |
 |   | numerical analyses (Ariizumi et al.,<br>2000) | 38 |
-| 2.13 | Kusakabe's<br>(1982)<br>measured and predicted failure surface | 39 |
+| 2.13 | Kusakabe’s<br>(1982)<br>measured and predicted failure surface | 39 |
 | 2.14 | Lateral earth pressure and failure mechanism for axisymmetric |   |
 |   | conditions | 41 |
 
-# List of Figures
-
-| 2.15 | Kim et al.'s<br>(2013) measurements of lateral earth pressure for a cir |     |
+| 2.15 | Kim et al.’s<br>(2013) measurements of lateral earth pressure for a cir |     |
 |------|-------------------------------------------------------------------------|-----|
 |      | cular excavation in comparison to their predictions and Rankine         |     |
 |      | theory .                                                                | 43  |
@@ -271,7 +265,7 @@ The findings from this study provide valuable information for future excavations
 |   | = towards excavation) | 113 |
 | 5.5 | Diaphragm wall survey, movement of capping beam targets |   |
 |   | perpendicular and tangential to shaft wall . | 115 |
-| 5.6 | Original and magnified deformed shape of capping beam from<br>optical diaphragm wall survey at different dates and excavation |   |
+| 5.6 | Original and magnified deformed shape of capping beam from optical diaphragm wall survey at different dates and excavation |   |
 |   | stages . | 116 |
 | 5.7 | Culvert construction (Courtesy of Thames Water) | 118 |
 | 5.8 | Diaphragm wall survey, level movement of capping beam targets | 118 |
@@ -290,52 +284,49 @@ The findings from this study provide valuable information for future excavations
 | 6.2 | Modelling diaphragm wall installation . | 143 |
 | 6.3 | Modelling of excavation | 143 |
 | 6.4 | Stiffness degradation for London Clay and Lambeth Group Clay | 147 |
-| 6.5 | Strain-Hardening/ Softening (SHS) model: fitting piecewise lin |   |
-|   | ear functions to the effective stress friction angle and dilation |   |
+| 6.5 | Strain-Hardening/ Softening (SHS) model: fitting piecewise lin ear functions to the effective stress friction angle and dilation |   |
 |   | angle from test RS17 taken from<br>Ventouras<br>(2005) | 149 |
 | 6.6 | Reducing wall thickness due to verticality of panels | 153 |
-| 7.1 | FLAC's predictions on the effect of soil models on incremental |   |
-|   | curvature/ bending moment in comparison with<br>FO<br>measurements159 |   |
-| 7.2 | FLAC's predictions on the effect of soil models on absolute cur |   |
+| 7.1 | FLAC’s predictions on the effect of soil models on incremental curvature/ bending moment in comparison with<br>FO<br>measurements159 |   |
+| 7.2 | FLAC’s predictions on the effect of soil models on absolute cur |   |
 |   | vature/ bending moment in comparison with FO measurements | 160 |
-| 7.3 | FLAC's predictions on the effect of soil models on lateral wall |   |
+| 7.3 | FLAC’s predictions on the effect of soil models on lateral wall |   |
 |   | movement in comparison with inclinometer data . | 161 |
 
-| 7.4  | Investigating the difference between Mohr-Coulomb (MC) and               |     |
-|------|--------------------------------------------------------------------------|-----|
-|      | Hoek-Brown (HB) model for Chalk .                                        | 162 |
-| 7.5  | FLAC's predictions on the difference between<br>WIP<br>or full wall      |     |
-|      | installation                                                             | 164 |
-| 7.6  | Circumferential stiffness versus wall depth for FLAC runs with           |     |
-|      | anisotropic wall stiffness                                               | 165 |
-| 7.7  | FLAC's predictions on the effect of wall stiffness/anisotropy on         |     |
-|      | incremental curvature/ bending moment in comparison with<br>FO           |     |
-|      | measurements                                                             | 167 |
-| 7.8  | FLAC's predictions on the effect of wall stiffness/ anisotropy on        |     |
-|      | lateral wall movement in comparison with inclinometer data .             | 168 |
-| 7.9  | FLAC's predictions on the effect of wall stiffness/ anisotropy on        |     |
-|      | hoop strain in comparison with FO data                                   | 169 |
-| 7.10 | Construction of joint between diaphragm wall panels at Abbey             |     |
-|      | Mills shaft                                                              | 170 |
-| 7.11 | Rectangular excavation made from diaphragm walls and reason              |     |
-|      | for anisotropy                                                           | 171 |
-| 7.12 | FLAC's predictions on the effect of wall thickness                       | 172 |
-| 7.13 | FLAC's predictions on the effect of Chalk stiffness                      | 173 |
-| 7.14 | K0<br>Pressure in elements next to shaft wall for different<br>values of |     |
-|      | the Chalk before and after wall installation                             | 174 |
-| 7.15 | FLAC's predictions on the effect of the lateral earth pressure           |     |
-|      | coefficient in Chalk                                                     | 175 |
-| 7.16 | Empirical formulas by<br>New and Bowers<br>(1994) and<br>Geotechnical    |     |
-|      | Consulting Group<br>(2007) applied to Abbey Mills shaft in com           |     |
-|      | parison with highest rod extensometer sensors and PLAXIS and             |     |
-|      | FLAC predictions                                                         | 178 |
-| 7.17 | FLAC's predictions of excavation-induced ground displacement             | 179 |
-| 7.18 | FLAC's predicted horizontal ground movements in comparison               |     |
-|      | to inclinometer measurements AI2 and BI2 6 m behind shaft wall           | 180 |
-| 7.19 | FLAC's predicted horizontal ground movements in comparison               |     |
-|      | to inclinometer measurements AI3 and BI3 15 m behind shaft wall181       |     |
-| 7.20 | FLAC's predictions of ground displacement during diaphragm               |     |
-|      | wall installation                                                        | 182 |
+| 7.4 | Investigating the difference between Mohr-Coulomb (MC) and |   |
+|---|---|---|
+|   | Hoek-Brown (HB) model for Chalk . | 162 |
+| 7.5 | FLAC’s predictions on the difference between<br>WIP<br>or full wall |   |
+|   | installation | 164 |
+| 7.6 | Circumferential stiffness versus wall depth for FLAC runs with |   |
+|   | anisotropic wall stiffness | 165 |
+| 7.7 | FLAC’s predictions on the effect of wall stiffness/anisotropy on incremental curvature/ bending moment in comparison with<br>FO |   |
+|   | measurements | 167 |
+| 7.8 | FLAC’s predictions on the effect of wall stiffness/ anisotropy on |   |
+|   | lateral wall movement in comparison with inclinometer data . | 168 |
+| 7.9 | FLAC’s predictions on the effect of wall stiffness/ anisotropy on |   |
+|   | hoop strain in comparison with FO data | 169 |
+| 7.10 | Construction of joint between diaphragm wall panels at Abbey |   |
+|   | Mills shaft | 170 |
+| 7.11 | Rectangular excavation made from diaphragm walls and reason |   |
+|   | for anisotropy | 171 |
+| 7.12 | FLAC’s predictions on the effect of wall thickness | 172 |
+| 7.13 | FLAC’s predictions on the effect of Chalk stiffness | 173 |
+| 7.14 | K0<br>Pressure in elements next to shaft wall for different<br>values of |   |
+|   | the Chalk before and after wall installation | 174 |
+| 7.15 | FLAC’s predictions on the effect of the lateral earth pressure |   |
+|   | coefficient in Chalk | 175 |
+| 7.16 | Empirical formulas by<br>New and Bowers<br>(1994) and<br>Geotechnical |   |
+|   | Consulting Group<br>(2007) applied to Abbey Mills shaft in com |   |
+|   | parison with highest rod extensometer sensors and PLAXIS and |   |
+|   | FLAC predictions | 178 |
+| 7.17 | FLAC’s predictions of excavation-induced ground displacement | 179 |
+| 7.18 | FLAC’s predicted horizontal ground movements in comparison |   |
+|   | to inclinometer measurements AI2 and BI2 6 m behind shaft wall | 180 |
+| 7.19 | FLAC’s predicted horizontal ground movements in comparison |   |
+|   | to inclinometer measurements AI3 and BI3 15 m behind shaft wall181 |   |
+| 7.20 | FLAC’s predictions of ground displacement during diaphragm |   |
+|   | wall installation | 182 |
 
 # List of Tables
 
@@ -344,20 +335,22 @@ The findings from this study provide valuable information for future excavations
 | 3.2 | FO datasets during different construction stages                             | 73  |
 | 5.1 | PLAXIS characteristic soil model input parameters .                          | 106 |
 | 5.2 | PLAXIS design general input parameters                                       | 108 |
-| 5.3 | dDPE<br>zfix<br>and<br>values for error correction for shaft inclinometers . | 114 |
-| 5.4 | dDPE<br>zfix<br>and<br>values for error correction for soil inclinometers .  | 127 |
+| 5.3 | dDPE<br>and<br>zfix<br>values for error correction for shaft inclinometers . | 114 |
+| 5.4 | dDPE<br>and<br>zfix<br>values for error correction for soil inclinometers .  | 127 |
 | 6.1 | FLAC model details .                                                         | 140 |
 | 6.2 | Details of triaxial test used to determine stiffness degradation             |     |
 |     | curve for London Clay (Gasparre,<br>2005)                                    | 146 |
-| 6.3 | Details of triaxial test used for<br>SHS<br>model for Thanet Sand and        |     |
+| 6.3 | Details of triaxial test used for SHS model for Thanet Sand and        |     |
 |     | Lambeth Group Sand (Ventouras,<br>2005)                                      | 149 |
 | 6.4 | FLAC1 input parameters .                                                     | 155 |
 | 6.5 | FLAC2 input parameters .                                                     | 155 |
 | 6.6 | Parametric study                                                             | 156 |
-| 7.1 | FLAC's predictions of maximum wall deflection, curvature and                 |     |
+| 7.1 | FLAC’s predictions of maximum wall deflection, curvature and                 |     |
 |     | bending moment for different wall thickness (Equation<br>3.10)               | 172 |
 
-# Roman Symbols
+# Nomenclature
+
+## Roman Symbols
 
 *A* Distance between soil and excavation face of the bending strain cable (BSC)
 
@@ -395,15 +388,15 @@ The findings from this study provide valuable information for future excavations
 
 *d*e Deviation of a 500 mm interval
 
-*E* Young's modulus of shaft wall
+*E* Young’s modulus of shaft wall
 
-*E*d Drained Young's modulus of ground layers
+*E*d Drained Young’s modulus of ground layers
 
 *E*t Extent of settlement trough
 
-*E*θ Young's modulus of shaft wall in circumferential direction
+*E*θ Young’s modulus of shaft wall in circumferential direction
 
-*E*u Undrained Young's modulus of ground layers
+*E*u Undrained Young’s modulus of ground layers
 
 *f*cd Concrete design compressive strength
 
@@ -489,7 +482,7 @@ The findings from this study provide valuable information for future excavations
 
 *z*fix Depth for inclinometer bias correction
 
-# Greek Symbols
+## Greek Symbols
 
 *α* Empirical constant in settlement formula by New and Bowers
 
@@ -497,9 +490,7 @@ The findings from this study provide valuable information for future excavations
 
 *α*a Temperature-induced apparent or intrinsic strain, constant for all optical fibres = 19.47 µε/K
 
-*α*f Factor relating real lateral earth pressure to Berezantzev's (1958)
-
-active earth pressure by Ueno and Yokoyama (1996)
+*α*f Factor relating real lateral earth pressure to Berezantzev’s (1958) active earth pressure by Ueno and Yokoyama (1996)
 
 *α*n Net thermal expansion of the jacketed fibre
 
@@ -589,7 +580,7 @@ active earth pressure by Ueno and Yokoyama (1996)
 
 *ε*v Volumetric strain
 
-*γ* Shear strain (according to FLAC's definition)
+*γ* Shear strain (according to FLAC’s definition)
 
 *γ*Bent Density bentonite
 
@@ -607,9 +598,9 @@ active earth pressure by Ueno and Yokoyama (1996)
 
 *λ*r Lateral earth pressure coefficient on radial planes
 
-Poisson's ratio 1/ Optical pulse frequency launched into optical fibre  $\nu_0$ Frequency shift of Brillouin peaks from input frequency  $v_0$  $\nu_{\rm B}$ Poisson's ratio of shaft wall in plane of isotropy  $\nu_{rz}$ Poisson's ratio of shaft wall between anisotropic and isotropic  $\nu_{\theta r}$ direction  $\phi'$ Effective stress friction angle of ground layers Angle of rotation for optical diaphragm wall survey Figure 4.8c  $\phi_{\rm d}$ Interface friction angle  $\phi_{\rm inter}$ ψ Dilation angle ρg Unit weight of soil  $\{\dot{\sigma}\}$ Stress vector  $\sigma_1', \sigma_3'$ Principle effective stresses  $\sigma_{a}$ Datum stress equal to 98 kPa  $\sigma_{c}$ Unconfined compressive strength Uniaxial compressive strength  $\sigma_{\rm ci}$ Horizontal in situ earth pressure  $\sigma_{\rm h}$ Measured lateral earth pressure by Ueno and Yokoyama (1996)  $\sigma_{r}$ Berezantzev's (1958) active lateral earth pressure  $\sigma_{\rm rB}$  $\sigma^{\mathsf{t}}$ Tension cut-off  $\sigma_{\rm v}$ Vertical in situ earth pressure τ Shear stress Reference shear stress for strain reversal  $\tau_{\rm ref}$ θ Angle of tilt of inclinometer probe
+Poisson's ratio 1/ Optical pulse frequency launched into optical fibre  $\nu_0$ Frequency shift of Brillouin peaks from input frequency  $v_0$  $\nu_{\rm B}$ Poisson's ratio of shaft wall in plane of isotropy  $\nu_{rz}$ Poisson's ratio of shaft wall between anisotropic and isotropic  $\nu_{\theta r}$ direction  $\phi'$ Effective stress friction angle of ground layers Angle of rotation for optical diaphragm wall survey Figure 4.8c  $\phi_{\rm d}$ Interface friction angle  $\phi_{\rm inter}$ ψ Dilation angle  $\rho g$ Unit weight of soil  $\{\dot{\sigma}\}$ Stress vector  $\sigma_1', \sigma_3'$ Principle effective stresses  $\sigma_{a}$ Datum stress equal to 98 kPa  $\sigma_{c}$ Unconfined compressive strength Uniaxial compressive strength  $\sigma_{\rm ci}$ Horizontal in situ earth pressure  $\sigma_{\rm h}$ Measured lateral earth pressure by Ueno and Yokoyama (1996)  $\sigma_{r}$ Berezantzev's (1958) active lateral earth pressure  $\sigma_{\rm rB}$  $\sigma^{\mathsf{t}}$ Tension cut-off  $\sigma_{\rm v}$ Vertical in situ earth pressure τ Shear stress Reference shear stress for strain reversal  $\tau_{\rm ref}$ θ Angle of tilt of inclinometer probe
 
-# Acronyms / Abbreviations
+## Acronyms / Abbreviations
 
 BOTDA Brillouin Optical-Time Domain Analysis
 
@@ -617,9 +608,7 @@ BOTDR Brillouin Optical-Time Domain Reflectometry
 
 BSC Bending strain cable
 
-DPE Depth position error
-
-FE Finite element
+DPE Depth position error FE Finite element
 
 FO Fibre Optic
 
@@ -665,11 +654,9 @@ The London Tideway Improvements includes the construction of a 25 km long tunnel
 
 Tunnelling projects often require the construction of several deep excavations to lower the tunnel boring machine (TBM) to the tunnel drive or to retrieve it again, as for example shown in Figure 1.1. After tunnel construction, shafts can serve to access the tunnel, e.g. stations, or to conduit sewage. Smaller diameter shafts are usually used for ventilation purposes.
 
-These deep excavations can be of rectangular or circular shape. Circular excavations are often the preferred construction method due to larger structural stiffness and the lack of propping inside the excavation. Nevertheless, in com-
+These deep excavations can be of rectangular or circular shape. Circular excavations are often the preferred construction method due to larger structural stiffness and the lack of propping inside the excavation. Nevertheless, in comparison to rectangular shapes, little attention has been paid to the performance of circular shafts. Well-documented case histories are limited while the database for rectangular excavations is much more comprehensive. Therefore designers often use conservative approaches which result in larger settlements than probably occur in reality. Hence the costs of the construction and the protective measures increase. The study by New and Bowers (1994) is one of the only well-documented case histories in the UK and is hence frequently referred to. The formula to estimate surface settlement around shafts is based on a specific geometry, ground conditions and construction method, and may not easily be transferred to different excavation conditions.
 
-Figure 1.1: Lowering the cutter head portion of a 120 m long TBM called 'Busy-Lizzie' into a 80 m deep shaft at Beckton (Courtesy of Thames Water)
-
-parison to rectangular shapes, little attention has been paid to the performance of circular shafts. Well-documented case histories are limited while the database for rectangular excavations is much more comprehensive. Therefore designers often use conservative approaches which result in larger settlements than probably occur in reality. Hence the costs of the construction and the protective measures increase. The study by New and Bowers (1994) is one of the only well-documented case histories in the UK and is hence frequently referred to. The formula to estimate surface settlement around shafts is based on a specific geometry, ground conditions and construction method, and may not easily be transferred to different excavation conditions.
+Figure 1.1: Lowering the cutter head portion of a 120 m long TBM called ‘Busy-Lizzie’ into a 80 m deep shaft at Beckton (Courtesy of Thames Water)
 
 Another uncertainty associated with diaphragm walls is the discontinuous nature of the wall which is built from individual panels. In circular excavations the discontinuity is in circumferential direction, potentially reducing the shafts hoop stiffness, which has a major influence on structural performance and hence ground movements. Designers usually assume fully isotropic walls (i.e. full stiffness in circumferential direction), which may not be adequate for diaphragm wall shafts and may result in unsafe design.
 
@@ -677,17 +664,17 @@ The construction of the Lee Tunnel, an integral part of the £1.7 billion London
 
 ## 1.2 London Tideway Improvements
 
-London's 150 year old Victorian sewage system was initially designed to deal with foul sewage assuming a population of about four million as well as surface run-off. Following heavy rainfall, the system was designed to overflow into the River Thames when necessary to prevent flooding. The 2011 census revealed that London has a population in excess of eight million; in addition, less frequent but heavier rainfall is now common and many green spaces are paved preventing natural drainage. As a result, discharges into the River Thames are now happening much more frequently – around once a week on average. Every year a total of approximately 39 million tonnes of sewage are discharged into the Thames (Thames Water Utilities Limited, 2014).
+London’s 150 year old Victorian sewage system was initially designed to deal with foul sewage assuming a population of about four million as well as surface run-off. Following heavy rainfall, the system was designed to overflow into the River Thames when necessary to prevent flooding. The 2011 census revealed that London has a population in excess of eight million; in addition, less frequent but heavier rainfall is now common and many green spaces are paved preventing natural drainage. As a result, discharges into the River Thames are now happening much more frequently – around once a week on average. Every year a total of approximately 39 million tonnes of sewage are discharged into the Thames (Thames Water Utilities Limited, 2014).
 
-In 2000, Thames Water, together with the Environment Agency, the Department of Environment, Food and Rural Affairs and the Greater London Authority, conducted the Thames Tideway Strategic Study (Thames Water Utilities Limited, 2013) in order to assess the environmental impact of intermittent discharges of storm sewage on the River Thames. The comprehensive study concluded that not only discharges from combined sewer overflows have to be prevented, but also that London's major sewage treatment works need to be expanded to treat considerably more wastewater.
+In 2000, Thames Water, together with the Environment Agency, the Department of Environment, Food and Rural Affairs and the Greater London Authority, conducted the Thames Tideway Strategic Study (Thames Water Utilities Limited, 2013) in order to assess the environmental impact of intermittent discharges of storm sewage on the River Thames. The comprehensive study concluded that not only discharges from combined sewer overflows have to be prevented, but also that London’s major sewage treatment works need to be expanded to treat considerably more wastewater.
 
 In line with these recommendations, Thames Water has developed a number of major engineering schemes to help stop sewers overflow and improve water quality in the River Thames:
 
 - The Lee Tunnel project (Figure 1.2)
 - The Thames Tideway Tunnel project
-- Improving London's five principal sewage works
+- Improving London’s five principal sewage works
 
-The Lee Tunnel has an internal diameter of 7.2 m. With an average depth of 75 m below the ground it is London's deepest tunnel. It runs 7 km from the Abbey Mills Pumping Station complex to the Beckton Sewage Treatment Works in East London. Figure 1.2 illustrates the key components of the Lee Tunnel project, which requires the formation of five permanent large diameter shafts, three sited at Beckton and two at Abbey Mills. These shafts are some of the largest ever constructed in the UK. Figure 1.1 shows the Beckton Overflow shaft which served as a TBM launch shaft.
+The Lee Tunnel has an internal diameter of 7.2 m. With an average depth of 75 m below the ground it is London’s deepest tunnel. It runs 7 km from the Abbey Mills Pumping Station complex to the Beckton Sewage Treatment Works in East London. Figure 1.2 illustrates the key components of the Lee Tunnel project, which requires the formation of five permanent large diameter shafts, three sited at Beckton and two at Abbey Mills. These shafts are some of the largest ever constructed in the UK. Figure 1.1 shows the Beckton Overflow shaft which served as a TBM launch shaft.
 
 This thesis presents the details of a case study conducted at Abbey Mills Shaft F which has an external diameter of 30 m (Figure 1.2). Due to its depth of
 
@@ -703,7 +690,7 @@ The aim of this thesis is to investigate the performance of circular excavations
 
 **Ground movement:** As a result of the limited knowledge concerning ground movements around shafts, conservative approaches such as New and Bowers (1994) are used which probably lead to larger movements being predicted than occur in reality. Therefore surface and subsurface ground movements are measured and compared to existing empirical approaches to determine their adequacy or inadequacy.
 
-**Structural performance:** Curvatures, bending and hoop strains are measured to gain a better understanding of the shaft wall's structural performance with a special focus on a potential anisotropic wall stiffness. Anisotropy could be caused by the discontinuous nature of the diaphragm wall.
+**Structural performance:** Curvatures, bending and hoop strains are measured to gain a better understanding of the shaft wall’s structural performance with a special focus on a potential anisotropic wall stiffness. Anisotropy could be caused by the discontinuous nature of the diaphragm wall.
 
 **Validate/ improve design assumptions:** The measurements are compared to the initial PLAXIS design. In addition, a further numerical model is built in FLAC to carry out a more flexible parametric study. This helps to understand whether the design assumptions were appropriate and how they can be improved.
 
@@ -727,7 +714,7 @@ Overall, this work aims to contribute a well-documented case study to the databa
 
 Circular excavations are commonly used in the construction industry. In tunnelling projects they may serve a dual purpose when they are used to launch the tunnel boring machine (TBM) into the deep tunnel drive (Figure 1.1); after construction they can be used to access the tunnel, e.g. staircases or lifts can be built into the shaft. Smaller diameter shafts serve ventilation purposes. In sewage treatment shafts are commonly built for pumping stations and drop shafts.
 
-While rectangular excavations usually require propping when exceeding a depth of 5 m, circular shafts are structurally stable and make use of the hoop forces in the retaining structure. Therefore they usually do not require propping. This maximisation of space for construction operations, the reduction of bulk excavation and the simplicity of the construction sequence make the circular excavation a 'dramatically simple solution' as stated by Powderham (2000). Due to vertical and horizontal arching effects, earth loading on the walls is smaller than under plane strain conditions (Wong and Kaiser, 1988). The wall length can furthermore be reduced in comparison to a rectangular excavation with the same floor area and therefore provides an economic solution (Gaba et al., 2003).
+While rectangular excavations usually require propping when exceeding a depth of 5 m, circular shafts are structurally stable and make use of the hoop forces in the retaining structure. Therefore they usually do not require propping. This maximisation of space for construction operations, the reduction of bulk excavation and the simplicity of the construction sequence make the circular excavation a ‘dramatically simple solution’ as stated by Powderham (2000). Due to vertical and horizontal arching effects, earth loading on the walls is smaller than under plane strain conditions (Wong and Kaiser, 1988). The wall length can furthermore be reduced in comparison to a rectangular excavation with the same floor area and therefore provides an economic solution (Gaba et al., 2003).
 
 The subsequent sections provide an overview of shaft construction methods, common design practice and field, model and theoretical studies on circular excavations.
 
@@ -765,7 +752,7 @@ Figure 2.1: Overview of several shaft construction methods
 
 ### Diaphragm walls
 
-Diaphragm walls, also called slurry walls, are constructed prior to shaft excavation. Depths of around 50 m can be achieved with conventional grabs, but they cannot be used in bedrock. Hydrofraises on the other hand can penetrate very hard ground and reach up to depths of 100 m. Bachy Soletanche constructed one of the deepest ever diaphragm walls of 98 m depth and 1.8 m thick panels for the Thames Water Lee Tunnel project at Beckton (Otta, 2012).
+Diaphragm walls, also called slurry walls, are constructed prior to shaft excavation. Depths of around 50 m can be achieved with conventional grabs, but they cannot be used in bedrock. Hyrofraises on the other hand can penetrate very hard ground and reach up to depths of 100 m. Bachy Soletanche constructed one of the deepest ever diaphragm walls of 98 m depth and 1.8 m thick panels for the Thames Water Lee Tunnel project at Beckon (Otta, 2012).
 
 The construction method of a diaphragm wall is schematically displayed in Figure 2.2a. Firstly a guide wall is constructed; then a grab or hydrofraise is used to excavate the trench under a suspension liquid. After the panel excavation the reinforcement cages are lowered into the trench. Concrete is then filled into the trench from the bottom and displaces the bentonite liquid, which is pumped from the top to the storage tanks. To create a tight wall primary panels are built with a spacing and secondary panels are added in-between.
 
@@ -812,11 +799,9 @@ CIRIA reports are design aids which provide practical guidance in accordance wit
 
 ### 2.3.2 Empirical approaches
 
-The first step in the design process is to estimate the wall deflections and ground movements from case history data to check the suitability of the wall type and the construction method. This is in line with Eurocode 7 which states that 'a cautious estimate of the distortion and displacement of retaining walls, and the effects on supported structures and services shall always be made on the basis of comparable experience' (British Standards Institution, 2004a, p.110). Eurocode 7 also notes that the SLS may be fulfilled if this cautious estimate is within the tolerance.
+The first step in the design process is to estimate the wall deflections and ground movements from case history data to check the suitability of the wall type and the construction method. This is in line with Eurocode 7 which states that ‘a cautious estimate of the distortion and displacement of retaining walls, and the effects on supported structures and services shall always be made on the basis of comparable experience’ (British Standards Institution, 2004a, p.110). Eurocode 7 also notes that the SLS may be fulfilled if this cautious estimate is within the tolerance.
 
-While Long (2001) for example compiled an extensive database for propped and cantilever non-circular excavations with data from more than 300 case histories, the number of field studies for circular excavations is very limited. This
-
-does not allow designers to pick a case that matches in dimensions, soil conditions and construction method. Therefore current British design practice, for the estimation of surface settlement around circular excavations, mainly relies on one study carried out by the Transport Research Laboratory on the Heathrow Express Trial Tunnel (New and Bowers, 1994). Although this case study has not been confirmed, the Geotechnical Consulting Group's (2007) report on 'Settlement Estimation Procedure: Box Excavations & Shafts' for the Crossrail project is primarily based on New and Bowers' (1994) case study and engineering judgement. With only little back-up, conservatism and cautiousness has to be adopted, which may lead to uneconomic wall design, over-predictions of movements and higher protective measures for adjacent structures. Further field data is certainly required to confirm the adequacy or inadequacy of New and Bowers (1994) and establish the influence of parameters such as shaft diameter, construction method and ground conditions.
+While Long (2001) for example compiled an extensive database for propped and cantilever non-circular excavations with data from more than 300 case histories, the number of field studies for circular excavations is very limited. This does not allow designers to pick a case that matches in dimensions, soil conditions and construction method. Therefore current British design practice, for the estimation of surface settlement around circular excavations, mainly relies on one study carried out by the Transport Research Laboratory on the Heathrow Express Trial Tunnel (New and Bowers, 1994). Although this case study has not been confirmed, the Geotechnical Consulting Group’s (2007) report on ‘Settlement Estimation Procedure: Box Excavations & Shafts’ for the Crossrail project is primarily based on New and Bowers’ (1994) case study and engineering judgement. With only little back-up, conservatism and cautiousness has to be adopted, which may lead to uneconomic wall design, over-predictions of movements and higher protective measures for adjacent structures. Further field data is certainly required to confirm the adequacy or inadequacy of New and Bowers (1994) and establish the influence of parameters such as shaft diameter, construction method and ground conditions.
 
 ### 2.3.3 Limit equilibrium
 
@@ -864,11 +849,9 @@ Using an appropriate soil model in FE analyses is often crucial for an accurate 
 
 Several studies have highlighted the importance of stiffness degradation for soil-structure interaction problems even at very small strain (Burland, 1989; Jardine et al., 1986; Kung et al., 2007). While strain at failure is large, it is small under working conditions and therefore small-strain stiffness plays a decisive role for deformations. Kung and Ou (2006) used the field results from the excavation of the Taipei National Enterprise Center and compared the wall deflections and surface settlements with numerical results. The best results were achieved with the Modified Pseudo-Plasticity model (Kung, 2003) which is a hyperbolic model incorporating small strain non-linear stiffness behaviour.
 
-Natural soil is likely to behave in a transversely anisotropic manner due to its original sedimentation. Stiffness and strength depend on the direction and orientation of the applied stress (Potts and Zdravkovic, 1999). Wongsaroj (2005) compared numerical simulations and measured ground displacement fields (vertical and horizontal movements at surface and subsurface) caused by tunnel excavation through St. James's Park in London Clay. Even though the prediction of the anisotropic model did not entirely match the field data, it was closer than the isotropic. Laver (2010) improved Wongsaroj's (2005) model as further data on strength anisotropy and softening during triaxial extension had become available in the meantime. His constitutive model modified the yield surface size and rotation, used alternative parameters and added fissure softening to Wongsaroj's (2005) original model and therefore achieved a better fit of the field data.
+Natural soil is likely to behave in a transversely anisotropic manner due to its original sedimentation. Stiffness and strength depend on the direction and orientation of the applied stress (Potts and Zdravkovic, 1999). Wongsaroj (2005) compared numerical simulations and measured ground displacement fields (vertical and horizontal movements at surface and subsurface) caused by tunnel excavation through St. James’s Park in London Clay. Even though the prediction of the anisotropic model did not entirely match the field data, it was closer than the isotropic. Laver (2010) improved Wongsaroj’s (2005) model as further data on strength anisotropy and softening during triaxial extension had become available in the meantime. His constitutive model modified the yield surface size and rotation, used alternative parameters and added fissure softening to Wongsaroj’s (2005) original model and therefore achieved a better fit of the field data.
 
-Although extensive research has highlighted the importance of above mentioned factors, academia and practice diverge how to conduct numerical analysis. In practice it is still common to use linear-elastic perfectly plastic soil models without consideration of anisotropy. This is partly due to the high amount of work associated with understanding, measuring and characteris
-
-ing input parameters for these complex soil models, which requires extensive ground investigation and laboratory testing. Therefore designers have to balance between model complexity and available data (Soga and O'Sullivan, 2010). However, accurate predictions of settlement cannot be achieved until simulations incorporate more realistic soil behaviour.
+Although extensive research has highlighted the importance of above mentioned factors, academia and practice diverge how to conduct numerical analysis. In practice it is still common to use linear-elastic perfectly plastic soil models without consideration of anisotropy. This is partly due to the high amount of work associated with understanding, measuring and characterising input parameters for these complex soil models, which requires extensive ground investigation and laboratory testing. Therefore designers have to balance between model complexity and available data (Soga and O’Sullivan, 2010). However, accurate predictions of settlement cannot be achieved until simulations incorporate more realistic soil behaviour.
 
 ##### Wall stiffness
 
@@ -886,9 +869,9 @@ $$\frac{\Delta u}{H} = \frac{\gamma_{\rm u}}{400} \frac{\lambda}{H} \left(\frac{
 
 where *γ*u is the reference shear strain, *λ* is the wavelength of the bulge the wall is forming (this is related to prop spacing) and *ρg* is the unit weight of the soil.
 
-Bolton et al. (2010) notes that this equation does not include the wall's bending stiffness *EI*. This shows that structural stiffness, across a range of walls from sheet piles to diaphragm walls, has a minor influence on the wall's deflection.
+Bolton et al. (2010) notes that this equation does not include the wall’s bending stiffness *EI*. This shows that structural stiffness, across a range of walls from sheet piles to diaphragm walls, has a minor influence on the wall’s deflection.
 
-For circular excavations, Equation 2.1 is perhaps not applicable as the factor 1/400 was derived from field data of braced excavations. It may be difficult to apply MSD to circular excavations, where hoop forces increase the system's stiffness, as the derivation is based on plane strain plasticity theory.
+For circular excavations, Equation 2.1 is perhaps not applicable as the factor 1/400 was derived from field data of braced excavations. It may be difficult to apply MSD to circular excavations, where hoop forces increase the system’s stiffness, as the derivation is based on plane strain plasticity theory.
 
 ## 2.4 Experimental and theoretical approaches
 
@@ -910,7 +893,7 @@ The few existing full-scale case histories, as well as relevant model-scale case
 
 ### 2.4.1 Surface settlement
 
-#### 2.4.1.1 New and Bowers' (1994) case study and settlement prediction
+#### 2.4.1.1 New and Bowers’ (1994) case study and settlement prediction
 
 There is one well-documented case study of a circular shaft frequently referred to in practice. It was conducted by the Transport Research Laboratory (New and Bowers, 1994) which measured surface settlement during a 26 m deep shaft sinking in London Clay for the Heathrow Express Trial Tunnel. Two arrays (S and T line) of five and six movement stations radiated from the shaft wall and were monitored. The settlement *S*v(*d*) measured at a distance *d* behind the shaft wall is normalised with the shaft excavation depth *H* and plotted versus *d*, which is also normalised with *H* (Figure 2.4a). The S line data was subject to heavy plant movement and hence this data was discarded. The T line gave a maximum settlement *S*v,max of approximately 15 mm next to the shaft wall (*d* = 0) and a zone of influence that is approximately equal to the depth of the shaft *H* when the shaft was approaching full depth. A parabolic curve was fitted through the data to obtain an empirical formula for the surface settlement *S*v(*d*) behind the shaft wall,
 
@@ -920,24 +903,24 @@ Table 2.1: Overview of case studies on circular excavations
 
 |   |   | Ground conditions<br>thickness of layers [m] | Wall<br>depth [m] | Wall thick-<br>ness [m] | Exc depth<br>H [m] | Diameter<br>D [m] | Ratio<br>D/H[-] | Construc- | Monitored and documented parameters (Monitored parameters |
 |---|---|---|---|---|---|---|---|---|---|
-| Reference | Location | Dredge level | ૐ ૐ | ž Š |   | $\Box$ | R. | tion meth. | without documentation) |
+| Reference | Location | Dredge level | g ⊗ | W. |   | D<br>D | Ra<br>D | tion meth. | without documentation) |
 | Anagnostopoulos<br>and Georgiadis<br>(2001) | Greece | 8 m loose silty sand<br>2.5 m loose sandy silt<br>medium dense silty<br>sand | 16 | 0.6 | 9 | 20.8 | 2.3 | diaphragm | wall hoop forces<br>wall bending moments |
 | Ariizumi et al.<br>(2000) | Tokyo,<br>Japan | 25 m sand & silt layers<br>24 m sand<br>11 m gravel<br>8 m sand & silt<br>clay | 70 | 1.2-<br>1.4 | 29 | 144 | 5 | diaphragm | earth pressure on wall<br>wall deflection<br>wall hoop stresses<br>vertical wall stresses |
-| Cabarkapa et al.<br>(2003) | Dublin,<br>Rep. of<br>Ireland | 2 m made ground<br>1 m weather boulder clay<br>12 m up. black oulder clay<br>12 m brown boulder clay<br>3 m lo. black boulder clay<br>limestone | 32.5 | 1.5 | 27-<br>29 | 56.6 | 2 | diaphragm | wall deflections<br>(rebar strains)<br>(surface settlement)<br>(water table) |
+| Cabarkapa et al.<br>(2003) | Dublin,<br>Rep. of<br>Ireland | 2 m made ground<br>1 m weather boulder clay<br>12 m up. black boulder clay<br>12 m brown boulder clay<br>3 m lo. black boulder clay<br>limestone | 32.5 | 1.5 | 27-<br>29 | 56.6 | 2 | diaphragm | wall deflections<br>(rebar strains)<br>(surface settlement)<br>(water table) |
 | Enami et al.<br>(1996) | ? | 26 m alluvial fine sand<br>11 m diluvial clay/sand<br>mud stone | 36.5 | 1.4-<br>1.7 | 36.5 | 30.4 | 0.8 | open caisson<br>method,<br>reinforced<br>concrete<br>rings | earth pressure on wall<br>reaction force at<br>cutting edge<br>friction force on<br>peripheral surface |
 | Gerolymos et al.<br>(2007) | Athens,<br>Greece | 8 m sandy clay<br>weathered conglo-<br>merate | 33.7 | 1.2 | 24.5 | 26.5 | 1.1 | Contiguous<br>pile wall | wall deflections<br>(soil displacements)<br>(water table) |
 | Goto and Iguro<br>(1989) | Tokyo,<br>Japan | 16 m reclaimed sand/silt<br>10 m diluvial sand<br>18 m diluvial sand/silt<br>42 m diluvial sand<br>diluvial sand/silt | 100 | 1.2 | 46 | 68 | 1.5 | diaphragm | wall head movements<br>earth pressure on wall<br>(wall deflections) |
 | Kim et al. (2013) | South<br>Korea | 6 m top soil<br>7 m weathered soil<br>weathered rock | 16.6 | 0.8 | 15 | 8 | 0.5 | H-piles &<br>ring wale | earth pressure on wall<br>(soil pressure)<br>(lateral soil movement)<br>(water level) |
-| Marten and<br>Bourgeois (2005) | Nantes,<br>France | 2.8 m sandy & silty fillings<br>10 m clayey silts<br>10 m clay<br>1 m fine to coarse sand<br>weathered mice-slates<br>Sound Mica-slates | s 24 | 0.8 | 14.7 | 46.3 | 3.2 | diaphragm | wall deflections<br>wall head movement |
-| McNamara et al.<br>(2008); Morrison<br>et al. (2004) | London,<br>UK | 26 m London Clay<br>14 m Lambeth Group<br>14 m Thanet Sand<br>Chalk | 40 | 0.35 | 40 | 8.2 | 0.2 | segmental<br>lining &<br>secondary<br>lining | wall deflections<br>(soil displacements)<br>(water table) |
+| Marten and<br>Bourgeois (2005) | Nantes,<br>France | 2.8 m sandy & silty fillings<br>10 m clayey silts<br>10 m clay<br>1 m fine to coarse sand<br>weathered mice-slates<br>Sound Mica-slates | 24 | 0.8 | 14.7 | 46.3 | 3.2 | diaphragm | wall deflections<br>wall head movement |
+| McNamara et al. (2008); Morrison et al. (2004) | London,<br>UK | 26 m London Clay<br>14 m Lambeth Group<br>14 m Thanet Sand<br>Chalk | 40 | 0.35 | 40 | 8.2 | 0.2 | segmental<br>lining &<br>secondary<br>lining | wall deflections<br>(soil displacements)<br>(water table) |
 | Muramatsu and<br>Abe (1996) | Musashino,<br>Japan | 8 m loam layers<br>15 m Musashino gravel<br>Tokyo layer group<br>Joso layer group | 98 | 1.2 | 60.3 | 28.2 | 0.47 | diaphragm | earth pressure on wall<br>water pressure on wall<br>wall stresses<br>wall deflections<br>surface settlement |
-| New and Bowers<br>(1994) | London,<br>UK | 0.5 m made ground<br>3 m Taplow Terrace gravel<br>London Clay | 26 | ? | 26 | 11 | 0.42 | shaft<br>sinking | surface settlement |
+| New and Bowers<br>(1994) | London,<br>UK | 0.5 m made ground<br>3 m Taplow Terrace gravel<br>London Clay | 26<br>l | ? | 26 | 11 | 0.42 | shaft<br>sinking | surface settlement |
 | Parashar et al.<br>(2007) | Singapore | 10 m sand<br>5 m soft marine clay<br>deposits<br>old aluvium | 68.5<br>72.5 | 1.2<br>1.2 | 65<br>69 | 30<br>37 | 0.46<br>0.54 | diaphragm<br>diaphragm | wall deflection wall bending moment hoop strain (surface settlement) |
 | Placzek and<br>Londong (1994) | Bottrop,<br>Germany | 14.5 m made ground<br>7.5 m silty sand<br>0.5 m coarse silt<br>marl | 31 | 1.3 | 27 | 44 | 1.6 | diaphragm | wall head movements<br>earth pressure on wall<br>water pressure on wall<br>basal heave<br>(surface settlement) |
 | Powderham (2000, 2002) | London,<br>UK | 6 m Terrace gravels<br>London Clay | 40 | 0.9-<br>1.2 | 30 | 60 | 2 | contiguous<br>& secant<br>pile wall | wall deflections |
 | Tan and Wang<br>(2013) | Shanghai,<br>China | 5 m firm silty clay<br>11 m soft muddy clay<br>4 m stiff silty clay<br>dense silty fine sand | 36 | 1 | 18 | 100 | 5.6 | diaphragm | wall deflections<br>bending stresses<br>hoop stresses |
-| Walter and<br>Tarallo (1985) | Zeebrugge,<br>Belgium | 8 m hydraulic embank.<br>7 m sandy clay<br>7 m fine sand<br>9 m medium compact sand<br>Tertiary clay | 40<br>d | 1.2 | 20 | 88 | 4.4 | diaphragm | wall deflections<br>(wall head movement)<br>(soil displacements) |
-| Wong and Kaiser<br>(1988) | London,<br>UK | 7 m sand/clay layers<br>14 m till<br>clay shale | 20 | ? | 20 | 3.2-<br>2.4 | 0.16-<br>0.12 | shaft<br>sinking | (sub)surface settlement<br>hori. ground movement<br>earth pressure |
+| Walter and<br>Tarallo (1985) | Zeebrugge,<br>Belgium |   | 40<br>d | 1.2 | 20 | 88 | 4.4 | diaphragm | wall deflections<br>(wall head movement)<br>(soil displacements) |
+| Wong and Kaiser (1988) | London,<br>UK | 7 m sand/clay layers<br>14 m till<br>clay shale | 20 | ? | 20 | 3.2-<br>2.4 | 0.16-<br>0.12 | shaft<br>sinking | (sub)surface settlement<br>hori. ground movement<br>earth pressure |
 
 where  $\alpha$  is an empirical constant that depends on ground conditions and construction method; for this study  $\alpha = 6 \times 10^{-4}$  provided the best match. Although this formula is frequently used, it has drawbacks, such as neglecting the diameter of the excavation and the uncertainty of  $\alpha$ .
 
@@ -973,13 +956,13 @@ $$S_{\rm v}(d) = S_{\rm v,max} \cdot \exp(0.5) \cdot \exp\left(-\frac{(d/H + 2E_
 
 #### 2.4.1.4 Comparison to field data
 
-Three approaches were introduced above: (1) New and Bowers (1994), (2) Geotechnical Consulting Group (2007) and (3) Pairaudeau (2011); these are plotted in Figure 2.4b using the dimensions of New and Bowers' (1994) shaft. The figure also contains New and Bowers' (1994) measurement points. As mentioned above, the formula by New and Bowers (1994) was based on the T line measurements. Geotechnical Consulting Group (2007) adopted a slightly more conservative approach due to limited evidence; it is however still fitting the data well. It can be seen that the formula based on very small 1 g model tests (Pairaudeau, 2011) predicts maximum settlement almost twice as large as New and Bowers (1994) and Geotechnical Consulting Group (2007). The extent of the settlement trough is however less than half the size in comparison to the other two formulas.
+Three approaches were introduced above: (1) New and Bowers (1994), (2) Geotechnical Consulting Group (2007) and (3) Pairaudeau (2011); these are plotted in Figure 2.4b using the dimensions of New and Bowers’ (1994) shaft. The figure also contains New and Bowers’ (1994) measurement points. As mentioned above, the formula by New and Bowers (1994) was based on the T line measurements. Geotechnical Consulting Group (2007) adopted a slightly more conservative approach due to limited evidence; it is however still fitting the data well. It can be seen that the formula based on very small 1 g model tests (Pairaudeau, 2011) predicts maximum settlement almost twice as large as New and Bowers (1994) and Geotechnical Consulting Group (2007). The extent of the settlement trough is however less than half the size in comparison to the other two formulas.
 
-Several reasons for the mismatch of Pairaudeau's (2011) formula are possible. The ground conditions were different; whereas Pairaudeau (2011) used dry sand, the Heathrow trial tunnel was constructed in London Clay. Pairaudeau (2011) formula is based on small 1 g model tests and therefore has limitations of being transferred to real scale. On the other hand, the measurements by New and Bowers (1994) have not yet been confirmed by another study with similar conditions.
+Several reasons for the mismatch of Pairaudeau’s (2011) formula are possible. The ground conditions were different; whereas Pairaudeau (2011) used dry sand, the Heathrow trial tunnel was constructed in London Clay. Pairaudeau (2011) formula is based on small 1 g model tests and therefore has limitations of being transferred to real scale. On the other hand, the measurements by New and Bowers (1994) have not yet been confirmed by another study with similar conditions.
 
 Another well-documented case study was conducted by Muramatsu and Abe (1996) in layered soil in Tokyo (Table 2.1). The extensive monitoring scheme for the 60 m deep diaphragm wall shaft of 28 m diameter also included the measurement of vertical and horizontal surface movement during diaphragm wall installation and excavation. Despite the large dimensions the maximum settlements in the immediate proximity of the shaft were only between 4 and 7 mm (diaphragm wall installation and excavation), while New and Bowers (1994) measured 15 mm. In Figure 2.4c the measurements along with the three formulas are plotted. All approaches overestimate the settlements significantly. This indicates that diaphragm wall shafts are likely to result in smaller ground movements than shaft sinkings.
 
-The horizontal ground movements measured by Muramatsu and Abe (1996) are slightly above the values for the vertical settlement, e.g. monitoring line No. 1 predicts 4 mm settlement next to the shaft wall and 6 mm horizontal movement; for lines No. 2 and 3 the ratio *S*h,max/*S*v,max is also approximately 1.5, slightly above the Geotechnical Consulting Group's (2007) recommendation of 1.
+The horizontal ground movements measured by Muramatsu and Abe (1996) are slightly above the values for the vertical settlement, e.g. monitoring line No. 1 predicts 4 mm settlement next to the shaft wall and 6 mm horizontal movement; for lines No. 2 and 3 the ratio *S*h,max/*S*v,max is also approximately 1.5, slightly above the Geotechnical Consulting Group’s (2007) recommendation of 1.
 
 Wong and Kaiser (1988) implemented a large monitoring scheme for a shaft sinking of 20 m depth and 3.2 m diameter in layered soil comprising sand, clay and till (Table 2.1). The surface settlement measurements from their case study are included in Figure 2.4a; they are approximately between the measurements from New and Bowers (1994) and Muramatsu and Abe (1996). It is reasonable that the soil surface measurements by Wong and Kaiser (1988) are smaller than those by New and Bowers (1994), as the diameter of the shaft is smaller while the depth is similar. When applying the formula by Geotechnical Consulting Group (2007) which takes the shaft diameter into account, the predictions are slightly smaller than the actual measurements, but seem to match the data relatively well (Figure 2.4d). Pairaudeau (2011) and New and Bowers (1994) overestimate the settlement.
 
@@ -1001,9 +984,7 @@ Lade et al. (1981) carried out centrifuge tests on circular shafts in dry sand. 
 
 Figure 2.5: Surface settlement of centrifuge tests by Lade et al. (1981) in comparison to predictions (prototype dimensions)
 
-The figure also contains the predictions from the three formulas discussed above. The maximum settlement predictions by New and Bowers (1994) and Geotechnical Consulting Group (2007) at Stage 2 fit the measurements well; however with increasing excavation depth both the formulas overestimate settlements. The extent of the settlement trough at Stage 2 is however underestimated by both formulas. The predictions by Pairaudeau (2011) again overestimate the maximum settlement behind the wall and underestimate the extent of the trough. Equation 2.8 however normalises d and  $E_t$  by H and
-
-hence predicts larger settlements for shallower shafts with larger *D*/*H*-ratios, as confirmed by Lade et al.'s (1981) measurements.
+The figure also contains the predictions from the three formulas discussed above. The maximum settlement predictions by New and Bowers (1994) and Geotechnical Consulting Group (2007) at Stage 2 fit the measurements well; however with increasing excavation depth both the formulas overestimate settlements. The extent of the settlement trough at Stage 2 is however underestimated by both formulas. The predictions by Pairaudeau (2011) again overestimate the maximum settlement behind the wall and underestimate the extent of the trough. Equation 2.8 however normalises d and  $E_t$  by H and hence predicts larger settlements for shallower shafts with larger *D*/*H*-ratios, as confirmed by Lade et al.’s (1981) measurements.
 
 The above comparisons show that adopting empirical formulas to shaft excavations in other ground conditions and with different construction methods is highly inconsistent. The empirical formulas have several deficiencies, as they neglect factors which are likely to influence movements significantly. The effects of ground conditions, dewatering scheme, geometry, construction method and workmanship have not been considered in the calculations. To make more confident prediction on ground movements for circular excavations under different conditions further field data is needed, which underpins the necessity of this study.
 
@@ -1011,11 +992,11 @@ The above comparisons show that adopting empirical formulas to shaft excavations
 
 Model data on the other hand is obtained more easily, but has limitations. Transferring the results from centrifuge or 1 g studies to derive empirical relations to be applied to real field studies might not be appropriate, as model shaft exhibit differences to prototype shafts. However, this data can be used to calibrate theoretical models or computer simulations that can then be utilised to predict field behaviour (Lade et al., 1981).
 
-Hagiwara et al.'s (1998) and Tobar and Meguid's (2011) research concentrated on earth pressure measurements acting on shaft walls in dry sand, but both also presented measurements of the surface settlement in relation to the displacement of the shaft wall.
+Hagiwara et al.’s (1998) and Tobar and Meguid’s (2011) research concentrated on earth pressure measurements acting on shaft walls in dry sand, but both also presented measurements of the surface settlement in relation to the displacement of the shaft wall.
 
-Hagiwara et al.'s (1998) centrifuge model shaft had a diameter *D* of 120 mm and a depth *H* of 500 mm. Figure 2.6 presents the normalised surface settlement *S*v(*d*)/*H* with respect to the lateral wall movement *u*. The recorded settlement increased approximately linearly up to wall movements between 5 and 7 mm. Then the surface settlement increases more rapidly with wall movement (Figure 2.6).
+Hagiwara et al.’s (1998) centrifuge model shaft had a diameter *D* of 120 mm and a depth *H* of 500 mm. Figure 2.6 presents the normalised surface settlement *S*v(*d*)/*H* with respect to the lateral wall movement *u*. The recorded settlement increased approximately linearly up to wall movements between 5 and 7 mm. Then the surface settlement increases more rapidly with wall movement (Figure 2.6).
 
-Tobar and Meguid's (2011) 1 g model shaft was 150 mm in diameter, 1000 mm deep and placed in dry sand. They incrementally increased the wall movement to *u* = 4 mm and recorded the surface settlement at two points behind the wall. Figure 2.6 shows the reproduced results of both studies in comparison. It can be seen that the surface settlement *S*v(*d*) normalised by the excavation depth *H* of both studies agrees well when considering the different distances behind the shaft wall *d*.
+Tobar and Meguid’s (2011) 1 g model shaft was 150 mm in diameter, 1000 mm deep and placed in dry sand. They incrementally increased the wall movement to *u* = 4 mm and recorded the surface settlement at two points behind the wall. Figure 2.6 shows the reproduced results of both studies in comparison. It can be seen that the surface settlement *S*v(*d*) normalised by the excavation depth *H* of both studies agrees well when considering the different distances behind the shaft wall *d*.
 
 Figure 2.6: Laboratory tests from Hagiwara et al. (1998) and Tobar and Meguid (2011) on surface settlement depending on lateral wall movement
 
@@ -1023,11 +1004,11 @@ Kusakabe (1982) focused on the failure mechanism of unsupported axisymmetric exc
 
 Another finding was that the horizontal ground movements were small in comparison to the vertical movements, e.g. in the two undrained tests vertical movements of around 12 mm and horizontal movements of 1 to 2 mm were recorded. This yields ratios of horizontal to vertical maximum movement
 
-*S*h,max/*S*v,max of 0.08 to 0.16 which does not agree with Muramatsu and Abe's (1996) measurements and Geotechnical Consulting Group's (2007) suggestion of *S*h,max/*S*v,max = 1.5 and 1, respectively.
+*S*h,max/*S*v,max of 0.08 to 0.16 which does not agree with Muramatsu and Abe’s (1996) measurements and Geotechnical Consulting Group’s (2007) suggestion of *S*h,max/*S*v,max = 1.5 and 1, respectively.
 
-It should be noted that Kusakabe's (1982) tests are based on unsupported axisymmetric excavations at failure, which are not suitable to use as a base for SLS settlement predictions.
+It should be noted that Kusakabe’s (1982) tests are based on unsupported axisymmetric excavations at failure, which are not suitable to use as a base for SLS settlement predictions.
 
-Figure 2.7: Results from Kusakabe's (1982) unsupported axisymmetric centrifuge studies: Comparison of measurements with upper bound predictions.
+Figure 2.7: Results from Kusakabe’s (1982) unsupported axisymmetric centrifuge studies: Comparison of measurements with upper bound predictions.
 
 ### 2.4.2 Structural wall behaviour
 
@@ -1035,31 +1016,25 @@ Figure 2.7: Results from Kusakabe's (1982) unsupported axisymmetric centrifuge s
 
 Cabarkapa et al. (2003) presented results from a 28 m deep and 56.6 m diameter shaft in Dublin Boulder Clay (Table 2.1). The predicted and measured wall deflections for different excavation stages for three representative panels are shown in Figure 2.8. Firstly, it can be observed that panel 6 exhibits significantly larger deflections than panel 15 indicating an asymmetrical deformation pattern. Secondly, the disagreement of wall movements, those measured and those computed by the Imperial College Finite Element Program (ICFEP), can be observed. This could be explained by the uncertainty of the input parameters for the soil and hoop stiffness of the shaft walls. The latter refers to a key point of the paper: Diaphragm walls and piled walls have joints and are therefore not continuous in the circumferential direction. In FE simulations the stiffness in the circumferential direction is therefore usually reduced. However, the factor of reduction is an area of high uncertainty. Cabarkapa et al. (2003) used a factor of 2 based on previous experience, but initially experimented with factors between 1 and 10 to obtain bounds for likely results. When comparing the measured wall deflections with the numerical predictions (Figure 2.8), the reduction factor of 2 appears too large and the shape does not match well. On the other hand, it is also questionable how trustworthy the inclinometer data is.
 
-Zdravkovic et al. (2005) who numerically investigated rectangular excavations using ICFEP also concluded that the horizontal stiffness of discontinuous walls has to be reduced (independent on the plan shape of the excavation). An indication on the magnitude of reduction is however not given. Several axisymmetric 'reference' analyses were carried out where the ratio of circumferential to vertical Young's modulus *E*θ/*E* was varied between 1 and 0. The maximum deflection of a wall with reduced stiffness of *E*θ/*E* = 1 × 10−5 is only approximately 60 % of the value obtained from a plane strain analysis, as shown in Figure 2.9. The 'stiff wall' where *E*θ/*E* = 1 gave negligible wall movements. Zdravkovic et al. (2005) consider such a simulation clearly unrealistic; however without any comparison to field data.
+Zdravkovic et al. (2005) who numerically investigated rectangular excavations using ICFEP also concluded that the horizontal stiffness of discontinuous walls has to be reduced (independent on the plan shape of the excavation). An indication on the magnitude of reduction is however not given. Several axisymmetric ‘reference’ analyses were carried out where the ratio of circumferential to vertical Young’s modulus *E*θ/*E* was varied between 1 and 0. The maximum deflection of a wall with reduced stiffness of *E*θ/*E* = 1 × 10−<sup>5</sup> is only approximately 60 % of the value obtained from a plane strain analysis, as shown in Figure 2.9. The ‘stiff wall’ where *E*θ/*E* = 1 gave negligible wall movements. Zdravkovic et al. (2005) consider such a simulation clearly unrealistic; however without any comparison to field data.
 
-Cabarkapa et al.'s (2003) further observations even complicate matters. The deflections trends shown in Figure 2.8 indicated two phases: In phase 1 at shallow excavation levels (Figures 2.8a and 2.8b) the diaphragm wall panels were discontinuous and behaved like independent cantilevers with larger move-
+Cabarkapa et al.’s (2003) further observations even complicate matters. The deflections trends shown in Figure 2.8 indicated two phases: In phase 1 at shallow excavation levels (Figures 2.8a and 2.8b) the diaphragm wall panels were discontinuous and behaved like independent cantilevers with larger movements at the top. In phase 2 (Figures 2.8c and 2.8d) when the initial movement closes any gaps between the panels and activated the hoop stiffness, panels 15 and 20 started bulging at mid and lower depths with a rotation around the ring beam. This indicates that the hoop stiffness of the wall was not realistically modelled by generally reducing the circumferential stiffness by a factor, but that its mobilisation should have been taken into account. The amount of mobilisation can involve parameters such as time, magnitude of deflection, excavation depth and quality of joints.
 
 Figure 2.8: Deflection of individual diaphragm wall panels compared with FE predictions for different excavation stages - reproduced from Cabarkapa et al. (2003)
 
 Figure 2.9: Axisymmetric analyses with different circumferential stiffness - reproduced from Zdravkovic et al. (2005)
 
-ments at the top. In phase 2 (Figures 2.8c and 2.8d) when the initial movement closes any gaps between the panels and activated the hoop stiffness, panels 15 and 20 started bulging at mid and lower depths with a rotation around the ring beam. This indicates that the hoop stiffness of the wall was not realistically modelled by generally reducing the circumferential stiffness by a factor, but that its mobilisation should have been taken into account. The amount of mobilisation can involve parameters such as time, magnitude of deflection, excavation depth and quality of joints.
-
-Another study investigated hoop compression forces, Anagnostopoulos and Georgiadis (2001) present results from an instrumented shaft of 20.8 m diameter and 9 m depth constructed in sandy soil in Greece (Table 2.1). The measured hoop forces in the circumferential direction of the 0.6 m thick diaphragm walls are compared to axisymmetric FE simulations (PLAXIS) and simple hand calculations using *K*0 earth pressures (Figure 2.10). For both cases, the circumferential stiffness was not reduced despite the horizontal discon
-
-tinuity of the diaphragm walls. Good agreement was obtained as shown in Figure 2.10 and the authors considered the hand calculations assuming the shaft as a circular hollow cylinder loaded with at-rest earth and pore-water pressures appropriate. They furthermore observed small bending moments at the final excavation stage and hardly any wall deflections. Therefore it might be argued that, in this case of short walls with good quality joints, the full hoop stress was mobilised from an early stage and contributed significantly to the structure's stiffness. Small movements would also not mobilise active earth pressure and therefore justify the good agreement with the simple *K*0-analysis.
+Another study investigated hoop compression forces, Anagnostopoulos and Georgiadis (2001) present results from an instrumented shaft of 20.8 m diameter and 9 m depth constructed in sandy soil in Greece (Table 2.1). The measured hoop forces in the circumferential direction of the 0.6 m thick diaphragm walls are compared to axisymmetric FE simulations (PLAXIS) and simple hand calculations using *K*0 earth pressures (Figure 2.10). For both cases, the circumferential stiffness was not reduced despite the horizontal discontinuity of the diaphragm walls. Good agreement was obtained as shown in Figure 2.10 and the authors considered the hand calculations assuming the shaft as a circular hollow cylinder loaded with at-rest earth and pore-water pressures appropriate. They furthermore observed small bending moments at the final excavation stage and hardly any wall deflections. Therefore it might be argued that, in this case of short walls with good quality joints, the full hoop stress was mobilised from an early stage and contributed significantly to the structure’s stiffness. Small movements would also not mobilise active earth pressure and therefore justify the good agreement with the simple *K*0-analysis.
 
 Figure 2.10: Comparison of measured hoop force with predictions from a numerical analysis and a *K*0-analysis - reproduced from Anagnostopoulos and Georgiadis (2001)
 
-A recent study by Tan and Wang (2013) on a 100 m diameter excavation of 18 m depth in Shanghai (Table 2.1) measured hoop stresses in ring beams and the diaphragm wall in great detail. It was found that the stresses in the ring beams increased directly after their construction when excavation progressed. While the ring beams were only monitored once excavation level reached the particular depth, the stresses in the diaphragm walls could be monitored
-
-throughout the shaft excavation. Maximum compressional hoop stresses in the circumferential rebars were approximately 40 MPa which is well within the allowable steel yield strength of 320 MPa. The measured stresses could however not be compared to design predictions, as this was carried out with a two-dimensional plane strain subgrade reaction program.
+A recent study by Tan and Wang (2013) on a 100 m diameter excavation of 18 m depth in Shanghai (Table 2.1) measured hoop stresses in ring beams and the diaphragm wall in great detail. It was found that the stresses in the ring beams increased directly after their construction when excavation progressed. While the ring beams were only monitored once excavation level reached the particular depth, the stresses in the diaphragm walls could be monitored throughout the shaft excavation. Maximum compressional hoop stresses in the circumferential rebars were approximately 40 MPa which is well within the allowable steel yield strength of 320 MPa. The measured stresses could however not be compared to design predictions, as this was carried out with a two-dimensional plane strain subgrade reaction program.
 
 Parashar et al. (2007) made similar observations measuring hoop strain on three adjacent large diameter and deep excavations (Table 2.1). Hoop stresses increased when excavation reached the level of hoop measurements and decreased when the base slab was cast. Both studies Tan and Wang (2013) and Parashar et al. (2007) did not compare their measured hoop forces with design and hence it was not possible to advise on potential anisotropy in the wall.
 
 Anisotropy is usually accounted for with a global reduction factor, which is not yet fully understood and requires further research. As assumed by Cabarkapa et al. (2003), the detailed mechanism behind the reduced circumferential stiffness might be more complex than just applying a reduction factor. Stiffness may be mobilised with movement of the walls when gaps between the panels close.
 
-This area is particularly important for circular excavations as the realistic modelling of the circumferential stiffness significantly influences the whole system's stiffness and therefore wall deflections, soil movements and surface settlement. Nevertheless, only little research has been carried out.
+This area is particularly important for circular excavations as the realistic modelling of the circumferential stiffness significantly influences the whole system’s stiffness and therefore wall deflections, soil movements and surface settlement. Nevertheless, only little research has been carried out.
 
 #### 2.4.2.2 Other case studies
 
@@ -1067,15 +1042,15 @@ Marten and Bourgeois (2005) presented results of a nearly 15 m deep excavation o
 
 Figure 2.11: Displacements of diaphragm wall head - reproduced from Marten and Bourgeois (2005)
 
-Ariizumi et al.'s (2000) study on a 144 m diameter excavation presented wall deflections, circumferential and vertical stresses in the diaphragm walls. It was shown that bending stresses were dominant throughout the excavation and that temperature had a significant effect on the measured stresses. Figure 2.12 shows the lateral wall deflections in comparison with numerical predictions; analysis-2 which takes temperature variations into account represents the measurements better.
+Ariizumi et al.’s (2000) study on a 144 m diameter excavation presented wall deflections, circumferential and vertical stresses in the diaphragm walls. It was shown that bending stresses were dominant throughout the excavation and that temperature had a significant effect on the measured stresses. Figure 2.12 shows the lateral wall deflections in comparison with numerical predictions; analysis-2 which takes temperature variations into account represents the measurements better.
 
-Some other case studies used monitoring schemes in the spirit of the observational method to ensure safe accomplishment and maximum economy given that design can be modified during construction (Peck, 1969). One of the main reasons for the implementation of a monitoring system is usually difficult circumstances, such as disturbed and unstable ground conditions or close proximity to other infrastructure. The former was the case for the construction of a 60 m diameter and 30 m deep shaft for London's Heathrow airport (Powderham, 2000, 2002). A maximum wall deflection of 15 mm was observed 25 m below ground level (mbgl) - approximately half of the predicted value, which allowed the implementation of design changes, such as a deeper excavation depth.
+Some other case studies used monitoring schemes in the spirit of the observational method to ensure safe accomplishment and maximum economy given that design can be modified during construction (Peck, 1969). One of the main reasons for the implementation of a monitoring system is usually difficult circumstances, such as disturbed and unstable ground conditions or close proximity to other infrastructure. The former was the case for the construction of a 60 m diameter and 30 m deep shaft for London’s Heathrow airport (Powderham, 2000, 2002). A maximum wall deflection of 15 mm was observed 25 m below ground level (mbgl) - approximately half of the predicted value, which allowed the implementation of design changes, such as a deeper excavation depth.
 
 Figure 2.12: Deflections of two diaphragm wall panels in comparison with numerical analyses (Ariizumi et al., 2000)
 
 The reports by Morrison et al. (2004) and McNamara et al. (2008) presented the design and construction of a 8.2 m diameter and 37.4 m deep shaft for Crossrail. Very tight constraints were placed on the ground movement due to proximity to piled foundations. Trigger values had been set in case excessive movements were recorded. As in the previous study, the measurements were approximately half of the predictions. This shows the conservatism that has to be adopted due to highly uncertain design assumptions.
 
-Gerolymos et al. (2007) reported a case study for the shaft constructed for the opening ceremony for the Athens' Olympic Games. Design was carried out with the most probable and favourable conditions but also for the worst-case scenario which included unfavourable soil properties, water conditions and disregarded the hoop effect. For the final excavation step the favourable design predicted a maximum deflection of 13 mm at 12 mbgl, whereas the unfavourable conditions predicted 40 mm. Contingency measures were planned in case this scenario occurred which was not the case; the measured deformations agreed reasonable well with the predictions for the most probable conditions. However, the ratio between the upper and lower bound, 40 mm/12 mm, gives a factor of 3.3 which highlights the uncertainty of the construction.
+Gerolymos et al. (2007) reported a case study for the shaft constructed for the opening ceremony for the Athens’ Olympic Games. Design was carried out with the most probable and favourable conditions but also for the worst-case scenario which included unfavourable soil properties, water conditions and disregarded the hoop effect. For the final excavation step the favourable design predicted a maximum deflection of 13 mm at 12 mbgl, whereas the unfavourable conditions predicted 40 mm. Contingency measures were planned in case this scenario occurred which was not the case; the measured deformations agreed reasonable well with the predictions for the most probable conditions. However, the ratio between the upper and lower bound, 40 mm/12 mm, gives a factor of 3.3 which highlights the uncertainty of the construction.
 
 #### 2.4.2.3 Model scale
 
@@ -1083,7 +1058,7 @@ Not much work at model scale has been done to observe wall deflections of circul
 
 The field observations related to the mobilisation of hoop stiffness by Cabarkapa et al. (2003) have to date not been investigated in model studies and require further research - in the field as in the laboratory.
 
-Figure 2.13: Kusakabe's (1982) measured and predicted failure surface
+Figure 2.13: Kusakabe’s (1982) measured and predicted failure surface
 
 ### 2.4.3 Subsurface settlement and earth pressure
 
@@ -1093,11 +1068,11 @@ For most design approaches it is essential to understand the failure mechanism a
 
 Starting with Terzaghi (1920) extensive research has been conducted to establish relationships between wall movement and active earth pressure. However, most of these approaches are only valid for plane strain conditions. Designers using these formulas for axisymmetric cases neglect the beneficial arching effects and obtain more conservative results.
 
-Much effort has also been made to extend these two-dimensional theories to axisymmetric conditions which was reviewed by Tobar and Meguid (2010). Analytical methods based on classical Rankine theory were proposed by Westergaard (1941) for small unlined drilled holes and extended by Terzaghi (1943) for large lined holes. Although Terzaghi's (1943) solutions agreed well with other proposed methods (Figure 2.14a), the assumption of the plastic zone renders the theory inadequate according to Prater (1977). Coulomb's failure surface leading to a sliding mass cone with downward pointing tip (Figure 2.14b) is a more realistic shape and was adopted for Prater's (1977) limit equilibrium approach (Figure 2.14a). Berezantzev (1958) firstly extended the slip line method to axisymmetric conditions (Figure 2.14a). Both, Prater (1977) and Berezantzev (1958), are however limited to *c* ′ or *φ* ′ soil only, to vertical, smooth walls and level ground (Cheng et al., 2007). Berezantzev's (1958) method was extended by Cheng et al. (2007) and Liu and Wang (2008) to included further parameters, such as wall friction, backfill slope, surcharge load and soil cohesion. Prater (1977) also highlighted the sensitivity to the earth pressure coefficient *λ*r , which is defined as the ratio of circumferential stress to vertical stress and determines the tangential force *T* due to the axisymmetric arching effect (Figure 2.14b). He argued that the assumption of *λ*r = 1, as adopted by Berezantzev (1958) and Terzaghi (1943), underestimated the earth pressure. Therefore, Cheng and Hu (2005) modified Berezantzev's (1958) theory to include *λ*r as a parameter, with *λ*r = *K*0 as a lower and *λ*r = 1 as an upper bound (Figure 2.14a).
+Much effort has also been made to extend these two-dimensional theories to axisymmetric conditions which was reviewed by Tobar and Meguid (2010). Analytical methods based on classical Rankine theory were proposed by Westergaard (1941) for small unlined drilled holes and extended by Terzaghi (1943) for large lined holes. Although Terzaghi’s (1943) solutions agreed well with other proposed methods (Figure 2.14a), the assumption of the plastic zone renders the theory inadequate according to Prater (1977). Coulomb’s failure surface leading to a sliding mass cone with downward pointing tip (Figure 2.14b) is a more realistic shape and was adopted for Prater’s (1977) limit equilibrium approach (Figure 2.14a). Berezantzev (1958) firstly extended the slip line method to axisymmetric conditions (Figure 2.14a). Both, Prater (1977) and Berezantzev (1958), are however limited to *c* ′ or *φ* ′ soil only, to vertical, smooth walls and level ground (Cheng et al., 2007). Berezantzev’s (1958) method was extended by Cheng et al. (2007) and Liu and Wang (2008) to included further parameters, such as wall friction, backfill slope, surcharge load and soil cohesion. Prater (1977) also highlighted the sensitivity to the earth pressure coefficient *λ*r , which is defined as the ratio of circumferential stress to vertical stress and determines the tangential force *T* due to the axisymmetric arching effect (Figure 2.14b). He argued that the assumption of *λ*r = 1, as adopted by Berezantzev (1958) and Terzaghi (1943), underestimated the earth pressure. Therefore, Cheng and Hu (2005) modified Berezantzev’s (1958) theory to include *λ*r as a parameter, with *λ*r = *K*0 as a lower and *λ*r = 1 as an upper bound (Figure 2.14a).
 
 (a) Overview of several approaches to estimate lateral earth pressure for axisymmetric conditions
 
-(b) Prater's (1977) wedge theory for axisymmetric conditions using tangential and radial force *T* and *F*
+(b) Prater’s (1977) wedge theory for axisymmetric conditions using tangential and radial force *T* and *F*
 
 Figure 2.14: Lateral earth pressure and failure mechanism for axisymmetric conditions
 
@@ -1109,29 +1084,27 @@ Tobar and Meguid (2011) highlight that there is high uncertainty of the required
 
 To remedy the uncertainty inherent to the above mentioned approaches it is essential to conduct field and model studies that can be compared to the theoretical data. As earth pressure is closely linked to the assumed failure mechanism, the measurement of both, the earth pressure itself and the subsurface movements, are equally important. A few case histories investigated the earth pressure acting on the shaft wall.
 
-Enami et al. (1996) concentrated on earth pressure measurement during a caisson sinking of 36.5 m depth and 30.4 m diameter (*D*/*H* = 0.83, Table 2.1). They found that the earth pressures above 10 m were approximately 2 times larger than predicted by a *K*0 value of 0.5. Below 10 m depth the measured earth pressures were significantly lower than *K*0 predictions. Kim et al. (2013) reported similar pressure distributions from the measurements at their field test shaft of 15 m depth and 8 m diameter (*D*/*H* = 0.53, Table 2.1); the results are presented in Figure 2.15. At shallow depth the earth pressure is similar to the Rankine predictions, but at deeper depth the pressure decreases significantly. This shows that the arching effect of axisymmetric excavations and the nontriangular distribution is predominant for deep excavations with small *D*/*H*ratios. This is supported by field studies with large *D*/*H*-ratios (Ariizumi et al., 2000; Goto and Iguro, 1989) which show a triangular earth pressure distribution and no decrease with depth.
+Enami et al. (1996) concentrated on earth pressure measurement during a caisson sinking of 36.5 m depth and 30.4 m diameter (*D*/*H* = 0.83, Table 2.1). They found that the earth pressures above 10 m were approximately 2 times larger than predicted by a *K*0 value of 0.5. Below 10 m depth the measured earth pressures were significantly lower than *K*0 predictions. Kim et al. (2013) reported similar pressure distributions from the measurements at their field test shaft of 15 m depth and 8 m diameter (*D*/*H* = 0.53, Table 2.1); the results are presented in Figure 2.15. At shallow depth the earth pressure is similar to the Rankine predictions, but at deeper depth the pressure decreases significantly. This shows that the arching effect of axisymmetric excavations and the nontriangular distribution is predominant for deep excavations with small *D*/*H*-ratios. This is supported by field studies with large *D*/*H*-ratios (Ariizumi et al., 2000; Goto and Iguro, 1989) which show a triangular earth pressure distribution and no decrease with depth.
 
-Muramatsu and Abe's (1996) earth pressure measurements of a deep shaft (*D*/*H* = 0.47) showed, against above theory, a triangular pressure distribution. They reported initial *K*0-values of 0.6 only dropped insignificantly to 0.5 after excavation. This small reduction is in line with the small surface settlement (Figures 2.4a and 2.4c).
+Muramatsu and Abe’s (1996) earth pressure measurements of a deep shaft (*D*/*H* = 0.47) showed, against above theory, a triangular pressure distribution. They reported initial *K*0-values of 0.6 only dropped insignificantly to 0.5 after excavation. This small reduction is in line with the small surface settlement (Figures 2.4a and 2.4c).
 
 Unfortunately, the subsurface ground movements next to real axisymmetric excavations have not been reported much. During the works for the Heathrow express trial tunnel extensometers and inclinometers were used to record subsurface movements due to tunnelling, but not for the shaft excavation (New and Bowers, 1994). Wong and Kaiser (1988) used multi-point extensometers to measure vertical movement and inclinometers for horizontal movement. The purpose of the obtained measurement were the comparison to FE predictions, but no further conclusions were drawn.
 
-In general it is difficult to get an overview of ground movements from field studies, as data is limited to the instrumentation locations, which is again
+In general it is difficult to get an overview of ground movements from field studies, as data is limited to the instrumentation locations, which is again limited by the available budget. Therefore model tests, especially centrifuge tests, can provide a better picture of the failure mechanism.
 
-Figure 2.15: Kim et al.'s (2013) measurements of lateral earth pressure for a circular excavation in comparison to their predictions and Rankine theory
-
-limited by the available budget. Therefore model tests, especially centrifuge tests, can provide a better picture of the failure mechanism.
+Figure 2.15: Kim et al.’s (2013) measurements of lateral earth pressure for a circular excavation in comparison to their predictions and Rankine theory
 
 In his centrifuges studies in undrained soft clay Kusakabe (1982) investigated the failure mechanism of unsupported excavation, as this is crucial for a good upper bound solution. Figure 2.13 presents the discontinuity lines obtained by his theoretical prediction (dashed lines) compared with the centrifuge results (continuous lines). Good agreement for the wall movement as well as for the inclined rupture zone is achieved, but not for the vertical slip surface. Therefore it cannot be clearly concluded whether the assumed failure mechanism is correct.
 
-In their centrifuge tests in sand Lade et al. (1981) varied the radial stresses inside a circular excavation (*D*/*H* < 0.34) and measured earth pressure at different depths. They observed earth pressures slightly larger than Berezantzev's (1958) but much lower than at rest and active predictions.
+In their centrifuge tests in sand Lade et al. (1981) varied the radial stresses inside a circular excavation (*D*/*H* < 0.34) and measured earth pressure at different depths. They observed earth pressures slightly larger than Berezantzev’s (1958) but much lower than at rest and active predictions.
 
-While Lade et al. (1981) decreased stabilisation fluid pressure to simulate the excavation process, Ueno and Yokoyama (1996) used an in-flight excavator and conducted an extensive study on the flexibility of the shaft wall. Firstly, they again confirmed the underestimation of Berezantzev (1958) and the conservatism of Rankine's active earth pressure at depths deeper than two times the shaft radius. They secondly found that the stiffness of the lining dominates the magnitude of the earth pressure and established a fudge factor *α*f that relates the 'real' lateral earth pressure *σ*r (based on their measurements) to Berezantzev's (1958) active earth pressure *σ*rB
+While Lade et al. (1981) decreased stabilisation fluid pressure to simulate the excavation process, Ueno and Yokoyama (1996) used an in-flight excavator and conducted an extensive study on the flexibility of the shaft wall. Firstly, they again confirmed the underestimation of Berezantzev (1958) and the conservatism of Rankine’s active earth pressure at depths deeper than two times the shaft radius. They secondly found that the stiffness of the lining dominates the magnitude of the earth pressure and established a fudge factor *α*f that relates the ‘real’ lateral earth pressure *σ*r (based on their measurements) to Berezantzev’s (1958) active earth pressure *σ*rB
 
 $$\alpha_{\rm f} = \frac{\sigma_{\rm r}}{\sigma_{\rm rB}} = 1 + 1.15 \cdot 10^{-4} \cdot \frac{Et/r}{\sigma_{\rm a}} \tag{2.9}$$
 
-where *Et*/*r* is the apparent Young's modulus where *E* is the Young's modulus of the wall material, *t* is the wall thickness and *r* is the radius of the excavation. *σ*a is the atmospheric pressure datum equal to 98 kPa and used to make the formula's units consistent, but has no logical meaning. It is also difficult to apply the results of this idealised centrifuge test to apply to real-scale shafts.
+where *Et*/*r* is the apparent Young’s modulus where *E* is the Young’s modulus of the wall material, *t* is the wall thickness and *r* is the radius of the excavation. *σ*a is the atmospheric pressure datum equal to 98 kPa and used to make the formula’s units consistent, but has no logical meaning. It is also difficult to apply the results of this idealised centrifuge test to apply to real-scale shafts.
 
-Hagiwara et al. (1998) measured horizontal active and at rest earth pressure on centrifuge model shaft (*D*/*H* = 0.24) which were equipped with moving parts. At rest pressures were in agreement with the *K*0 predictions. Only at a large wall movement of approximately *u*/*H* = 4 × 10−3 (where *u* is the wall movement and *H* the excavation depth) the measurements agreed well with Berezantzev's (1958) values.
+Hagiwara et al. (1998) measured horizontal active and at rest earth pressure on centrifuge model shaft (*D*/*H* = 0.24) which were equipped with moving parts. At rest pressures were in agreement with the *K*0 predictions. Only at a large wall movement of approximately *u*/*H* = 4 × 10−<sup>3</sup> (where *u* is the wall movement and *H* the excavation depth) the measurements agreed well with Berezantzev’s (1958) values.
 
 Tobar and Meguid (2010) concluded that the theoretical approaches are reasonable for shallow shafts with *H* < *D*, but there is high uncertainty for deep shafts with *H* > *D* due to the high influence of the ratio between vertical and horizontal arching at these depths. The upper bound solution, Berezantzev (1958) with *λ*r = 1, and the lower bound solutions, Prater (1977) and Cheng and Hu (2005) with *λ*r = *K*0, yield largely different earth pressures. Apart from this, there is a complete lack of understanding of the required wall movement for active conditions. Further studies of the failure mechanism and subsurface movement of real scale excavations as well as model studies are needed to establish more reliable approaches.
 
@@ -1139,19 +1112,17 @@ Tobar and Meguid (2010) concluded that the theoretical approaches are reasonable
 
 The earth pressure on a retaining wall does not only depend on wall movement, but can also change due to construction of the wall itself. Installation effects can be caused by the excavation of soil with a slurry wall grab or a hydrofraise and the use of stabilising fluid or fluid concrete (Gunn and Clayton, 1992). These effects may render the common numerical assumption of WIP walls as not appropriate. Neglecting installation effects, especially for heavily overconsolidated soils, such as London Clay, where the earth pressure coefficient *K*0 can range between 1 and 2 at greater depth and up to 4 near the surface (Hight et al., 2007), can yield conservative results of earth pressure loading on the wall (De Moor, 1994). On the other hand, when considering installation effects but under plane strain conditions, the reduction of the lateral earth pressure can be overestimated. De Moor (1994) and Gourvenec and Powrie (1999) highlighted the importance of three-dimensional influences, such as horizontal soil arching and the installation sequence of diaphragm wall panels.
 
-De Moor (1994) numerically investigated the stress relief due to wall installation and compared her results to Symons and Carder (1993). Using the two-dimensional FE program CRISP and focusing on stiff overconsolidated finegrained soils such as London Clay, De Moor (1994) analyses a plan (horizontal) section through a series of diaphragm wall panels rather than a cross-section. The results agree well with field data from Symons and Carder (1993) and suggest that initial *K*0 in London Clay of 1.5 reduced to 1.1 after wall installation. De Moor (1994) furthermore produced non-dimensional graphs to estimate the change in lateral earth pressure for different panel geometries and stress changes.
+De Moor (1994) numerically investigated the stress relief due to wall installation and compared her results to Symons and Carder (1993). Using the two-dimensional FE program CRISP and focusing on stiff overconsolidated finegrained soils such as London Clay, De Moor (1994) analysed a plan (horizontal) section through a series of diaphragm wall panels rather than a cross-section. The results agree well with field data from Symons and Carder (1993) and suggest that initial *K*0 in London Clay of 1.5 reduced to 1.1 after wall installation. De Moor (1994) furthermore produced non-dimensional graphs to estimate the change in lateral earth pressure for different panel geometries and stress changes.
 
 Ng and Yan (1999) and Gourvenec and Powrie (1999) conducted full three-dimensional analyses of diaphragm wall installation and concluded that the amount of lateral stress relief decreases with panel length. Furthermore, they confirmed that the stress relief on a single panel could be partly reversed during the construction of neighbouring panels.
 
-Sideri (2012) focused on the installation effect for circular excavations of different construction methods and varying diameter-to-depth-ratios in London Clay. Figure 2.16a shows the development of the lateral earth pressure coefficient (averaged over wall depth) throughout the construction of a diaphragm wall, determined from two-dimensional numerical simulations with ICFEP. The initial value of 1.44 reduces rapidly when the panels are excavated under
+Sideri (2012) focused on the installation effect for circular excavations of different construction methods and varying diameter-to-depth-ratios in London Clay. Figure 2.16a shows the development of the lateral earth pressure coefficient (averaged over wall depth) throughout the construction of a diaphragm wall, determined from two-dimensional numerical simulations with ICFEP. The initial value of 1.44 reduces rapidly when the panels are excavated under bentonite, but increases again during wall concreting. Concrete hardening decreases the earth pressure again and shaft excavation has almost no effect. Sideri (2012) also studied the influence of wall anisotropy (due to joints between the panels) on the earth pressure during shaft excavation. The excavation reduces the lateral earth pressure more significantly for walls with very low circumferential stiffness. For *E*θ/*E* = 1 × 10−<sup>5</sup> for example the lateral earth pressure coefficient reduces from 0.95 to 0.6 due to larger wall movements. For jacketed shafts the lateral earth pressure reduces progressively with increasing shaft depths (Figure 2.16a).
 
-bentonite, but increases again during wall concreting. Concrete hardening decreases the earth pressure again and shaft excavation has almost no effect. Sideri (2012) also studies the influence of wall anisotropy (due to joints between the panels) on the earth pressure during shaft excavation. The excavation reduces the lateral earth pressure more significantly for walls with very low circumferential stiffness. For *E*θ/*E* = 1 × 10−5 for example the lateral earth pressure coefficient reduces from 0.95 to 0.6 due to larger wall movements. For jacketed shafts the lateral earth pressure reduces progressively with increasing shaft depths (Figure 2.16a).
-
-CIRIA C580 (Gaba et al., 2003, p. 255-259) lists a number of case studies conducted to investigate wall installation effects. Richards et al. (2006) for example thoroughly investigated the changes in horizontal water and earth pressure during installation of a bored pile wall and found a reduction of *K*0 from 1 to 0.8 and no further change over 10 months after the installation. The changes in lateral loading due to borehole excavation, fluid and concrete pressure also resulted in surface settlement. This shows that 'even the most rigid diaphragm or secant pile wall cannot be totally effective in preventing loss of ground' (Gunn and Clayton, 1992).
+CIRIA C580 (Gaba et al., 2003, p. 255-259) lists a number of case studies conducted to investigate wall installation effects. Richards et al. (2006) for example thoroughly investigated the changes in horizontal water and earth pressure during installation of a bored pile wall and found a reduction of *K*0 from 1 to 0.8 and no further change over 10 months after the installation. The changes in lateral loading due to borehole excavation, fluid and concrete pressure also resulted in surface settlement. This shows that ‘even the most rigid diaphragm or secant pile wall cannot be totally effective in preventing loss of ground’ (Gunn and Clayton, 1992).
 
 Similar observations were made by Burland and Hancock (1977). They recorded the surface settlement behind a shaft wall of a rectangular excavation in London and found that approximately 50 % of the deformation had occurred during installation of the diaphragm wall. Muramatsu and Abe (1996) measured the horizontal and vertical movements around a circular shaft during wall construction, as shown in Figure 2.16b. From this it can be observed that again approximately half of the total horizontal and vertical ground movement had occurred during the construction process of the diaphragm wall. This is a significant amount that cannot be reduced by increasing wall stiffness, since it is inherent to the construction process.
 
-Even for rectangular excavations where more field and case studies exist, CIRIA C580 (Gaba et al., 2003) states that 'it is difficult to give general advice on the magnitude and extent of lateral stress reduction during wall installation', as this depends on the in situ *K*0, soil and ground water conditions, pile or panel geometry, construction sequence and the detailed method. They generally suggest to reduce the lateral earth pressure coefficient to 1.0 (for overconsolidated soils) but use the in situ *K*0 = 1 − sin*φ* ′ (for normally consolidated soils) where *φ* ′ is the effective stress friction angle.
+Even for rectangular excavations where more field and case studies exist, CIRIA C580 (Gaba et al., 2003) states that ‘it is difficult to give general advice on the magnitude and extent of lateral stress reduction during wall installation’, as this depends on the in situ *K*0, soil and ground water conditions, pile or panel geometry, construction sequence and the detailed method. They generally suggest to reduce the lateral earth pressure coefficient to 1.0 (for overconsolidated soils) but use the in situ *K*0 = 1 − sin*φ* ′ (for normally consolidated soils) where *φ* ′ is the effective stress friction angle.
 
 (a) Development of lateral earth pressure coefficient (averaged over wall depth) throughout construction and excavation of a diaphragm wall shaft and a shaft sinking - reproduced from Sideri (2012)
 
@@ -1163,11 +1134,11 @@ Figure 2.16: Effect of wall installation
 
 This chapter reviewed the existing literature on circular excavations. Common shaft construction methods were discussed in Section 2.2. Section 2.3 highlighted that most existing design approaches were produced for plane strain conditions, whereas shafts are axisymmetric. A detailed review of on-going research, covering field and model studies, as well as theoretical approaches, was carried out in Section 2.4; the key points are summarised below.
 
-The literature contains a very small number of well-documented case histories on circular excavations, while box excavations are significantly better documented. Thus, the British tunnelling industry relies on the study carried out by the Transport Research Laboratory on the Heathrow Express Trial Tunnel shaft sinking (New and Bowers, 1994). The formula has several limitations, such as not considering the shaft diameter, the construction method and the ground conditions. The settlement estimation guidelines for the Crossrail project Geotechnical Consulting Group (2007) are based on New and Bowers' (1994) formula, but include the shaft diameter, which results in very large settlements for large-diameter shafts.
+The literature contains a very small number of well-documented case histories on circular excavations, while box excavations are significantly better documented. Thus, the British tunnelling industry relies on the study carried out by the Transport Research Laboratory on the Heathrow Express Trial Tunnel shaft sinking (New and Bowers, 1994). The formula has several limitations, such as not considering the shaft diameter, the construction method and the ground conditions. The settlement estimation guidelines for the Crossrail project Geotechnical Consulting Group (2007) are based on New and Bowers’ (1994) formula, but include the shaft diameter, which results in very large settlements for large-diameter shafts.
 
-The predictions from these empirical approaches were compared to the field measurements of two case studies, which showed highly inconsistent results. Especially for Muramatsu and Abe's (1996) diaphragm wall shaft the predictions were significantly larger than the measured data. Conservative design approaches resulting in larger settlements than probably occur in reality lead to more expensive structures and protective measures.
+The predictions from these empirical approaches were compared to the field measurements of two case studies, which showed highly inconsistent results. Especially for Muramatsu and Abe’s (1996) diaphragm wall shaft the predictions were significantly larger than the measured data. Conservative design approaches resulting in larger settlements than probably occur in reality lead to more expensive structures and protective measures.
 
-For diaphragm wall shafts further uncertainty arises from the discontinuous nature of the wall, as it is made of individual panels. Previous research (Cabarkapa et al., 2003; Zdravkovic et al., 2005) suggests that the wall's circumferential stiffness has to be reduced to account for the joints between the panels. A potentially lower hoop stiffness could have high influence on wall and ground movements. Only a few studies have investigated the wall anisotropy and hence there is a lack of understanding on how to incorporate this in design.
+For diaphragm wall shafts further uncertainty arises from the discontinuous nature of the wall, as it is made of individual panels. Previous research (Cabarkapa et al., 2003; Zdravkovic et al., 2005) suggests that the wall’s circumferential stiffness has to be reduced to account for the joints between the panels. A potentially lower hoop stiffness could have high influence on wall and ground movements. Only a few studies have investigated the wall anisotropy and hence there is a lack of understanding on how to incorporate this in design.
 
 With the forthcoming Thames Tideway Tunnel for which several deep excavations are required, there is high need for a better understanding of ground movements and structural performance. This underpins the necessity for the field study at Abbey Mills to measure structural forces and ground movements around a shaft with a typical London geology.
 
@@ -1179,9 +1150,9 @@ With the forthcoming Thames Tideway Tunnel for which several deep excavations ar
 
 The Abbey Mills Shaft F, one of the five shafts of the Lee Tunnel project (Figure 1.2), is 30 m in external diameter and 71 m deep, as shown in the cross-sectional and plan views in Figures 3.1 and 3.2. Due to its depth it passes several ground layers, a typical London strata, and reaches as deep as the Chalk (Figure 3.1). The hydrogeological conditions comprise a shallow and a deep aquifer, separated by the low permeability London Clay and Lambeth Group Clay layers.
 
-The shaft's primary lining is made from twenty 1.2 m thick and 84 m deep diaphragm wall panels. At this panel depth a hydrofraise was needed to excavate the trenches. The wall was constructed between September and December 2011 (Figure 3.3a); exact dates of the trench excavation and concreting of the individual panels are given in Figure 3.3b. The wider primary panels (even panel number) were installed first, so that the hydrofraise cut into the concrete of the primary panels when excavating the trench for the secondary panels. After diaphragm walling was completed, a 1 m high and 1.2 m wide capping beam was constructed at the top of the wall (Figure 3.1).
+The shaft’s primary lining is made from twenty 1.2 m thick and 84 m deep diaphragm wall panels. At this panel depth a hydrofraise was needed to excavate the trenches. The wall was constructed between September and December 2011 (Figure 3.3a); exact dates of the trench excavation and concreting of the individual panels are given in Figure 3.3b. The wider primary panels (even panel number) were installed first, so that the hydrofraise cut into the concrete of the primary panels when excavating the trench for the secondary panels. After diaphragm walling was completed, a 1 m high and 1.2 m wide capping beam was constructed at the top of the wall (Figure 3.1).
 
-Prior to shaft excavation for two days in February 2012, a dewatering trial was carried out (Figure 3.3a). During the dewatering trial the deep aquifer's water level inside the to-be-excavated shaft was lowered from approximately 24 to 70 mbgl to test the groundwater cut-off of the diaphragm wall and the in situ permeability characteristics of the Chalk. Figure 3.3c shows the water levels inside the three dewatering wells during the trial.
+Prior to shaft excavation for two days in February 2012, a dewatering trial was carried out (Figure 3.3a). During the dewatering trial the deep aquifer’s water level inside the to-be-excavated shaft was lowered from approximately 24 to 70 mbgl to test the groundwater cut-off of the diaphragm wall and the in situ permeability characteristics of the Chalk. Figure 3.3c shows the water levels inside the three dewatering wells during the trial.
 
 #### Fibre optic instrumentation
 
@@ -1243,9 +1214,7 @@ By launching the pulse and keeping record of the time passing, the location of t
 
 As the input light pulse has a finite width and at any time covers a finite length of the optical fibre, the strain measurements are averaged over this finite length which is called the spatial resolution. Two read-out units were used in this study: the Yokogawa AQ8603 BOTDR (Figure 3.5a) and the Omnisens DITEST STA-R BOTDA (Figure 3.5b), which feature a spatial resolution of 1 m (10 ns pulse width) and 0.5 m (5 ns pulse width), respectively.
 
-The strain-sensing fibre used in this study is especially designed for the
-
-rough construction environment, but is still flexible enough to fulfil the installation requirements; the 4-fibre ribbon is protected by a strong nylon sheet and two strength members (Figure 3.5c). As the Brillouin frequency shift is sensitive to strain and temperature this effect has to be compensated for. Therefore the unitube cable (Figure 3.5d) is installed alongside the strain cable and can be used for temperature compensation. The optical fibres swim in a gel liquid and are therefore not affected by mechanical strain. Once installed, baseline readings are taken. More measurements are recorded at further construction stages, so that the change in deformation can be obtained.
+The strain-sensing fibre used in this study is especially designed for the rough construction environment, but is still flexible enough to fulfil the installation requirements; the 4-fibre ribbon is protected by a strong nylon sheet and two strength members (Figure 3.5c). As the Brillouin frequency shift is sensitive to strain and temperature this effect has to be compensated for. Therefore the unitube cable (Figure 3.5d) is installed alongside the strain cable and can be used for temperature compensation. The optical fibres swim in a gel liquid and are therefore not affected by mechanical strain. Once installed, baseline readings are taken. More measurements are recorded at further construction stages, so that the change in deformation can be obtained.
 
 Further details on optical strain sensing can be found in the literature (Iten, 2011; Mohamad, 2008; Ohno et al., 2001).
 
@@ -1261,7 +1230,7 @@ Figure 3.4: Principle of FO strain sensing
 
 (c) Schematical cross-section of strain sensing optical fibre cable by Fujikura Ltd., Japan (Fujikura, 2009)
 
-(d) Schematical cross-section of temperature-induced strain sensing FO cable by Excel (Mayflex Holdings Ltd., 2012)
+(d) Schematical cross-section of temperature-induced strain sensing FO cable by Excel (Mayflex Holidings Ltd., 2012)
 
 Figure 3.5: Overview of FO equipment used in this study
 
@@ -1269,7 +1238,7 @@ Figure 3.5: Overview of FO equipment used in this study
 
 ### 3.3.1 Overview
 
-Three panels were instrumented with FO cables, panels P10, P15 and P20, as shown in Figure 3.2. Panels P10 and P20 were primary panels which consisted of three reinforcement cages over their width which are called 'bytes' (indicated by the dashed lines in Figure 3.2). For panel P10 the left byte (when facing the panel from the centre of the shaft) and for panel P20 the middle byte was instrumented. Since panel P15 was a secondary panel which is shorter in width, only one byte was installed.
+Three panels were instrumented with FO cables, panels P10, P15 and P20, as shown in Figure 3.2. Panels P10 and P20 were primary panels which consisted of three reinforcement cages over their width which are called ’bytes’ (indicated by the dashed lines in Figure 3.2). For panel P10 the left byte (when facing the panel from the centre of the shaft) and for panel P20 the middle byte was instrumented. Since panel P15 was a secondary panel which is shorter in width, only one byte was installed.
 
 Each reinforcement cage/ byte was equipped with a bending strain cable (BSC), a hoop strain cable (HSC) and a temperature cable (TC). A schematic overview of the cable arrangements on a reinforcement cage is shown in Figure 3.6. The BSC measures strain on the excavation and soil face which can be processed to wall curvature and hence bending moment. The HSC, arranged in a meander-shape with eight horizontal sections pointing in circumferential direction, provides the hoop strain in the diaphragm wall at a particular depth. To compensate the strain measurements from the BSC and the HSC for temperature-induced strain, a TC is installed in parallel to the BSC.
 
@@ -1312,7 +1281,25 @@ To apply pretension on the BSC and the HSC special plastic clamps were used, fab
 
 It was important to stabilise the BSC and the HSC around the clamp to avoid any large bends and hence breakages during concreting of the diaphragm wall. At Abbey Mills strong wire and tape were used to add strength to the FO cable as shown in Figure 3.7f.
 
-A 10 m reference bottom loop was prepared for each of the three cables. For the strain cables, BSC and HSC, the cables were wrapped around the cage along (a) BSC and TC at piece 1 in loop configuration (b) HSC on piece 2 from bottom for panels P10 and P20 (piece 3 for panel P15) Figure 3.7: Pre-installation stage (c) Pieces on higher wooden blanks to enable installation on the underside (Courtesy of Thames Water) (d) TC (left) and BSC (right) on piece 1 (Courtesy of Thames Water) (e) HSC on piece 2 from bottom (Courtesy of Thames Water) (f) Protection of FO cable on loose side of clamp (Courtesy of Thames Water) (g) Cable drums temporarily tightened to cage (Courtesy of Thames Water) (h) Protection steel pipe welded to last piece at top of wall (Courtesy of Thames Water) Figure 3.7: *(Cont.)* Pre-installation stage the links. The TC was coiled in a small loop and attached to the rebars.
+A 10 m reference bottom loop was prepared for each of the three cables. For the strain cables, BSC and HSC, the cables were wrapped around the cage along (a) BSC and TC at piece 1 in loop configuration
+
+(b) HSC on piece 2 from bottom for panels P10 and P20 (piece 3 for panel P15) the links. The TC was coiled in a small loop and attached to the rebars.
+
+Figure 3.7: Pre-installation stage
+
+(c) Pieces on higher wooden blanks to enable installation on the underside (Courtesy of Thames Water)
+
+(d) TC (left) and BSC (right) on piece 1 (Courtesy of Thames Water)
+
+(e) HSC on piece 2 from bottom (Courtesy of Thames Water)
+
+(f) Protection of FO cable on loose side of clamp (Courtesy of Thames Water)
+
+(g) Cable drums temporarily tightened to cage (Courtesy of Thames Water)
+
+(h) Protection steel pipe welded to last piece at top of wall (Courtesy of Thames Water)
+
+Figure 3.7: *(Cont.)* Pre-installation stage
 
 The spare cables, still coiled on the cable drums, were temporarily attached to the reinforcement (Figure 3.7g) in anticipation of the main-installation.
 
@@ -1374,7 +1361,7 @@ As detailed above special clamps were used to pretension the BSC at several poin
 
 ### 3.4.2 Experimental set-up and data acquisition
 
-The experimental set-up is displayed in Figure 3.11. Two metal seats were rigidly attached to a stone wall (indoors). The FO cable of 9200 mm total length was prepared with two connectors at one end (the connectors were spliced onto two out of the four fibre cores inside the cable, Figure 3.5c), referred to as 'blue' and 'brown' connector. Both connector cable lengths were the same, 940 mm, to allow for direct comparison of the readings without horizontal correlation. The strain induced in the fibre was also measured with two linear variable differential transformers (LVDTs). Those were attached so that they touch the end of the clamps and therefore measure their movement.
+The experimental set-up is displayed in Figure 3.11. Two metal seats were rigidly attached to a stone wall (indoors). The FO cable of 9200 mm total length was prepared with two connectors at one end (the connectors were spliced onto two out of the four fibre cores inside the cable, Figure 3.5c), referred to as ‘blue’ and ‘brown’ connector. Both connector cable lengths were the same, 940 mm, to allow for direct comparison of the readings without horizontal correlation. The strain induced in the fibre was also measured with two linear variable differential transformers (LVDTs). Those were attached so that they touch the end of the clamps and therefore measure their movement.
 
 The first readings were taken on the loose fibre lying on the floor; two readings from each connector (dataset L ). Then the clamps were used to attach the FO cable to the wall as shown in Figure 3.11. The fibre was manually pulled until it was just tight, but not under a high amount of tension; again readings were taken (dataset 0 ). Then the nuts of one of the two clamps were turned by three, six, nine and twelve revolutions (datasets 3 , 6 , 9 and 12 ); for every dataset readings from both connectors were taken.
 
@@ -1390,9 +1377,7 @@ Figure 3.12a shows the raw data, strain versus chainage for the blue connector w
 
 Figure 3.12b presents the baselined averaged strain measured with the BOTDR versus the strain measured by the LVDT. It can be seen that the data points for applying pretension are very close to the LVDT measurements and that the points for removing pretension are just slightly below. This indicates some plasticity, which is small enough to be neglected for this purpose. Strain versus clamps revolutions (Figure 3.12c) also yields a nearly linear relationship, up to a strain level of almost 6000 µε.
 
-To investigate the ability of the clamps to keep a specific pretension, 17 hourly readings are taken on the 6th and 7th of June 2011 and 3 further readings taken on the 13th of June 2011. Except one reading, the 1st reading (taken directly after the BOTDR analyser was switched on) on the 13th of June, all
-
-other readings are within a range of 50 µε (Figure 3.12d). This shows that the clamps can hold high pretensions of up to almost 6000 µε for more than one week. It also confirms that the warm-up reading is not reliable and shall be discarded.
+To investigate the ability of the clamps to keep a specific pretension, 17 hourly readings are taken on the 6th and 7th of June 2011 and 3 further readings taken on the 13th of June 2011. Except one reading, the 1st reading (taken directly after the BOTDR analyser was switched on) on the 13th of June, all other readings are within a range of 50 µε (Figure 3.12d). This shows that the clamps can hold high pretensions of up to almost 6000 µε for more than one week. It also confirms that the warm-up reading is not reliable and shall be discarded.
 
 Another test was carried out to investigate whether each fibre core in the same FO cable (there are four cores in each cable, Figure 3.5c) gives the same strain measurement. Therefore two of the four cores were spliced to a connector, as described above. Figure 3.12e shows the measured strain taken from the blue and brown connector for dataset 6 . It can be seen that the two subsequent measurements from the same connector vary slightly and that the strain readings obtained from the brown connector are approximately 150 µε (0.015 %) larger than the ones from the blue connector; this was consistent in the other datasets. For future work it is therefore advised to make a note of the fibre colour which is spliced to the connector and to consistently use the same fibre in case re-splicing is necessary. This advice was followed throughout the Abbey Mills FO monitoring period.
 
@@ -1414,13 +1399,13 @@ Figure 3.12: (Cont.) Results pretension clamps laboratory test
 
 Before FO measurements could be taken, pigtails<sup>1</sup> had to be spliced onto the ends of the FO cables to be able to connect them to the read-out units. The splicing process is very delicate and it was useful to have the protected data logging point, so that a higher quality of the splice could be achieved.
 
-Table 3.2 gives an overview of the FO measurements that were recorded. A 'dataset' is a set of measurements taken on the same, or two subsequent days, at the same excavation level.
+Table 3.2 gives an overview of the FO measurements that were recorded. A ‘dataset’ is a set of measurements taken on the same, or two subsequent days, at the same excavation level.
 
 Data was collected twice before (datasets BD1 and BD2) and once during the dewatering trial (DD) that was carried out on the 1st and 2nd of February 2012. In the dewatering trial three wells were drilled inside the yet-to-be-excavated shaft, which are displayed in Figure 3.2. Wells W1 and W3 were used to lower the water level of the deeper aquifer from 24 to 70 mbgl (Figures 3.2 and 3.3c). No water was pumped from well W2; it was only used to measure the water level drawdown. The purpose of the dewatering trial was to test the groundwater cut-off of the diaphragm walls and the in situ permeability characteristics of the Chalk.
 
 Further measurements were taken on nine different dates during shaft excavation between April and September 2012. After the completion of the excavation the base slab was constructed and an inner lining wall was erected. In April 2013 the annulus, which is the gap between the diaphragm wall and the inner lining, was filled with grout. Two datasets were taken; one before the annulus infill (BA) and one after (AA).
 
-Two read-out units were used: the Yokogawa AQ8603 BOTDR (Yokogawa, 2005) and the Omnisens DITEST STA-R BOTDA (Omnisens SA, 2012). Further details can be found in Section 3.2. During the dewatering trial only the BOTDR was used. For the shaft excavation measurements the BOTDR was used for cables that had a breakage and the BOTDA was used for those without any breakages. Since the university-owned BOTDR read-out unit ('A' in Table 3.2) required maintenance, a replacement unit 'B' was used during the shaft excavation. Again, a different unit 'C' was used for the annulus infill datasets. It was found that the performance of different read-out units varies and therefore datasets taken with different read-out units should not be directly compared.
+Two read-out units were used: the Yokogawa AQ8603 BOTDR (Yokogawa, 2005) and the Omnisens DITEST STA-R BOTDA (Omnisens SA, 2012). Further details can be found in Section 3.2. During the dewatering trial only the BOTDR was used. For the shaft excavation measurements the BOTDR was used for cables that had a breakage and the BOTDA was used for those without any breakages. Since the university-owned BOTDR read-out unit (‘A’ in Table 3.2) required maintenance, a replacement unit ‘B’ was used during the shaft excavation. Again, a different unit ‘C’ was used for the annulus infill datasets. It was found that the performance of different read-out units varies and therefore datasets taken with different read-out units should not be directly compared.
 
 <sup>1</sup>pigtails are short FO cables with a plug on one side
 
@@ -1449,7 +1434,7 @@ Table 3.2: FO datasets during different construction stages
 
 ## 3.6 Breakages and repairs
 
-Unfortunately, not all FO cables remained intact without breakages. Several breakages were discovered in the strain-sensing fibre (Fujikura, 2009), but not in the more-robust temperature-sensing fibre (Mayflex Holdings Ltd., 2012). It has to be distinguished between (1) breakages that happened during installation of the FO cables and (2) breakages during shaft excavation.
+Unfortunately, not all FO cables remained intact without breakages. Several breakages were discovered in the strain-sensing fibre (Fujikura, 2009), but not in the more-robust temperature-sensing fibre (Mayflex Holidings Ltd., 2012). It has to be distinguished between (1) breakages that happened during installation of the FO cables and (2) breakages during shaft excavation.
 
 During installation three breakages occurred. The BSC of panels P10 and P15 both broke towards the bottom of the wall. It is difficult to state a reason, as the breakage is covered in concrete and cannot be seen physically. The raw data of panel P10 showed a loss of pretension around the location of the breakage, which could indicate that the cable snapped. The HSC of P20 also showed a high level of noise at the location of a clamp which is most likely a large bend instead of a breakage. As panel P20 was the first one, for the following installations the loose cable on one side of the clamp was strengthened with wire (Figure 3.7f).
 
@@ -1463,9 +1448,9 @@ In conclusion this means that the BSC of panels P10 and P15 had to be repaired, 
 
 A breakage of an optical fibre can be repaired by a fusion splice. This is a delicate procedure which is usually carried out in clean laboratory environment. To repair the breakages it was decided to by-pass the breakages with a robust cable as shown in Figure 3.15. This requires two splices to be carried out, one at the top of the wall and one at the lowest breakage where the cable comes out of the concrete. Especially the lower splice was difficult to accomplish, as it had to be carried out from a man-rider basket with a very short length of FO cable sticking out of the concrete (Figure 3.14b).
 
-In panel P10 several breakages were visible over the excavation depth. The lowest visible breakage at approximately 20 mbgl was spliced to a piece of additional cable, which was again spliced to the existing cable at the top of the wall to by-pass the breakages (Figure 3.15a). In panel P15 the measurements showed a breakage just below capping beam which was not visible when inspecting the wall. Therefore the cable was cut at approximately 7 mbgl depth where it was exposed. Again a piece of additional cable was used to by-pass the breakage (Figure 3.15b). The spliced sections were protected inside a waterproof box (Figures 3.14c and 3.14d).
+In panel P10 several breakages were visible over the excavation depth. The lowest visible breakage at approximately 20 mbgl was spliced to a piece of additional cable, which was again spliced to the existing cable at the top of the wall to by-pass the breakages (Figure 3.15a). In panel P15 the measurements showed a breakage just below capping beam which was not visible when inspecting the wall. Therefore the cable was cut at approximately 7 mbgl depth were it was exposed. Again a piece of additional cable was used to by-pass the breakage (Figure 3.15b). The spliced sections were protected inside a waterproof box (Figures 3.14c and 3.14d).
 
-After the repair works new baseline readings were taken. For panel P15 the new baseline was taken along with other readings on the 29th of May 2012 (E4, 21 mbgl, Table 3.2). At panel P10 the repair works were more complicated and baseline readings were only taken on the 15th of June 2012 (E4rep, 29 mbgl, Table 3.2).
+After the repair works new baseline readings were taken. For panel P15 the new baseline was taken along with other readings on the 29th of May 2012 (E4, 21 mbgl, Table 3.2). At panel P10 the repair works were more complicated and baseline readings were only taken on the 15th of June 2012 (E4*rep*, 29 mbgl, Table 3.2).
 
 Figure 3.13: Longitudinal section through panel with arrangements of FO cables and detail of concrete cover at different locations
 
@@ -1495,7 +1480,7 @@ $$\Delta \varepsilon = \Delta \varepsilon_{\text{comb}} - \alpha_{\text{t}} \cdo
 
 The factor *α*t is necessary to transfer the temperature strain measured with the loose tube cable to the Fujikura reinforced cable, which have different thermal expansion coefficients and embedment conditions. Mohamad (2008) detailed this in his thesis. He derived the following formula to relate change in temperature ∆*T* to change in measured strain ∆*ε*t ,
 
-$$\Delta \varepsilon_{t} = (\alpha_{a} + \alpha_{n}) \cdot \Delta T \tag{3.7}$$
+$$\Delta \varepsilon_{\mathsf{t}} = (\alpha_{\mathsf{a}} + \alpha_{\mathsf{n}}) \cdot \Delta T \tag{3.7}$$
 
 where *α*a is called the temperature-induced apparent or intrinsic strain and is constant at 19.47 µε/K for all optical fibres; *α*n is the net thermal expansion of the jacketed fibre and is different for each FO cable. Mohamad (2008) determined these values experimentally to 4.2 µε/K for the loose tube cable and 23.2 µε/K
 
@@ -1521,7 +1506,7 @@ The loop arrangement of the BSC (Figure 3.6) enables the computation of curvatur
 
 **Filter:** The strain profiles from the TC taken with the BOTDR were noisy and required filtering; the filtered data of panel P20 is shown in Figure 3.17b. Since the strain profiles are smooth, this does not induce a significant error. If filtering was done on the strain cables (BSC and HSC), this might induce errors due to the peaks and valleys in the strain profiles.
 
-**Stitch:** As mentioned before, some BSC have experienced breakages. With less than one breakage data can be obtained from both ends of the cable up to the breakage point. During the analysis the data from both ends had to be 'stitched' together.
+**Stitch:** As mentioned before, some BSC have experienced breakages. With less than one breakage data can be obtained from both ends of the cable up to the breakage point. During the analysis the data from both ends had to be ‘stitched’ together.
 
 **Differential strain:** The absolute measured strain shows the initial applied pretension and the strain induced by concrete curing; hence it does not have any significant meaning. The incremental strain on the other hand indicates changes in strain between a dataset and a reference reading. Therefore all datasets are subtracted from a baseline reading to obtain differential strain.
 
@@ -1553,7 +1538,7 @@ where ∆*ε*s and ∆*ε*e are the temperature compensated incremental strains 
 
 Figure 3.19: Calculation of curvature
 
-**Calculate bending moment:** The elastic law then relates curvature to bending moment by multiplication with the wall's flexural stiffness *EI*,
+**Calculate bending moment:** The elastic law then relates curvature to bending moment by multiplication with the wall’s flexural stiffness *EI*,
 
 $$\Delta B M_{Y-0} = \Delta \kappa_{Y-0} \cdot EI \tag{3.10}$$
 
@@ -1563,7 +1548,7 @@ $$\Delta \alpha_{\rm i} = \int_{H_{\rm d}}^{0} (\Delta \kappa + C_1) dz \tag{3.1
 
 through the second integration the lateral wall movement, ∆*u*, is obtained,
 
-$$\Delta u = \int_{H_{\rm d}}^{0} (\Delta \alpha_{\rm i} + C_2) dz \tag{3.12}$$
+$$\Delta u = \int_{H_d}^0 (\Delta \alpha_i + C_2) dz \tag{3.12}$$
 
 where *H*d is the depth of the diaphragm wall and *C*1 and *C*2 are the integrations constants. The constants are usually assumed to be 0, i.e. the bottom of the wall is fixed (no rotation and no lateral movement).
 
@@ -1585,7 +1570,7 @@ Apart from the fibre optic (FO) instrumentation detailed in Chapter 3, conventio
 
 A plan view of the inclinometer and extensometer boreholes is provided in Figure 3.2; two arrays of boreholes radiate from the shaft (array A behind panel P15 and array B behind panel P20). A close up plan view of one array is shown in Figure 4.1a. Each array consists of one manual inclinometer in the shaft wall (I1), three manual inclinometers in 6, 15 and 30 m distance from the shaft wall (I2, I3 and I4), two automatic rod extensometers 2.5 and 6 m from the shaft (E1 and E2) and two manual magnet extensometers in 15 and 30 m distance (E3 and E4). The boreholes in 15 and 30 m distance can be used for both the manual inclinometer and extensometer. Initially the boreholes I2 were instrumented with automatic in-place inclinometers. However, due to unrealistically large movements measured before excavation started, it was decided to remove them and carry out a manual inclinometers survey as for the other boreholes.
 
-Figure 4.1b provides a cross-sectional view of the boreholes of one array showing their depths and the anchor locations of the multi-point extensometers. The installation as well as the data acquisition were carried out by the subcontractor SolData Ltd.
+Figure 4.1b provides a cross-sectional view of the boreholes of one array showing their depths and the anchor locations of the multi-point extensometers. The installation as well as the data acquisition were carried out by the sub-contractor SolData Ltd.
 
 The contractor, JV MVB (Joint venture Morgan Sindall, Vinci Construction Grands Projets and Bachy Soletanche), carried out two optical surveys to monitor the surface settlement and the diaphragm wall movement.
 
@@ -1610,7 +1595,7 @@ Figure 4.1: Overview and location of boreholes for inclinometers and extensomete
 
 (c) Reference head of rod extensometer during installation (Courtesy of Thames Water)
 
-(d) Fotograph of spider magnet which is attached around an inclinometer casing (http://www.mgs.co.uk/)
+(d) Fotograph of spider magnet which is attached around an inclinometer casing ([http://www.mgs.co.](http://www.mgs.co.uk/) [uk/](http://www.mgs.co.uk/))
 
 (e) Interrogating the manual extensometers with measurement tape (Courtesy of Thames Water)
 
@@ -1636,9 +1621,9 @@ Each array A and B consists of four manual inclinometers (Figures 3.2 and 4.1) o
 
 An inclinometer casing has four grooves which are orientated in 90° of each other (Figure 4.2f). The A-axis points towards the centre of the shaft and the B-axis in tangential direction. For each survey the inclinometer probe, as shown in Figure 4.2g, is inserted so that the wheels are in the A-axis grooves, with the upper wheel pointing towards the shaft. After the pass is completed the probe is rotated by 180°, now the upper wheel is facing away from the shaft, and again lowered into the borehole.
 
-Taking a 0° and a 180° reading is important to cancel out the probe's bias, which can shift throughout the probe's lifetime. The bias is the non-zero value measured by the probe even though it is absolutely vertical (Figure 4.3b). To cancel any bias shifts between two surveys the 0° and the 180° readings are averaged.
+Taking a 0° and a 180° reading is important to cancel out the probe’s bias, which can shift throughout the probe’s lifetime. The bias is the non-zero value measured by the probe even though it is absolutely vertical (Figure 4.3b). To cancel any bias shifts between two surveys the 0° and the 180° readings are averaged.
 
-The inclinometer probe used at Abbey Mills site was a biaxial probe which also measured the inclination in the B-axis direction while the wheels travelled in the A-axis grooves. In comparison to a uniaxial probe, which requires to take 90° and 270° readings as well, the biaxial probe saves time. The disadvantage however is the decrease in accuracy. Since the grooves are slightly wider than the wheels, the probe might 'wobble' and therefore cause inaccurate readings in the B-axis.
+The inclinometer probe used at Abbey Mills site was a biaxial probe which also measured the inclination in the B-axis direction while the wheels travelled in the A-axis grooves. In comparison to a uniaxial probe, which requires to take 90° and 270° readings as well, the biaxial probe saves time. The disadvantage however is the decrease in accuracy. Since the grooves are slightly wider than the wheels, the probe might ‘wobble’ and therefore cause inaccurate readings in the B-axis.
 
 Each pass of the probe starts from the bottom of the borehole. After 10 minutes to allow for temperature adjustment of the probe, it is pulled up in intervals of 0.5 m. An instrument reading for each interval *i* is recorded, *A*0(*i*) or *A*180(*i*), depending on whether it is the 0° or the 180° pass. This data can be processed into the required information, which is usually the lateral wall movement. The inclinometer data can also be used to compute the curvature of the wall, which is useful to compare with the FO data. Several steps are necessary and outlined below according to Figure 4.3a:
 
@@ -1652,21 +1637,19 @@ $$A_{\text{check}} = \frac{(A0 + A180)}{2} \tag{4.3}$$
 
 **Correct for depth position error (DPE):** This step is optional and only required if the data is erroneous. Further details on error correction are given in Section 4.3.2.
 
-**Angle of tilt:** The sine of the angle of tilt *θ* is obtained by dividing the combined
-
-reading  $A_{comb}$  by the instrument constant k,
+**Angle of tilt:** The sine of the angle of tilt *θ* is obtained by dividing the combined reading  $A_{comb}$  by the instrument constant k,
 
 $$\sin \theta = \frac{A_{\text{comb}}}{k} \tag{4.4}$$
 
 **Deviation:** Multiplying the sine of the angle of tilt with the measurement interval (= 500 mm) yields the deviation  $d_e$  of each interval (Figure 4.3c),
 
-$$d_e = \sin\theta \cdot 500 \tag{4.5}$$
+$$d_{\rm e} = \sin\theta \cdot 500 \tag{4.5}$$
 
 **Integration (casing shape):** Having obtained the deviation of each 500 mm interval, these values can be added up from a known boundary condition. A head survey was carried out, but the data was too noisy to be used. Therefore the bottom of the borehole was assumed fixed. The so-called cumulative deviation profile  $u_{\rm cumdev}(z)$ , which is the inclinometer casing shape, is calculated as follows,
 
 $$u_{\text{cumdev}}(z) = \sum_{i=1}^{i_{\text{max}}} d_{e}(i) \tag{4.6}$$
 
-where i is counting from inclinometer interval 1 at the bottom of the borehole to inclinometer interval  $i_{\text{max}}$  at the top of the casing. This is also illustrated in Figure 4.3d.
+where i is counting from inclinometer interval 1 at the bottom of the borehole to inclinometer interval  $i_{max}$  at the top of the casing. This is also illustrated in Figure 4.3d.
 
 **Baseline:** The casing shape is of no significance, but the change of shape is. To obtain the lateral movement, the data has to be baselined with the initial survey,
 
@@ -1684,9 +1667,7 @@ $$\Delta \theta = \theta - \theta_{\text{base}} \tag{4.8}$$
 
 **Differentiate:** The  $\Delta\theta$  profiles are then differentiated with respect to depth z to obtain the curvature,
 
-$$\Delta \kappa_{=} \frac{\delta \Delta \theta(z)}{\delta z} \tag{4.9}$$
-
-(a) Schematic overview of inclinometer data analysis
+$$\Delta \kappa = \frac{\delta \Delta \theta(z)}{\delta z} \tag{4.9}$$
 
 Figure 4.3: Inclinometer data analysis
 
@@ -1704,7 +1685,7 @@ $$TE = RE + SE = \pm 0.16 \cdot \sqrt{100} \pm 0.11 \cdot 100 = \pm 1.6 \pm 11 =
 
 where ±0.16 mm is the random error for a single reading and ±0.11 mm is the assumption for the systematic error of a single reading. The smaller random error (±1.6 mm) cannot be corrected. The larger systematic error (±11 mm) is a combination of the following: Sensor bias shift, sensitivity drift, sensor alignment shift (rotation), DPE, casing inclination and curvature; correction may be possible.
 
-**Sensor bias shift** is the most common error (Mikkelsen, 2003; Slope Indicator, 2009). If a shift in the probe's bias (Figure 4.3b) occurs between the 0° and the 180° pass, the derived lateral movement profile may be rotated around the fixity point. This can be corrected if, apart from the bottom of the borehole, another point of zero movement is known. Therefore it is usually recommended to extend the boreholes 3 to 6 m into ground that is considered stable (Slope Indicator, 2009).
+**Sensor bias shift** is the most common error (Mikkelsen, 2003; Slope Indicator, 2009). If a shift in the probe’s bias (Figure 4.3b) occurs between the 0° and the 180° pass, the derived lateral movement profile may be rotated around the fixity point. This can be corrected if, apart from the bottom of the borehole, another point of zero movement is known. Therefore it is usually recommended to extend the boreholes 3 to 6 m into ground that is considered stable (Slope Indicator, 2009).
 
 **Sensitivity drift** is not very common, but can occur if the instrument constant shifts. Factory calibration can reveal this problem (Mikkelsen, 2003). It is however difficult to correct, as the exact value of the sensitivity drift for each dataset is unknown.
 
@@ -1734,11 +1715,9 @@ This error can be corrected easily if the amount of depth offset of the probe *d
 
 $$A_{\text{comb}}^{\text{cor}}(i) = A_{\text{comb}}(i) + (A_{\text{comb}}(i \pm 1) - A_{\text{comb}}(i)) \cdot \frac{|d_{\text{DPE}}|}{500 \,\text{mm}} \tag{4.11}$$
 
-where *A*comb(*i*) is the combined reading obtained from Equation 4.2. If the probe's position is lower than in the initial survey, the reading below *A*comb(*i* − 1), if the position is higher, the reading above *A*comb(*i* + 1) is used in the equation. The result *A* cor comb replaces *A*comb in Equation 4.4.
+where *A*comb(*i*) is the combined reading obtained from Equation 4.2. If the probe’s position is lower than in the initial survey, the reading below *A*comb(*i* − 1), if the position is higher, the reading above *A*comb(*i* + 1) is used in the equation. The result *A* cor comb replaces *A*comb in Equation 4.4.
 
-At Abbey Mills site the depth error value is unfortunately not known and a value had to be assumed. For each survey several *d*DPE values were tried, as exemplary shown for the 9 mbgl survey in Figure 4.6c, where the coloured lines
-
-represent the lateral displacement profiles for different *d*DPE values between -50 mm and 50 mm. Then the *d*DPE value that gave the most reasonable shape was picked. 'The most reasonable shape' in this example would be between -40 mm and -50 mm as this removes the curvy and pointy shapes at deep depths which is not expected at a shallow excavation depth.
+At Abbey Mills site the depth error value is unfortunately not known and a value had to be assumed. For each survey several *d*DPE values were tried, as exemplary shown for the 9 mbgl survey in Figure 4.6c, where the coloured lines represent the lateral displacement profiles for different *d*DPE values between -50 mm and 50 mm. Then the *d*DPE value that gave the most reasonable shape was picked. ‘The most reasonable shape’ in this example would be between -40 mm and -50 mm as this removes the curvy and pointy shapes at deep depths which is not expected at a shallow excavation depth.
 
 Firstly, constant *d*DPE values were considered. This removed the curves and peaks towards the bottom of the inclinometer, but induced a more wavy pattern at the top. Better results were obtained with linear *d*DPE where the maximum *d*DPE value is at the bottom of the casing linearly decreasing to zero at the top.
 
@@ -1750,13 +1729,11 @@ After having corrected the curvy and pointy shape, the problem of the erratic mo
 
 $$\Delta u_{\text{bias}}(i) = \Delta u(i) - i \cdot \frac{\Delta u(i_{\text{fix}})}{i_{\text{fix}}} \tag{4.12}$$
 
-At Abbey Mills the casings did not extend into stable ground, in fact most boreholes are shallower than the maximum excavation depth (Figure 4.1b). For shallow excavation levels it is feasible to assume a fixity point below the excavation level; however due to the presence of DPE care has to be taken. If the 2nd fixity point is picked at a depth that is prone to DPE (e.g. 42 mbgl in Figure 4.6c), the assumed *d*DPE value significantly affects the results. Hence, the location of the 2nd fixity point should be picked at a depth with small DPE influence. For AI3 the fixity point was picked at 32.5 mbgl, as this is the deepest reliable point (Figures 4.5c and 4.6c). This seems to be a reasonable assumption for the surveys at 9, 15, 21, 35 and even for 47 mbgl when considering that the inclinometer location is 15 m away from the shaft. The 53 mbgl survey
+At Abbey Mills the casings did not extend into stable ground, in fact most boreholes are shallower than the maximum excavation depth (Figure 4.1b). For shallow excavation levels it is feasible to assume a fixity point below the excavation level; however due to the presence of DPE care has to be taken. If the 2nd fixity point is picked at a depth that is prone to DPE (e.g. 42 mbgl in Figure 4.6c), the assumed *d*DPE value significantly affects the results. Hence, the location of the 2nd fixity point should be picked at a depth with small DPE influence. For AI3 the fixity point was picked at 32.5 mbgl, as this is the deepest reliable point (Figures 4.5c and 4.6c). This seems to be a reasonable assumption for the surveys at 9, 15, 21, 35 and even for 47 mbgl when considering that the inclinometer location is 15 m away from the shaft. The 53 mbgl survey was fixed at 40 m, which is not ideal as it has a larger DPE influence, but it is the only option. The surveys after 53 mbgl do not allow to pick a stable fixity point anymore and are therefore not bias corrected. Hence this data shall be considered with care and is marked with an attention symbol in the legend in Figure 4.5c.
 
 Figure 4.5: Lateral movement over depth for inclinometer borehole AI3
 
 Figure 4.6: Identifying DPE for inclinometer borehole AI3
-
-was fixed at 40 m, which is not ideal as it has a larger DPE influence, but it is the only option. The surveys after 53 mbgl do not allow to pick a stable fixity point anymore and are therefore not bias corrected. Hence this data shall be considered with care and is marked with an attention symbol in the legend in Figure 4.5c.
 
 For the shaft inclinometers it is also difficult to pick a 2nd fixity point for deeper excavation levels, but here it is possible to assume that the movement at the top of the wall is restrained due to the capping beam. Figure 4.7 explains how the bias correction is conducted. The 62 mbgl dataset is displayed which was bias-corrected as detailed above by picking a 2nd fixity point below excavation level. For the 71 mbgl dataset this is not possible anymore and here it is assumed that the top of the wall does not undergo significant movement and remains at the same deflection value, i.e. ∆*u*71mbgl(*z* = 0) = ∆*u*62mbgl(*z* = 0). The 2nd fixity point *z*fix for the 71 mbgl dataset is picked towards the top of the wall as well, as shown in Figure 4.7. The lateral deflection is not fixed at zero, but at the value of the previous dataset, i.e. ∆*u*71mbgl(*z*fix) = ∆*u*62mbgl(*z*fix). The profile is then rotated around the top fixity point onto the 2nd fixity point. This procedure is very sensitive to the fixity points and hence the data is less reliable.
 
@@ -1774,19 +1751,17 @@ The survey started on the 25th of May 2012 when the excavation had proceeded to 
 
 ## 4.5 Diaphragm wall survey
 
-The contractor JV MVB also surveyed the diaphragm wall. Several targets (Figure 4.8a) were attached to the diaphragm wall. Figure 4.8b provides a schematic overview of the arrangement of those targets; the targets' location in plan view is shown in Figure 3.2. The targets of array 1 were fixed at capping beam level (0 mbgl) and several further arrays were put in place at 12 mbgl (array 2), 31 mbgl (array 3), 46 mbgl (array 4) and at 61 mbgl (array 5).
+The contractor JV MVB also surveyed the diaphragm wall. Several targets (Figure 4.8a) were attached to the diaphragm wall. Figure 4.8b provides a schematic overview of the arrangement of those targets; the targets’ location in plan view is shown in Figure 3.2. The targets of array 1 were fixed at capping beam level (0 mbgl) and several further arrays were put in place at 12 mbgl (array 2), 31 mbgl (array 3), 46 mbgl (array 4) and at 61 mbgl (array 5).
 
-The targets of the capping beam array could be placed on the 5th of April 2012, a few days after excavation started. All other targets in the non-capping beam arrays have the disadvantage that they could only be installed and surveyed after the excavation exposed this particular level. This means that the
-
-wall had already undergone movement before the targets were placed, which cannot be quantified.
+The targets of the capping beam array could be placed on the 5th of April 2012, a few days after excavation started. All other targets in the non-capping beam arrays have the disadvantage that they could only be installed and surveyed after the excavation exposed this particular level. This means that the wall had already undergone movement before the targets were placed, which cannot be quantified.
 
 The survey was carried out with a total station. Firstly for each monitoring round, the capping beam targets were surveyed. Therefore the total station was set up on the ground surface around the shaft. Using a minimum of four reference points, the three-dimensional coordinates of the capping beam targets can be determined by the resection technique. The reference targets (Figure 4.8a) were installed outside the zone of expected movement and were periodically checked to ensure they remained stable. After having monitored the capping beam targets, the surveyor set up the total station inside the shaft at excavation level to take measurements of the non-capping beam targets. For this, the capping beam targets acted as reference and their values were held as fixed stable points.
 
 The Leica TPS1201+ total station has an accuracy of 1 arcsecond for angle measurement and ±1 mm for distance measurement (Leica Geosystems AG, 2013b). At Abbey Mills this resulted in an accuracy of approximately ±2 mm for the capping beam targets in position and level. For the non-capping beam targets the errors accumulated to approximately ±4 mm.
 
-After correspondence with JV MVB's surveying department it was found that a Project Control network adjustment was carried out on the 8th of July 2012. This amended the base control site coordinates by approximately 3 mm in both northing and easing, but did not affect the level coordinates. To incorporate this in the graphs a new baseline was set on the 10th of July (i.e. the movement on the 10th was set equal to the values from the 5th of July 2012).
+After correspondence with JV MVB’s surveying department it was found that a Project Control network adjustment was carried out on the 8th of July 2012. This amended the base control site coordinates by approximately 3 mm in both northing and easing, but did not affect the level coordinates. To incorporate this in the graphs a new baseline was set on the 10th of July (i.e. the movement on the 10th was set equal to the values from the 5th of July 2012).
 
-The Leica TPS1201+ provides three-dimensional coordinates (easting, northing and level). From these coordinates the differential movements of the target ∆*E*, ∆*N* and ∆*V* between two dates can be obtained. However, for the analysis it is more useful to know a panel's movement towards the centre of the excavation ∆*S* and tangential to the wall ∆*T* (Figure 4.8c). Hence ∆*E* and ∆*N* are converted as follows,
+The Leica TPS1201+ provides three-dimensional coordinates (easting, northing and level). From these coordinates the differential movements of the target ∆*E*, ∆*N* and ∆*V* between two dates can be obtained. However, for the analysis it is more useful to know a panel’s movement towards the centre of the excavation ∆*S* and tangential to the wall ∆*T* (Figure 4.8c). Hence ∆*E* and ∆*N* are converted as follows,
 
 $$\begin{bmatrix} \Delta S \\ \Delta T \end{bmatrix} = \begin{bmatrix} -\sin(\phi_{d}) & -\cos(\phi_{d}) \\ -\cos(\phi_{d}) & \sin(\phi_{d}) \end{bmatrix} \cdot \begin{bmatrix} \Delta E \\ \Delta N \end{bmatrix} \tag{4.13}$$
 
@@ -1816,7 +1791,7 @@ The initial design of the Abbey Mills shaft was conducted with the finite elemen
 
 A Mohr-Coulomb (MC) soil model without strain hardening was adopted for all layers: Made Ground, River Terrace Deposits, London Clay, Lambeth Group Clay, Lambeth Group Sand, Thanet Sand and Chalk. The thinner layers, i.e. the Harwich Formation and the Calcrete are not explicitly modelled. The input properties are shown in Table 5.1 which are characteristic design values to which a partial safety factor of 1.0 was applied for the serviceability limit state (SLS) (British Standards Institution, 2004b).
 
-The Geotechnical Interpretative Report (GIR) (Morgan Sindall, 2012) details how the parameters were derived. They are mostly based on standard penetration tests, laboratory investigations and correlations with published data. For the Thanet Sand and the unweathered medium to hard, rubbly to blocky Chalk (Clayton, 1990) in situ high pressure dilatometer tests at different strain levels were conducted and the Young's moduli were picked at an axial strain level of 0.1%.
+The Geotechnical Interpretative Report (GIR) (Morgan Sindall, 2012) details how the parameters were derived. They are mostly based on standard penetration tests, laboratory investigations and correlations with published data. For the Thanet Sand and the unweathered medium to hard, rubbly to blocky Chalk (Clayton, 1990) in situ high pressure dilatometer tests at different strain levels were conducted and the Young's moduli were picked at an axial strain level of
 
 Installation effects were not directly modelled, but incorporated by reduced lateral earth pressure coefficients  $K_0$  of the London Clay and the Lambeth Group (both at  $K_0 = 1.0$ ).  $K_0$  values were taken constant with distance from the wall.
 
@@ -1824,7 +1799,7 @@ Table 5.1: PLAXIS characteristic soil model input parameters
 
 | Stratum | Top Level | $\gamma_{\rm bulk}$ | $c_{\mathrm{u}}$ | $\phi'$ | c' | $K_0$ | $E_{\rm u}$ | $E_{d}$ | ν |
 |---|---|---|---|---|---|---|---|---|---|
-| Stratum | [mbgl] | $[kN/m^3]$ | [kPa] | [°] | [kPa] | [ - ] | [kPa] | [kPa] | [ - ] |
+| Stratum | [mbgl] | $[kN/m^3]$ | [kPa] | [°] | [kPa] | [ - ] | [kPa] | [kPa] | [-] |
 | MG | 0.0 | 18.0 | n/a | 30 | 0 | 0.5 | n/a | 5,000 | 0.30 |
 | Al undr. | 6.0 | 16.0 | 20.0 | n/a | n/a | 0.58 | 6,000 | n/a | 0.49 |
 | Al drained | 6.0 | 16.0 | n/a | 25 | 0 | 0.58 | n/a | 4,500 | 0.30 |
@@ -1839,25 +1814,21 @@ Table 5.1: PLAXIS characteristic soil model input parameters
 
 where  $\gamma_{\text{bulk}}$  = Bulk density
 
+ $K_0$  = Lateral earth pressure coefficient
+
  $c_{\rm u}$  = Undrained shear strength
+
+ $E_{\rm u}$  = Undrained Young's modulus  $E_d$  = Drained Young's modulus
 
  $\phi'$  = Eff. stress friction angle
 
 c' = Cohesion intercept
 
- $K_0$  = Lateral earth pressure coefficient
-
- $E_{\rm u}$  = Undrained Young's modulus
-
- $E_d$  = Drained Young's modulus
-
  $\nu$  = Poisson's ratio
 
 A concrete mix grade C50/60 with 70% ground granulated blast-furnace slag was used for the reinforced concrete diaphragm walls. The walls were modelled as 1.2 m thick linear elastic plates with an isotropic stiffness of E = 37 GPa. Wall anisotropy due to joints between the panels was not considered. The interface between the soil and the diaphragm wall was simulated with an elastic-plastic model with an interface strength reduction factor  $R_{inter}$  of 0.8 (Brinkgreve et al., 2009).
 
-Figure 5.1 shows the FE mesh adopted in the PLAXIS model. The mesh was made of 735 triangular elements with a refinement in the vicinity of the
-
-diaphragm wall. The figure also shows the boundary conditions, drainage conditions and groundwater levels. Only one half of the problem was modelled due to the symmetry along side AB. The excavation was conducted in 10 m steps between 0 and 60 mbgl; the final step is 13 m between 60 and 73 mbgl. As the FO readings were taken at different excavation levels, the PLAXIS output was linearly interpolated to the excavation levels where FO measurements were obtained.
+Figure 5.1 shows the FE mesh adopted in the PLAXIS model. The mesh was made of 735 triangular elements with a refinement in the vicinity of the diaphragm wall. The figure also shows the boundary conditions, drainage conditions and groundwater levels. Only one half of the problem was modelled due to the symmetry along side AB. The excavation was conducted in 10 m steps between 0 and 60 mbgl; the final step is 13 m between 60 and 73 mbgl. As the FO readings were taken at different excavation levels, the PLAXIS output was linearly interpolated to the excavation levels where FO measurements were obtained.
 
 When the shaft is excavated the diaphragm walls have to withstand the external groundwater and lateral earth pressures in addition to a variable 20 kPa construction surcharge. To obtain the SLS results all loads were multiplied with a partial safety factor of 1.0.
 
@@ -1865,15 +1836,15 @@ Figure 5.1: Overview of PLAXIS model
 
 Table 5.2: PLAXIS design general input parameters
 
-| 1.2 m               |
-|---------------------|
-| 84 mbgl             |
-| 37.3 GPa            |
-| 26.1 GPa            |
-| 0.2                 |
-| 14.45 m             |
-| 0, 10, 20, 30,      |
-| 40, 50, 60, 73 mbgl |
+| Wall thickness t                    | 1.2 m               |
+|-------------------------------------|---------------------|
+| Wall depth                          | 84 mbgl             |
+| Concrete Young’s modulus short term | 37.3 GPa            |
+| Concrete Young’s modulus long term  | 26.1 GPa            |
+| Poisson’s ratio                     | 0.2                 |
+| Shaft radius                        | 14.45 m             |
+|                                     | 0, 10, 20, 30,      |
+| Excavation steps                    | 40, 50, 60, 73 mbgl |
 
 ## 5.3 Shaft excavation
 
@@ -1883,13 +1854,11 @@ As detailed in Section 3.7, the FO measurements of the bending strain cable (BSC
 
 Due to the breakages the data for panel P15 in Figure 5.3 is baselined with the 21 mbgl dataset. The loss in pretension between 53 and 75 mbgl at P10 (Section 3.6) resulted in unrealistic values; these data points are therefore omitted from Figures 5.2 and 5.3. For panels P15 and P20 the top 10 m and for panel P10 the top 20 m were lost due to a breakages/ repairs. The datasets taken at shallow excavation levels (< 35 mbgl) are not displayed; the data only shows noise, due to the small bending.
 
-All three panels with FO instrumentation were also equipped with an inclinometer. The inclinometer data could be differentiated, as detailed in Section 4.3.1, to yield curvature (thin lines) which can be compared with FO data (thick lines in Figures 5.2 and 5.3). The inclinometer was interrogated once a week and this was not always at exactly the same day as the FO data acquisition, but in most cases it was only ±1 day apart. It should also be noted that the curvature obtained from the inclinometer does not depend on the error correction assumptions, i.e. the depth position error (DPE) value *d*DPE or the
+All three panels with FO instrumentation were also equipped with an inclinometer. The inclinometer data could be differentiated, as detailed in Section 4.3.1, to yield curvature (thin lines) which can be compared with FO data (thick lines in Figures 5.2 and 5.3). The inclinometer was interrogated once a week and this was not always at exactly the same day as the FO data acquisition, but in most cases it was only ±1 day apart. It should also be noted that the curvature obtained from the inclinometer does not depend on the error correction assumptions, i.e. the depth position error (DPE) value *d*DPE or the fixity depth for the bias correction *z*fix. The figure only shows the results from inclinometer CI1 in panel P10 and BI1 in panel P20; the inclinometer casing of AI1 in panel P15 was blocked with concrete at approximately 60 mbgl and did not provide useful results.
 
 Figure 5.2: Diaphragm wall incremental curvature/ bending moment between successive excavation levels from FO measurements and inclinometers
 
 Figure 5.3: Diaphragm wall curvature/ bending moment at different excavation levels from FO measurements and inclinometers
-
-fixity depth for the bias correction *z*fix. The figure only shows the results from inclinometer CI1 in panel P10 and BI1 in panel P20; the inclinometer casing of AI1 in panel P15 was blocked with concrete at approximately 60 mbgl and did not provide useful results.
 
 The incremental curvature/ bending moment plots in Figure 5.2 isolate the movement between two excavation levels and cancel out any accumulated errors; hence the bending around excavation level is more obvious. A clear trend can be observed: All measurements show bending towards the excavation below excavation level, and bending away from the excavation above excavation level, forming a bulge. The two independent devices in panel P20 FO (thick red line) and inclinometer (thin red line) are in good agreement, confirming that measurement results are realistic. The inclinometer data from panel P10 also shows a similar magnitude.
 
@@ -1935,17 +1904,15 @@ Table 5.3: *d*DPE and *z*fix values for error correction for shaft inclinometers
 
 It was also aimed to use the optical survey of the diaphragm wall targets to deduce wall movements (Section 4.5). However, only the capping beam array provided useful results, as all deeper targets were placed after the excavation level had exposed this level. Hence, any movements before placing the target were not recorded. As discussed in Section 4.5 the eastings ∆*E* and northings ∆*N* are converted into the movement into the shaft ∆*S* and tangential movement ∆*T*. Both are plotted versus time for four out of the eight capping beam targets in Figure 5.5. The actual data is displayed by the round and square markers while the solid lines represent the interpolated and filtered measurements. It can be seen that target T2 moved away from the shaft, while targets T6 and T8 remained at approximately the same position.
 
-To gain a better understanding of how the capping beam deformed, data at the indicated dates is extracted and used to draw deformed shapes in plan view. The results are presented in Figure 5.6. Each sub-figure shows the original shape and the deformed shape. Figure 5.6a provides some further information, such as the target's labels and their corresponding diaphragm wall panels. Targets T4, T6 and T8 were on panels P10, P15 and P20 respectively (for panel layout, please see Figure 3.3b). These panels also included an inclinometer each, CI1, AI1 and BI1 respectively, and may be used to back-up the results. Unfortunately no good correlation was found. This may be due to the assumptions of the inclinometer error correction or the accuracy of the optical survey.
+To gain a better understanding of how the capping beam deformed, data at the indicated dates is extracted and used to draw deformed shapes in plan view. The results are presented in Figure 5.6. Each sub-figure shows the original shape and the deformed shape. Figure 5.6a provides some further information, such as the target’s labels and their corresponding diaphragm wall panels. Targets T4, T6 and T8 were on panels P10, P15 and P20 respectively (for panel layout, please see Figure 3.3b). These panels also included an inclinometer each, CI1, AI1 and BI1 respectively, and may be used to back-up the results. Unfortunately no good correlation was found. This may be due to the assumptions of the inclinometer error correction or the accuracy of the optical survey.
 
-If the data can be trusted it shows that the capping beam did not behave like a rigid non-moving point of fixity. It may not have lengthened or shortened much, but there is potential that it ovalised. Ovalisation may be caused by
+If the data can be trusted it shows that the capping beam did not behave like a rigid non-moving point of fixity. It may not have lengthened or shortened much, but there is potential that it ovalised. Ovalisation may be caused by inhomogeneous ground profiles or excavation process. At Abbey Mills it might be related to the culvert excavation, an approximately 8 m deep conduit for sewage. Its location is shown in Figure 3.2 behind panels P7 and P8 (for panel layout, please see Figure 3.3b). The excavation of the culvert commenced mid-April and was completed around mid-May 2012 (Figures 5.7a and 5.7c); two windows were broken through the diaphragm wall (Figure 5.7b); in August 2012 the base prop for the culvert was cast (Figure 5.7d). Sump dewatering was applied during the culvert construction and piezometers show that the shallow water level fell by approximately 1.7 m from late April 2012 (Mott MacDonald, 2012).
 
 <sup>\* =</sup> bias correction according to Figure 4.7
 
 Figure 5.5: Diaphragm wall survey, movement of capping beam targets perpendicular and tangential to shaft wall
 
 Figure 5.6: Original and magnified deformed shape of capping beam from optical diaphragm wall survey at different dates and excavation stages
-
-inhomogeneous ground profiles or excavation process. At Abbey Mills it might be related to the culvert excavation, an approximately 8 m deep conduit for sewage. Its location is shown in Figure 3.2 behind panels P7 and P8 (for panel layout, please see Figure 3.3b). The excavation of the culvert commenced mid-April and was completed around mid-May 2012 (Figures 5.7a and 5.7c); two windows were broken through the diaphragm wall (Figure 5.7b); in August 2012 the base prop for the culvert was cast (Figure 5.7d). Sump dewatering was applied during the culvert construction and piezometers show that the shallow water level fell by approximately 1.7 m from late April 2012 (Mott MacDonald, 2012).
 
 In addition to the plan movement of the shaft, the diaphragm wall survey also provided level movements. These are plotted versus time for all eight capping beam targets in Figure 5.8. It can be seen that the diaphragm wall moved upwards throughout the shaft excavation. When the excavation was completed the head of the wall was approximately 7 to 11 mm higher than before. This may originate from soil swelling caused by the removal of overburden pressure during excavation. Due to this heave and the interface friction between soil and wall, this could also have pushed the wall upwards. This is further investigated in Section 7.3.1.
 
@@ -1971,11 +1938,11 @@ Figure 5.9: Hoop strain (at HSC level) versus excavation level
 
 The PLAXIS predictions are also plotted in the figures. Hoop strain is obtained by dividing the lateral wall movement predictions by the shaft radius.
 
-Panels P10 and P20 both show a similar trend. It can be observed from Figures 5.9a, 5.9b, 5.9e and 5.9f that the compressional hoop strain in the diaphragm wall (at around 60 mbgl) increases at shallow excavation depths; e.g. at an excavation level of 15 mbgl strains between 0 and -200 µε are measured (this is referred to as 'early-activation'). It then stays relatively constant until the excavation depth reaches the HSC level when a significant increase can be seen as expected; approximately -500 µε ±130 µε is measured at the final excavation depth. The PLAXIS predictions are exceeded significantly at early excavation stages; at deeper excavation levels approximately twice the value is measured.
+Panels P10 and P20 both show a similar trend. It can be observed from Figures 5.9a, 5.9b, 5.9e and 5.9f that the compressional hoop strain in the diaphragm wall (at around 60 mbgl) increases at shallow excavation depths; e.g. at an excavation level of 15 mbgl strains between 0 and -200 µε are measured (this is referred to as ‘early-activation’). It then stays relatively constant until the excavation depth reaches the HSC level when a significant increase can be seen as expected; approximately -500 µε ±130 µε is measured at the final excavation depth. The PLAXIS predictions are exceeded significantly at early excavation stages; at deeper excavation levels approximately twice the value is measured.
 
-Panel P15 shows a different trend (Figures 5.9c and 5.9d). There is no 'early activation' of hoop strain at shallow excavation levels and at the final excavation level the strain is only around -180 µε, which is in good agreement with the PLAXIS predictions.
+Panel P15 shows a different trend (Figures 5.9c and 5.9d). There is no ‘early activation’ of hoop strain at shallow excavation levels and at the final excavation level the strain is only around -180 µε, which is in good agreement with the PLAXIS predictions.
 
-The 'early-activation' only occurred at deeper levels in the Chalk. Since both panels with the HSC in the Chalk (P10 and P20) confirm this, the measurements appear to be correct. It seems unlikely that the top 15 m of excavation caused hoop strain in the wall at 60 m depth. Due to the nearly impermeable clay layers separating the upper and lower aquifer (Figure 4.1b) the sump dewatering at the excavation surface cannot have generated a decrease in pore water pressure at depths.
+The ‘early-activation’ only occurred at deeper levels in the Chalk. Since both panels with the HSC in the Chalk (P10 and P20) confirm this, the measurements appear to be correct. It seems unlikely that the top 15 m of excavation caused hoop strain in the wall at 60 m depth. Due to the nearly impermeable clay layers separating the upper and lower aquifer (Figure 4.1b) the sump dewatering at the excavation surface cannot have generated a decrease in pore water pressure at depths.
 
 It might be a possibility that creep of the Chalk induced hoop strains in the wall. During the diaphragm wall installation stress states in the Chalk changed and may have led to time-dependant deformation and an increase in radial stress with time. Some studies involving Chalk have reported creep deformation, e.g. Matthews and Clayton (2004) and Bell (1977). Creep was not considered in the numerical simulations and hence direct comparison of the PLAXIS predictions and the measurements may not be feasible. If the PLAXIS prediction were shifted by -200 µε as shown in Figures 5.9a, 5.9b, 5.9e and 5.9f by the dashed line, they match the data at medium and deep excavation levels better and show a similar trend. Creep rates vary between -140 µε in 64 days (Figure 5.9b) to -200 µε in 50 days (Figure 5.9f) for panels P10 and P20 respectively. This corresponds to approximately -2.2 to -4 µε/day.
 
@@ -1989,11 +1956,11 @@ $$\Delta\sigma_{\theta} = -\frac{D}{2t}(\Delta p_{i} - \Delta p_{o}) \tag{5.1}$$
 
 where ∆*p*i and ∆*p*o are the excavation-induced changes in horizontal pressures acting on the wall from inside and outside, respectively.
 
-According to Hooke's law, the incremental circumferential hoop strain ∆*ε*θ is obtained as follows,
+According to Hooke’s law, the incremental circumferential hoop strain ∆*ε*θ is obtained as follows,
 
 $$\Delta \varepsilon_{\theta} = \frac{1}{E} (\Delta \sigma_{\theta} - \nu \Delta \sigma_{r}) \tag{5.2}$$
 
-where ∆*σ*r is the change in the radial stress, ∆*σ*θ is the change in circumferential stress, *E* is the Young's modulus and *ν* is the Poisson's ratio of the diaphragm wall, assuming an isotropic wall. Under the thin wall approximation, it can be assumed that ∆*σ*r ≈ 0.
+where ∆*σ*r is the change in the radial stress, ∆*σ*θ is the change in circumferential stress, *E* is the Young’s modulus and *ν* is the Poisson’s ratio of the diaphragm wall, assuming an isotropic wall. Under the thin wall approximation, it can be assumed that ∆*σ*r ≈ 0.
 
 Assuming wished-in-place (WIP) construction of the diaphragm wall, the incremental internal pressure changes from the total horizontal in situ earth pressure *σ*h to 0, and hence
 
@@ -2011,7 +1978,7 @@ $$K_{\text{a,mob}} = \frac{2E\Delta\varepsilon_{\theta}t/D - u_0}{\sigma_{\text{
 
 ### Monitoring results
 
-For the earth pressure coefficient back-calculation the measurements of panels P10 and P20, which both show a similar trend, were used. Average hoop strains of approximately -500 µε were measured at an excavation level of 71 mbgl. With *t* = 1.2 m, *E* = 37 GPa, *D* = 28.9 m, *u*0 = 365 kPa and *σ*v = 1180 kPa this yields an active earth pressure coefficient *K*a,mob in the Chalk of 1.4. This value is larger than the initial *K*0 as the measurements include the creep which may have occurred at early excavation stages. It should also be noted that this equation is highly sensitive to the wall thickness *t* and concrete Young's modulus *E*. In reality the effective wall thickness of the ring structure is likely to be less than 1.2 m, owing to the non-verticality of the panels. Site records show a verticality value (expressed as the ratio of the horizontal offset at the bottom of the wall to the vertical depth of the wall) of 1:400. Assuming 1:400 in one direction and 1:800 in the other direction this is equivalent to a 0.23 m reduction in wall thickness at a depth of 60 mbgl where the hoop strains were measured. With an effective wall thickness of *t*′ = 0.97 m, Equation 5.5 yields a *K*a,mob of 1.1. If in addition the wall stiffness is decreased or increased by 20 % the *K*a,mob values range from 0.8 to 1.4, respectively.
+For the earth pressure coefficient back-calculation the measurements of panels P10 and P20, which both show a similar trend, were used. Average hoop strains of approximately -500 µε were measured at an excavation level of 71 mbgl. With *t* = 1.2 m, *E* = 37 GPa, *D* = 28.9 m, *u*0 = 365 kPa and *σ*v = 1180 kPa this yields an active earth pressure coefficient *K*a,mob in the Chalk of 1.4. This value is larger than the initial *K*0 as the measurements include the creep which may have occurred at early excavation stages. It should also be noted that this equation is highly sensitive to the wall thickness *t* and concrete Young’s modulus *E*. In reality the effective wall thickness of the ring structure is likely to be less than 1.2 m, owing to the non-verticality of the panels. Site records show a verticality value (expressed as the ratio of the horizontal offset at the bottom of the wall to the vertical depth of the wall) of 1:400. Assuming 1:400 in one direction and 1:800 in the other direction this is equivalent to a 0.23 m reduction in wall thickness at a depth of 60 mbgl where the hoop strains were measured. With an effective wall thickness of *t* ′ = 0.97 m, Equation 5.5 yields a *K*a,mob of 1.1. If in addition the wall stiffness is decreased or increased by 20 % the *K*a,mob values range from 0.8 to 1.4, respectively.
 
 The measurement accuracy and the variability of the input parameters do not allow reliable back-calculation of earth pressure acting on the shaft, they do however show that the measured values are realistic. Earth pressures will be further investigated numerically in Section 7.2.6.
 
@@ -2019,13 +1986,11 @@ The measurement accuracy and the variability of the input parameters do not allo
 
 #### 5.3.4.1 Vertical ground movement
 
-As shown in Figure 3.2 and as detailed in Section 4.4, there were eight surface levelling pins around the shaft. The results of the optical survey are presented in Figure 5.10 where the vertical movement of the targets is plotted versus time. The excavation progress is displayed on the secondary y-axis, which shows that the survey only started at an excavation level of approximately 20 mbgl.
+As shown in Figure 3.2 and as detailed in Section 4.4, there were eight surface levelling pins around the shaft. The results of the optical survey are presented in Figure 5.10 where the vertical movement of the targets is plotted versus time. The excavation progess is displayed on the secondary y-axis, which shows that the survey only started at an excavation level of approximately 20 mbgl.
 
 During shaft excavation most targets remained within ±2 mm vertical movement, whereas it would be expected that the ground surface heaves similarly to the capping beam targets as shown in Figure 5.8. This may be related to the different baselines; the diaphragm wall survey started with shaft excavation, while the surface levelling survey only started at an excavation level of 20 mbgl.
 
-The measurements do also not follow a particular pattern and seem to be
-
-within accuracy. When the shaft excavation was completed all targets (apart from 6100 and 6101, Figure 5.10b) settled gradually to values between -1 and -3 mm. Targets 6100 and 6101 remained approximately at 0 mm settlement.
+The measurements do also not follow a particular pattern and seem to be within accuracy. When the shaft excavation was completed all targets (apart from 6100 and 6101, Figure 5.10b) settled gradually to values between -1 and -3 mm. Targets 6100 and 6101 remained approximately at 0 mm settlement.
 
 After consultation with site engineers it was concluded that the levelling pins, road nails drilled and glued into the concrete platform, were influenced by the heavy site traffic and the crane locations. The data does hence not properly represent the excavation-induced vertical surface movement and only shows that the concrete platform has undergone settlements smaller than 3 mm.
 
@@ -2053,21 +2018,21 @@ Figure 5.12: Subsurface settlement from magnet extensometer AE3: vertical moveme
 
 #### 5.3.4.2 Horizontal ground movement
 
-Apart from the shaft inclinometers there were six further inclinometers around the shaft (AI2, AI3, AI4, BI2, BI3 and BI4), as shown in Figure 3.2. The bias and DPE corrected results for all six inclinometers at different excavation levels are displayed in Figure 5.13. The error correction assumptions can be found in Table 5.4. For the deeper excavation levels bias correction was not possible, as no *z*fix could be determined anymore ('x' in the table), as no part of the inclinometer casing could be assumed stable.
+Apart from the shaft inclinometers there were six further inclinometers around the shaft (AI2, AI3, AI4, BI2, BI3 and BI4), as shown in Figure 3.2. The bias and DPE corrected results for all six inclinometers at different excavation levels are displayed in Figure 5.13. The error correction assumptions can be found in Table 5.4. For the deeper excavation levels bias correction was not possible, as no *z*fix could be determined anymore (‘x’ in the table), as no part of the inclinometer casing could be assumed stable.
 
 It can be seen that the overall horizontal movement is very small, less than +2 mm, not considering the less reliable surveys without bias correction in Figures 5.13f and 5.13g.
 
-| Exc. Level |     | dDPE<br>[mm] |     |     |     |     |      | zfix<br>[mbgl] |     |      |      |     |
-|------------|-----|--------------|-----|-----|-----|-----|------|----------------|-----|------|------|-----|
-| [mbgl]     | AI2 | AI3          | AI4 | BI2 | BI3 | BI4 | AI2  | AI3            | AI4 | BI2  | BI3  | BI4 |
-| 9          | -10 | -50          | 0   | -15 | -50 | 0   | 13.5 | 32.5           | 0.5 | 20   | 21.5 | 12  |
-| 15         | 0   | -40          | 0   | 0   | -15 | 0   | 13.5 | 32.5           | 0.5 | 20   | 21.5 | 12  |
-| 21         | 0   | -5           | 0   | 20  | 5   | 0   | 47.5 | 32.5           | 0.5 | 20   | 21.5 | 12  |
-| 35         | 20  | 0            | 0   | 40  | -10 | 0   | 47.5 | 32.5           | 0.5 | 48.5 | 41.5 | 12  |
-| 47         | 30  | -10          | 0   | 30  | -10 | 0   | 47.5 | 32.5           | 0.5 | 48.5 | 41.5 | 12  |
-| 53         | 20  | -60          | 0   | 30  | -10 | 0   | x    | 40             | 0.5 | x    | 41.5 | 12  |
-| 62         | 35  | 20           | 0   | 25  | -20 | 0   | x    | x              | 0.5 | x    | x    | 12  |
-| 71         | 35  | 0            | 0   | 30  | 0   | 0   | x    | x              | 0.5 | x    | x    | 12  |
+| Exc. Level |     | dDPE<br>[mm] |     |     |     |     | zfix<br>[mbgl] |      |      |     |      |      |     |
+|------------|-----|--------------|-----|-----|-----|-----|----------------|------|------|-----|------|------|-----|
+| [mbgl]     | AI2 | AI3          | AI4 | BI2 | BI3 | BI4 |                | AI2  | AI3  | AI4 | BI2  | BI3  | BI4 |
+| 9          | -10 | -50          | 0   | -15 | -50 | 0   |                | 13.5 | 32.5 | 0.5 | 20   | 21.5 | 12  |
+| 15         | 0   | -40          | 0   | 0   | -15 | 0   |                | 13.5 | 32.5 | 0.5 | 20   | 21.5 | 12  |
+| 21         | 0   | -5           | 0   | 20  | 5   | 0   |                | 47.5 | 32.5 | 0.5 | 20   | 21.5 | 12  |
+| 35         | 20  | 0            | 0   | 40  | -10 | 0   |                | 47.5 | 32.5 | 0.5 | 48.5 | 41.5 | 12  |
+| 47         | 30  | -10          | 0   | 30  | -10 | 0   |                | 47.5 | 32.5 | 0.5 | 48.5 | 41.5 | 12  |
+| 53         | 20  | -60          | 0   | 30  | -10 | 0   |                | x    | 40   | 0.5 | x    | 41.5 | 12  |
+| 62         | 35  | 20           | 0   | 25  | -20 | 0   |                | x    | x    | 0.5 | x    | x    | 12  |
+| 71         | 35  | 0            | 0   | 30  | 0   | 0   |                | x    | x    | 0.5 | x    | x    | 12  |
 
 Table 5.4: *d*DPE and *z*fix values for error correction for soil inclinometers
 
@@ -2119,9 +2084,9 @@ The measurements of panels P10 and P20 show lower hoop strains on the soil side,
 
 ## 5.6 Annulus infill
 
-The results obtained from the monitoring during annulus infill on the 8th and 9 th of April 2013 (Table 3.2) are displayed in Figure 5.16.
+The results obtained from the monitoring during annulus infill on the 8th and 9th of April 2013 (Table 3.2) are displayed in Figure 5.16.
 
-The FO BSC cable provides the differential curvature between the dataset before the annulus infill BA and the one after AA (Figure 5.16a). Panels P15 and P20 show similar trends; around the base slab negative curvatures of around −0.7 × 10−<sup>4</sup> m−<sup>1</sup> are recorded and above the base slab positive values up to 1.4 × 10−<sup>4</sup> m−<sup>1</sup> . With a Young's modulus of *E* = 37 GPa and wall thickness of *t* = 1.2 m the curvature can be converted to bending moment; these values correspond to approximately -370 kNm and 750 kNm and are of a similar magnitude as the excavation-induced bending moments (Figure 5.3). To investigate if the shape of the obtained results seems reasonable, a simplified system as shown in Figure 5.16a is considered. A triangular pressure difference between annulus infill and soil is assumed and applied to the wall, which is supported by a roller at the capping beam and a full fixity below the base slab. The obtained bending moment shape (thick grey line in Figure 5.16a) matches reasonably well with the measurements.
+The FO BSC cable provides the differential curvature between the dataset before the annulus infill BA and the one after AA (Figure 5.16a). Panels P15 and P20 show similar trends; around the base slab negative curvatures of around −0.7 × 10−<sup>4</sup> m−<sup>1</sup> are recorded and above the base slab positive values up to 1.4 × 10−<sup>4</sup> m−<sup>1</sup> . With a Young’s modulus of *E* = 37 GPa and wall thickness of *t* = 1.2 m the curvature can be converted to bending moment; these values correspond to approximately -370 kNm and 750 kNm and are of a similar magnitude as the excavation-induced bending moments (Figure 5.3). To investigate if the shape of the obtained results seems reasonable, a simplified system as shown in Figure 5.16a is considered. A triangular pressure difference between annulus infill and soil is assumed and applied to the wall, which is supported by a roller at the capping beam and a full fixity below the base slab. The obtained bending moment shape (thick grey line in Figure 5.16a) matches reasonably well with the measurements.
 
 From the shaft inclinometers the lateral wall movement can be obtained. The uncorrected data is presented in Figure 5.16b. DPE correction was not necessary and for the bias correction it was not possible to find a fixity point.
 
@@ -2145,15 +2110,13 @@ FO cables are versatile and can be arranged in any required configuration, e.g. 
 
 The FO BSC provided direct measurements of curvature and bending moment. It was however not possible to perform the double integration to obtain the wall deflection. The deep walls and the small movement in combination with the measurement accuracy caused error accumulation during the integrations. The inclinometer on the other hand gave reasonable wall deflection profiles. It should however be noted that heavy error correction was required.
 
-In this project FO data was taken manually, but it is also possible to take automatic measurements, if the read-out unit can stay on site throughout the duration of the project. Inclinometer measurements can also be performed
-
-automatically, but the costs increase significantly and the resolution decreases (manual inclinometers take inclination measurements every 0.5 m depth, while the in-place-inclinometer only allows intervals of 2 to 5 m).
+In this project FO data was taken manually, but it is also possible to take automatic measurements, if the read-out unit can stay on site throughout the duration of the project. Inclinometer measurements can also be performed automatically, but the costs increase significantly and the resolution decreases (manual inclinometers take inclination measurements every 0.5 m depth, while the in-place-inclinometer only allows intervals of 2 to 5 m).
 
 The FO instrumentation is fragile and breakages of the cable can occur if not enough care is taken (several improvements were suggested in Section 3.6). For future installations it is advised to use a more robust cable.
 
 When analysing the FO raw data to the required output, it proved important to adjust any alignment misfit of the raw data as detailed in Section 3.7.2.1. The data analysis was carried out in MATLAB which provides more flexibility in comparison to Microsoft Excel which was previously used. MATLAB allows to interpolate the data from a 10 cm resolution (as provided by the read-out unit) to any required smaller interval (in this case 1 cm was sufficient). An auto-correlation algorithm was developed to adjust the datasets for any misalignment. This significantly improved the quality of the results.
 
-From the author's point of view the following aspects have to be addressed in order for FO instrumentation to become more applicable and more widely-used:
+From the author’s point of view the following aspects have to be address in order for FO instrumentation to become more applicable and more widely-used:
 
 **Costs:** While standard telecommunication FO cables are relatively cheap (less than £1/m), strain sensing cables are expensive (Fujikura strain sensing fibre costs approximately £15/m). With increasing demand for strain sensing cables, it would be possible to produce these in a similar price range to telecommunication cables.
 
@@ -2169,7 +2132,7 @@ From the author's point of view the following aspects have to be addressed in or
 - **Wall movement:** The shaft inclinometer data shows small cantilever movement at shallow excavation stages and a bulge forming at deeper levels. The overall wall deflections were smaller than 4 mm, which is similar to the numerical predictions. The annulus infill caused movements of less than 3 mm in the opposite direction.
 - **Ground Movement:** Measurements indicate very small ground movements during shaft excavation. The rod extensometer recorded maximum settlements of 1.5 mm and the soil inclinometers suggest less than 2 mm horizontal movement towards the shaft. The majority of vertical soil movement occurred during diaphragm wall construction; settlements up to 6.5 mm were recorded. During the annulus infill small heaves between 0 and 1.2 mm were measured. The rod extensometer data is subject to the assumption of a stable bottom anchor.
 - **Ovalisation:** The optical diaphragm wall survey suggests that the shaft may have ovalised during early excavation stages, probably due to the culvert excavation behind the eastern shaft wall.
-- **Hoop strain:** The measured hoop strains in the Chalk exceed the predictions at early excavation stages and before excavation when no strains were expected. This may be related to creep of the Chalk. The measurements were furthermore used to back-calculate earth pressure acting on the shaft wall, which indicate a mobilised active earth pressure *K*a,mob in the range of 0.8 to 1.4. This value is highly sensitive to the input hoop strain, the wall thickness and the concrete Young's modulus. The hoop strains measured during the dewatering trial indicate that the shaft may have experienced small three-dimensional deformation due to different water pressures.
+- **Hoop strain:** The measured hoop strains in the Chalk exceed the predictions at early excavation stages and before excavation when no strains were expected. This may be related to creep of the Chalk. The measurements were furthermore used to back-calculate earth pressure acting on the shaft wall, which indicate a mobilised active earth pressure *K*a,mob in the range of 0.8 to 1.4. This value is highly sensitive to the input hoop strain, the wall thickness and the concrete Young’s modulus. The hoop strains measured during the dewatering trial indicate that the shaft may have experienced small three-dimensional deformation due to different water pressures.
 - **Resolution of instrumentation:** The magnet extensometers are not accurate enough to measure the small ground movements. The optical surface survey seems to be influenced by site traffic.
 
 # Chapter 6
@@ -2178,15 +2141,15 @@ From the author's point of view the following aspects have to be addressed in or
 
 ## 6.1 Introduction
 
-To gain a better understanding of the shaft's performance, the monitoring results (Section 5.3) are compared to a parametric study conducted with the finite difference package FLAC. This chapter provides the details and input parameters for the simulations.
+To gain a better understanding of the shaft’s performance, the monitoring results (Section 5.3) are compared to a parametric study conducted with the finite difference package FLAC. This chapter provides the details and input parameters for the simulations.
 
 ## 6.2 Overview
 
-FLAC stands for 'Fast Lagrangian Analysis of Continua' and is a two-dimensional explicit finite difference program.
+FLAC stands for ‘Fast Lagrangian Analysis of Continua’ and is a two-dimensional explicit finite difference program.
 
 The shaft was modelled using axisymmetric mode where the *z*-axis is the axis of symmetry. The model as displayed in Figure 6.1 is approximately 93 m wide and 120 m deep and contains 12960 elements (Table 6.1). All soil elements are 1 m x 1 m; only the first column of elements is only 0.85 m wide. As FLAC does not allow the use of structural elements in axisymmetric mode, the wall was modelled using solid elements with six 0.2 m wide elements across the width of the wall (Figure 6.1 close-up view). An interface was placed between soil and wall extending 1 m below the toe of the wall. The applied mechanical and fluid boundary conditions are displayed in the figure, as well as the assigned pore water pressure distribution. Further details can be found in Figure 6.1 and Table 6.1.
 
-FLAC was used to run a model similar to the PLAXIS design, which is referred to as 'FLAC1'. Further analyses incorporating advanced features and the parametric study were run with the model 'FLAC2'.
+FLAC was used to run a model similar to the PLAXIS design, which is referred to as ‘FLAC1’. Further analyses incorporating advanced features and the parametric study were run in with the model ‘FLAC2’.
 
 Figure 6.1: Overview of FLAC model
 
@@ -2210,7 +2173,7 @@ To model the full excavation problem, the following steps were carried out:
 
 **Initial equilibrium:** In the first step the mesh is generated, as displayed in Figure 6.1. The mechanical and fluid boundary conditions, soil properties and initial stresses are assigned. Gravity, water density and fluid bulk modulus are also specified (Table 6.1). The model is then cycled to equilibrium.
 
-**Wall installation:** For the FLAC1 model the wall is assumed to be wished-inplace (WIP). In this case, the procedure detailed below is skipped. For some FLAC2 models the wall installation is modelled. A similar approach as suggested by Lings et al. (1994), Gourvenec and Powrie (1999) and Conti et al. (2012) is applied here. The solid elements of the future wall are removed and the bentonite pressure is applied as total stress, as shown in Figure 6.2 by the orange arrows. After this has reached equilibrium additional pressure which represents the wet concrete is applied, as shown in Figure 6.2 by the purple arrows.
+**Wall installation:** For the FLAC1 model the wall is assumed to be wished-in-place (WIP). In this case, the procedure detailed below is skipped. For some FLAC2 models the wall installation is modelled. A similar approach as suggested by Lings et al. (1994), Gourvenec and Powrie (1999) and Conti et al. (2012) is applied here. The solid elements of the future wall are removed and the bentonite pressure is applied as total stress, as shown in Figure 6.2 by the orange arrows. After this has reached equilibrium additional pressure which represents the wet concrete is applied, as shown in Figure 6.2 by the purple arrows.
 
 **Wall solid elements & interface:** In this step the solid elements of the wall are assigned their material model, properties and initial stresses and the interface between soil and wall is activated. The interface behaviour is described with an elastic-plastic Mohr-Coulomb criterion. Its properties are based on the PLAXIS model, which used an interface strength reduction factor *R*inter of 0.8. The interface cohesion value *c*inter is obtained by *R*inter · *c* ′ (Brinkgreve et al., 2009) where *c* ′ is the ground cohesion; this yields 16 kPa for the interface between the wall and the Chalk and 0 for all other layers. An average friction angle of *φ* ′ = 35° was used to determine the interface friction angle *φ*inter = arctan(*R*inter · tan*φ* ′ ) (Brinkgreve et al., 2009) to approximately 30° which was assigned to all layers.
 
@@ -2254,7 +2217,7 @@ All FLAC1 layers are modelled with the MC model and input parameters are tabulat
 
 ### 6.4.3 Stiffness degradation function
 
-FLAC's integrated MC model detailed above was assigned to the London Clay and Lambeth Group Clay and small-strain stiffness degradation before yield was incorporated with a so-called 'FISH-function'. FISH is a programming language in FLAC allowing the user to write functions, new constitutive models, etc.
+FLAC’s integrated MC model detailed above was assigned to the London Clay and Lambeth Group Clay and small-strain stiffness degradation before yield was incorporated with a so-called ‘FISH-function’. FISH is a programming language in FLAC allowing the user to write functions, new constitutive models, etc.
 
 The FISH-function calculates the shear stress *τ* according to Equation 6.4 (Pyke, 1979),
 
@@ -2272,28 +2235,28 @@ $$G_{\rm s} = \frac{\tau - \tau_{\rm ref}}{\gamma - \gamma_{\rm ref}} \tag{6.6}$
 
 To avoid numerical instabilities *G*s ≥ *G*max/10.
 
-*G*max and *a* were determined by matching *G*s with triaxial test data. For the London Clay the undrained triaxial test 25gUC carried out by Gasparre (2005) was picked; details on the test are given in Table 6.2. This test was picked, as it was conducted with a mean effective stress in a similar range of what is expected in the London Clay at Abbey Mills. Gasparre (2005) plots shear modulus versus shear strain *ε*s; *ε*s had to be converted to match FLAC's definition of shear strain *γ* as follows
+*G*max and *a* were determined by matching *G*s with triaxial test data. For the London Clay the undrained triaxial test 25gUC carried out by Gasparre (2005) was picked; details on the test are given in Table 6.2. This test was picked, as it was conducted with a mean effective stress in a similar range of what is expected in the London Clay at Abbey Mills. Gasparre (2005) plots shear modulus versus shear strain *ε*s; *ε*s had to be converted to match FLAC’s definition of shear strain *γ* as follows
 
 $$\gamma = \frac{\sqrt{3}}{2} \cdot \varepsilon_{\rm s} \tag{6.7}$$
 
-Figure 6.4b shows Gasparre's (2005) measured shear modulus *G*s versus *γ*. The hyperbolic function with *G*max = 80 MPa and *a* = 4500 matched the triaxial data best.
+Figure 6.4b shows Gasparre’s (2005) measured shear modulus *G*s versus *γ*. The hyperbolic function with *G*max = 80 MPa and *a* = 4500 matched the triaxial data best.
 
-Data for the Lambeth Group Clay was taken from CIRIA C583 (Hight et al., 2004) which provides values of undrained Young's modulus normalised by the mean effective stress. This was converted into the shear modulus with a mean effective stress of 450 kPa (mid-depth of the 10 m thick layer). The results are plotted in Figure 6.4c. The best fit was achieved with *G*max = 500 MPa and *a* = 18000.
+Data for the Lambeth Group Clay was taken from CIRIA C583 (Hight et al., 2004) which provides values of undrained Young’s modulus normalised by the mean effective stress. This was converted into the shear modulus with a mean effective stress of 450 kPa (mid-depth of the 10 m thick layer). The results are plotted in Figure 6.4c. The best fit was achieved with *G*max = 500 MPa and *a* = 18000.
 
 The complete input parameters for the London Clay and Lambeth Group Clay are listed in Table 6.5.
 
 Table 6.2: Details of triaxial test used to determine stiffness degradation curve for London Clay (Gasparre, 2005)
 
-| Test Name | 25gUD |
-| --- | --- |
-| Location | Heathrow T5 |
-| Lithological unit | B2 |
-| Test Type | Undrained Compression |
-| Initial eff. stress | 350 kPa |
-| Stress state before shearing  | p ′ = 420 kPa, q = -154 kPa |
-| Sample diameter | 100 mm |
-| Depth from ground level | 25 m |
-| Depth from top of London Clay | 19 m |
+| Test Name                     | 25gUD                                |
+|-------------------------------|--------------------------------------|
+| Location                      | Heathrow T5                          |
+| Lithological unit             | B2                                   |
+| Test Type                     | Undrained Compression                |
+| Initial eff. stress           | 350 kPa                              |
+| Stress state before shearing  | *p*′ = 420 kPa, *q* = -154 kPa |
+| Sample diameter               | 100 mm                               |
+| Depth from ground level       | 25 m                                 |
+| Depth from top of London Clay | 19 m                                 |
 
 #### (a) Stress-strain relation
 
@@ -2307,7 +2270,7 @@ Figure 6.4: Stiffness degradation for London Clay and Lambeth Group Clay
 
 The SHS model is based on the MC model (Section 6.4.2) with elastic material behaviour before yield. After the onset of yield the cohesion, friction, dilation and tensile strength can harden or soften. Piecewise linear functions of these parameters versus axial plastic strain *ε*ap can be input into FLAC (Itasca, 2008).
 
-The elastic parameter for Lambeth Group Sand and Thanet Sands were taken from the design report (i.e. same as in Table 5.1). The plastic behaviour is modelled according to one of Ventouras' (2005) triaxial tests. The test RS17 (details see Table 6.3) is used to curve-fit the piecewise linear functions. This test was picked as the sample's confining pressure was close to what would be expected and the location of the site was close to Abbey Mills. The stress ratio *q*/*p* ′ and the volumetric strain *ε*v versus the axial strain *ε*a were extracted from Ventouras' (2005) triaxial test (Figures 6.5a and 6.5c). The onset of yield was picked at an axial strain *ε*a = 5 % and a volumetric strain *ε*v = 2 %. This yields a Poisson's ratio *ν* of 0.3, similar to the design parameters in Table 5.1, which shows that the selected onset of yield was appropriate.
+The elastic parameter for Lambeth Group Sand and Thanet Sands were taken from the design report (i.e. same as in Table 5.1). The plastic behaviour is modelled according to one of Ventouras’ (2005) triaxial tests. The test RS17 (details see Table 6.3) is used to curve-fit the piecewise linear functions. This test was picked as the sample’s confining pressure was close to what would be expected and the location of the site was close to Abbey Mills. The stress ratio *q*/*p* ′ and the volumetric strain *ε*v versus the axial strain *ε*a were extracted from Ventouras’ (2005) triaxial test (Figures 6.5a and 6.5c). The onset of yield was picked at an axial strain *ε*a = 5 % and a volumetric strain *ε*v = 2 %. This yields a Poisson’s ratio *ν* of 0.3, similar to the design parameters in Table 5.1, which shows that the selected onset of yield was appropriate.
 
 To obtain the input functions for FLAC, the effective stress friction angle *φ* ′ and the dilation angle *ψ* were extracted according to the following equations and then plotted versus axial plastic strain, *ε*ap = *ε*a −5% (Figures 6.5b and 6.5d).
 
@@ -2315,7 +2278,7 @@ $$\sin \phi' = \frac{3q/p'}{6 + q/p'} \tag{6.8}$$
 
 $$\psi = \arcsin \frac{\delta \varepsilon_{\rm v} / \delta \varepsilon_{\rm a}}{\delta \varepsilon_{\rm v} / \delta \varepsilon_{\rm a} - 2} \tag{6.9}$$
 
-Equation 6.9 was derived from Vermeer and de Borst's (1984) bilinear idealisation of triaxial test results.
+Equation 6.9 was derived from Vermeer and de Borst’s (1984) bilinear idealisation of triaxial test results.
 
 The piecewise linear functions were fitted to the data as shown in Figures 6.5b and 6.5d. These were used for the Thanet Sand and the Lambeth Group Sand; the other input parameters apart from these are given in Table 6.5.
 
@@ -2359,7 +2322,7 @@ For the parametric study in the FLAC2 model it is necessary to be able to reduce
 
 The compliance matrix  $[D]^{-1}$  for a material with a stiffness E and a reduced circumferential stiffness  $E_{\theta}$  was derived from Hooke's Law and is shown below,
 
-$$\{\dot{\varepsilon}\} = [D]^{-1} \cdot \{\dot{\sigma}\} = \begin{bmatrix} \Delta \varepsilon_{\mathbf{r}} \\ \Delta \varepsilon_{\mathbf{z}} \\ \Delta \varepsilon_{\theta} \\ \Delta \varepsilon_{\mathbf{rz}} \end{bmatrix} = \begin{bmatrix} \frac{1}{E} & -\frac{\nu_{\mathbf{rz}}}{E} & -\frac{\nu_{\theta\mathbf{r}}}{E_{\theta}} & 0 \\ -\frac{\nu_{\mathbf{rz}}}{E} & \frac{1}{E} & -\frac{\nu_{\theta\mathbf{r}}}{E_{\theta}} & 0 \\ -\frac{\nu_{\theta\mathbf{r}}}{E_{\theta}} & -\frac{\nu_{\theta\mathbf{r}}}{E_{\theta}} & \frac{1}{E_{\theta}} & 0 \\ 0 & 0 & 0 & \frac{1+\nu_{\mathbf{rz}}}{E} \end{bmatrix} \cdot \begin{bmatrix} \Delta \sigma_{\mathbf{r}} \\ \Delta \sigma_{\mathbf{z}} \\ \Delta \sigma_{\theta} \\ \Delta \sigma_{\mathbf{rz}} \end{bmatrix} \tag{6.12}$$
+$$\{\dot{\varepsilon}\} = [D]^{-1} \cdot \{\dot{\sigma}\} = \begin{bmatrix} \Delta \varepsilon_{\rm r} \\ \Delta \varepsilon_{\rm z} \\ \Delta \varepsilon_{\theta} \\ \Delta \varepsilon_{\rm rz} \end{bmatrix} = \begin{bmatrix} \frac{1}{E} & -\frac{\nu_{\rm rz}}{E} & -\frac{\nu_{\theta \rm r}}{E_{\theta}} & 0 \\ -\frac{\nu_{\rm rz}}{E} & \frac{1}{E} & -\frac{\nu_{\theta \rm r}}{E_{\theta}} & 0 \\ -\frac{\nu_{\theta \rm r}}{E_{\theta}} & -\frac{\nu_{\theta \rm r}}{E_{\theta}} & \frac{1}{E_{\theta}} & 0 \\ 0 & 0 & 0 & \frac{1+\nu_{\rm rz}}{E} \end{bmatrix} \cdot \begin{bmatrix} \Delta \sigma_{\rm r} \\ \Delta \sigma_{\rm z} \\ \Delta \sigma_{\theta} \\ \Delta \sigma_{\rm rz} \end{bmatrix} \tag{6.12}$$
 
 where the strain vector  $\{\dot{\varepsilon}\}$  comprises the incremental radial strain  $\Delta\varepsilon_{\rm r}$ , vertical strain  $\Delta\varepsilon_{\rm z}$ , circumferential strain  $\Delta\varepsilon_{\theta}$  and shear strain  $\Delta\varepsilon_{\rm rz}$  and the stress vector  $\{\dot{\sigma}\}$  comprises the incremental radial stress  $\Delta\sigma_{\rm r}$ , vertical stress  $\Delta\sigma_{\rm z}$ , circumferential stress  $\Delta\sigma_{\theta}$  and shear stress  $\Delta\sigma_{\rm rz}$ .  $\nu_{\rm rz}$  is the Poisson's ratio of the material in the plane of isotropy and  $\nu_{\theta \rm r}$  is the value between the anisotropic and isotropic direction.
 
@@ -2379,11 +2342,11 @@ As mentioned above the FLAC2 model was used to carry out a parametric study. Sev
 
 - **Soil models:** The PLAXIS design assumed MC model for all ground layers. The effect of using advanced soil models, as detailed in Section 6.4, is investigated.
 - **Wall installation/ WIP:** It is examined whether modelling the wall installation or assuming a WIP wall has an effect on the results.
-- **Wall stiffness:** The PLAXIS design used a short-term Young's modulus of 37 GPa for the C50/60 concrete. Due to creep and relaxation over time a Young's modulus of 26 GPa (70 % of the original value as adivsed by CIRIA C580, Gaba et al., 2003) was used for a long-term analysis. The FLAC2 model is used to investigate how a reduced Young's modulus influences the results.
+- **Wall stiffness:** The PLAXIS design used a short-term Young’s modulus of 37 GPa for the C50/60 concrete. Due to creep and relaxation over time a Young’s modulus of 26 GPa (70 % of the original value as adivsed by CIRIA C580, Gaba et al., 2003) was used for a long-term analysis. The FLAC2 model is used to investigate how a reduced Young’s modulus influences the results.
 - **Wall anisotropy:** As discussed in Section 2.4.2.1, there is a high uncertainty of the wall stiffness in circumferential direction due to the discontinuous nature of diaphragm walls. Several FLAC2 models were run with decreased circumferential stiffness.
-- **Wall thickness:** The PLAXIS design assumed a 1.2 m thick ring structure as shaft wall. While the walls are likely to be 1.2 m thick, the verticality tolerance may have reduced the overlap between the panels and hence the thickness of the ring structure. To investigate the impact of a reduced thickness of the ring structure, two models were run: (1) FLAC2-tred with a reduced thickness of 1.0 m (constant over depth) and (2) FLAC2-tvert with full thickness of 1.2 m at the top and 0.9 m at the bottom (Figure 6.6). This is a conservative simplification, as each panel is in reality still 1.2 m thick and only the overlap is reduced by the verticality tolerances. It was however not possible to model this in a two-dimensional program and hence the real wall thickness, which would be beneficial for the wall's bending stiffness, was neglected.
+- **Wall thickness:** The PLAXIS design assumed a 1.2 m thick ring structure as shaft wall. While the walls are likely to be 1.2 m thick, the verticality tolerance may have reduced the overlap between the panels and hence the thickness of the ring structure. To investigate the impact of a reduced thickness of the ring structure, two models were run: (1) FLAC2-tred with a reduced thickness of 1.0 m (constant over depth) and (2) FLAC2-tvert with full thickness of 1.2 m at the top and 0.9 m at the bottom (Figure 6.6). This is a conservative simplification, as each panel is in reality still 1.2 m thick and only the overlap is reduced by the verticality tolerances. It was however not possible to model this in a two-dimensional program and hence the real wall thickness, which would be beneficial for the wall‘s bending stiffness, was neglected.
 
-**Chalk stiffness:** The Chalk stiffness is highly uncertain. The GIR (Morgan Sindall, 2012) provides the results of high pressure dilatometer tests which indicate Young's moduli between approximately 500 MPa and 4000 MPa depending on the strain level. The effect of varying the Chalk stiffness between the upper and lower limit is investigated.
+**Chalk stiffness:** The Chalk stiffness is highly uncertain. The GIR (Morgan Sindall, 2012) provides the results of high pressure dilatometer tests which indicate Young’s moduli between approximately 500 MPa and 4000 MPa depending on the strain level. The effect of varying the Chalk stiffness between the upper and lower limit is investigated.
 
 **Lateral earth pressure coefficient** *K*0 **of the Chalk:** The lateral earth pressure in Chalk is also highly uncertain. CIRIA C574 (Lord et al., 2002) states that few measurements of horizontal stresses have been made and that design practice usually assumes a *K*0 between 0.5 and 1.0. However, Watson et al. (1999) reports values between 0.5 and 1.5 based on self-boring pressuremeter tests undertaken for the North Downs Tunnel; Rankin and May (1996) back-analyses *K*0 values from the Channel Tunnel up to 1.7. Hence FLAC is run with varying *K*0 values in the Chalk to investigate the influence of this parameter.
 
@@ -2391,7 +2354,7 @@ Figure 6.6: Reducing wall thickness due to verticality of panels
 
 ## 6.7 Assumptions and limitations
 
-**Uncoupled modelling approach:** A fully coupled model involving real time would not have been feasible due to the long computational time in FLAC. Hence an uncoupled approach was used which assumed that, during the excavation stage, the clayey soil layers are 'undrained' and the sandy soil layers are 'fully drained'. In reality, depending on rate of excavation and permeability of the ground, some soil layers are 'partially' drained.
+**Uncoupled modelling approach:** A fully coupled model involving real time would not have been feasible due to the long computational time in FLAC. Hence an uncoupled approach was used which assumed that, during the excavation stage, the clayey soil layers are ‘undrained’ and the sandy soil layers are ‘fully drained’. In reality, depending on rate of excavation and permeability of the ground, some soil layers are ‘partially’ drained.
 
 **Simplified two-dimensional model:** FLAC2D in axisymmetric mode was used. This imposes several limitations:
 
@@ -2404,20 +2367,20 @@ Table 6.4: FLAC1 input parameters
 
 | Stratum | Top level | $\gamma_{\rm dry}$ | Porosity | Permeability | K | G | ν | $\phi'$ | ψ | c' | $K_0$ |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-|   | [mbgl] | $[kg/m^3]$ | [-] | [m/s] | [MPa] | [MPa] | [ - ] | [°] | [°] | [kPa] | [ - ] |
+|   | [mbgl] | $[kg/m^3]$ | [-] | [m/s] | [MPa] | [MPa] | [ - ] | [°] | [°] | [kPa] | [-] |
 | MG | 0 | 1654 | 0.35 | $1 \times 10^{-5}$ | 4.2 | 1.9 | 0.3 | 30 | 0 | 0 | 0.5 |
 | RTD | 10 | 1654 | 0.35 | $1 \times 10^{-5}$ | 41.7 | 19.2 | 0.3 | 38 | 19 | 0 | 0.6 |
 | LC | 13 | 1583 | 0.42 | $1 \times 10^{-8}$ | 38.3 | 28.8 | 0.2 | 25 | 0 | 0 | 1 |
 | LGC | 18 | 1642 | 0.36 | $1 \times 10^{-8}$ | 53.3 | 40 | 0.2 | 27 | 0 | 0 | 1 |
 | LGS | 28 | 1654 | 0.35 | $1 \times 10^{-6}$ | 44.4 | 33.3 | 0.2 | 40 | 0 | 0 | 1 |
 | TS | 36 | 1754 | 0.35 | $1 \times 10^{-6}$ | 187.5 | 86.5 | 0.3 | 40 | 0 | 0 | 1 |
-| CH | 50 | 1600 | 0.35 | $1 \times 10^{-6}$ | 1000 | 600 | 0.25 | 35 | 0 | 20 | 1 |
+| СН | 50 | 1600 | 0.35 | $1 \times 10^{-6}$ | 1000 | 600 | 0.25 | 35 | 0 | 20 | 1 |
 
 Table 6.5: FLAC2 input parameters
 
-| Stratum | $\gamma_{\rm dry}$ | Porosity | Permeability | Soil | K | G | а | ν | $\phi'$ | ψ | c' | K <sub>0</sub> (WIP) | K <sub>0</sub> (Inst) |
+| Stratum | $\gamma_{\rm dry}$ | Porosity | Permeability | Soil | K | G | а | ν | $\phi'$ | ψ | c' | $K_0$ (WIP) | K <sub>0</sub> (Inst) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-|   | $[kg/m^3]$ | [-] | [m/s] | model | [MPa] | [MPa] | [ - ] | [-] | [°] | [°] | [kPa] | [ - ] | [-] |
+|   | $[kg/m^3]$ | [ - ] | [m/s] | model | [MPa] | [MPa] | [ - ] | [-] | [°] | [°] | [kPa] | [ - ] | [ - ] |
 | MG | 1654 | 0.35 | $1 \times 10^{-5}$ | MC | 4.2 | 1.9 | - | 0.3 | 30 | 0 | 0 | 0.5 | 0.5 |
 | RTD | 1654 | 0.35 | $1 \times 10^{-5}$ | MC | 41.7 | 19.2 | - | 0.3 | 38 | 19 | 0 | 0.6 | 0.6 |
 | LC | 1583 | 0.42 | $1 \times 10^{-8}$ | MC* | 107 | 80 | 4500 | 0.2 | 25 | 0 | 0 | 1 | 1.7 |
@@ -2448,7 +2411,7 @@ Table 6.6: Parametric study
 | FLAC2-A50-100-5m | see Table 6.5 | Inst | 37 | 3.7⊳37(5)* | 1.2 | 1500 | 1 |
 | FLAC2-Amob | see Table 6.5 | Inst | 37 | $3.7 \triangleright 37(5 \mathrm{mm})^{**}$ | 1.2 | 1500 | 1 |
 | FLAC2-tred | see Table 6.5 | Inst | 37 | 37 | 1.0 | 1500 | 1 |
-| FLAC2-tvert | see Table 6.5 | Inst | 37 | 37 | 1.2 > 0.9 | 1500 | 1 |
+| FLAC2-tvert | see Table 6.5 | Inst | 37 | 37 | 1.2⊳0.9 | 1500 | 1 |
 | FLAC2-E4000 | see Table 6.5 | Inst | 37 | 37 | 1.2 | 4000 | 1 |
 | FLAC2-E500 | see Table 6.5 | Inst | 37 | 37 | 1.2 | 500 | 1 |
 | FLAC2-Ko0.5 | see Table 6.5 | Inst | 37 | 37 | 1.2 | 1500 | 0.5 |
@@ -2464,13 +2427,13 @@ Table 6.6: Parametric study
 
 ## 7.1 Overview
 
-This chapter presents the results of the parametric study in FLAC. The aim was to match the measured data and to understand the shaft's performance. As detailed in Section 6.6.2 the influence of several parameters on the structural behaviour (Section 7.2) and ground movements (Section 7.3) were investigated.
+This chapter presents the results of the parametric study in FLAC. The aim was to match the measured data and to understand the shaft’s performance. As detailed in Section 6.6.2 the influence of several parameters on the structural behaviour (Section 7.2) and ground movements (Section 7.3) were investigated.
 
 ## 7.2 Structural performance
 
 ### 7.2.1 Simple versus advanced constitutive models
 
-This section examines the effect of the soil models. The model FLAC1 is similar to the PLAXIS design, using Mohr-Coulomb (MC) soil model and a wishedin-place (WIP) wall (Table 6.6). The excavation was carried out in steps of 1 m instead of 10 m as done in PLAXIS (hence no interpolation between excavation levels is necessary when comparing to the field data).
+This section examines the effect of the soil models. The model FLAC1 is similar to the PLAXIS design, using Mohr-Coulomb (MC) soil model and a wished-in-place (WIP) wall (Table 6.6). The excavation was carried out in steps of 1 m instead of 10 m as done in PLAXIS (hence no interpolation between excavation levels is necessary when comparing to the field data).
 
 The model FLAC2-WIP does not use MC soil model for all layers; the soil models used for each layer and the parameters are given in Table 6.5 and Section 6.4. Everything else is the same as in FLAC1 (Table 6.6).
 
@@ -2480,9 +2443,9 @@ Figure 7.2 also contains the reinforcement capacity (dashed blue lines) which wa
 
 When comparing the wall deflections with the inclinometer measurements (Figure 7.3), it can be observed that FLAC1 and FLAC2-WIP are similar at shallow excavation levels above the Chalk (Figures 7.3a to 7.3e). When excavating in the Chalk, FLAC2-WIP exhibits a sharper bulge at excavation level in comparison to FLAC1, which agrees well with the inclinometer measurements (Figures 7.3f to 7.3h). The sharper bulge also explains why larger curvatures/ bending moments were measured (Figures 7.1d and 7.1e).
 
-It appears that the field measurements in the Chalk are better represented with FLAC2-WIP, which used the Hoek-Brown (HB) model for the Chalk instead of the MC model. The reason for this is discussed in Figure 7.4. The shear yield envelopes for both soil models according to Equations 6.1 and 6.10 are plotted in Figure 7.4a. This shows that the soil simulated with the HB model allows larger stress states before the onset of yield. The stress states in the elements below excavation level are also plotted, and it can be seen that FLAC1 stress states are on the MC failure envelope. This is also shown in Figure 7.4b where the plasticity indicator is plotted on the FLAC grid. Most elements up to 20 m below excavation level are currently at yield or have been at yield in the past. The same plot for FLAC2-WIP (not displayed) shows that the elements are still elastic, as also shown in Figure 7.4a, where the stress states are far below the failure envelope. This suggests that the larger curvatures/ bending moments and the sharper bulge in the wall arise from the fact that the soil below excavation level remained elastic, not plastic, and is hence less deformable.
+It appears that the field measurements in the Chalk are better represented with FLAC2-WIP, which used the Hoek-Brown (HB) model for the Chalk instead of the MC model. The reason for this is discussed in Figure 7.4. The shear yield envelopes for both soil models according to Equations 6.1 and 6.10 are plotted in Figure 7.4a. This shows that the soil simulated with the HB model allows larger stress states before the onset of yield. The stress states in the elements below excavation level are also plotted, and it can be seen that FLAC1 stress states are on the MC failure envelope. This is also shown in Figure 7.4b where the plasticity indicator is plotted on the FLAC grid. Most elements up to 20 m below excavation level are currently at yield or have been at yield in the past. The same plot for FLAC2-WIP (not displayed) shows that the elements are still elastic, as also shown Figure 7.4a, where the stress states are far below the failure envelope. This suggests that the larger curvatures/ bending moments and the sharper bulge in the wall arise from the fact that the soil below excavation level remained elastic, not plastic, and is hence less deformable.
 
-The MC failure envelope is determined by the cohesion intercept *c* ′ and the effective stress friction angle *φ* ′ . The Geotechnical Interpretative Report (GIR) (Morgan Sindall, 2012) which is based on CIRIA C574 (Lord et al., 2002) recommends *c* ′ = 20 kPa and *φ* ′ = 39° as a 'moderately conservative' approach for structured chalks of grades A to C. Since the majority of Chalk at Abbey Mills was classified into grades A2-A4 (according to CIRIA C574's grading scheme in Section 3.3.3, Lord et al., 2002) the moderately conservative values were deemed on the 'safe side'. However, in this case the moderately conservative cohesion value predicted smaller wall bending moments than occurred in reality. This shows that assigning a low cohesion to induce conservative ground movements may not always be appropriate for the wall design.
+The MC failure envelope is determined by the cohesion intercept *c* ′ and the effective stress friction angle *φ* ′ . The Geotechnical Interpretative Report (GIR) (Morgan Sindall, 2012) which is based on CIRIA C574 (Lord et al., 2002) recommends *c* ′ = 20 kPa and *φ* ′ = 39° as a ‘moderately conservative’ approach for structured chalks of grades A to C. Since the majority of Chalk at Abbey Mills was classified into grades A2-A4 (according to CIRIA C574’s grading scheme in Section 3.3.3, Lord et al., 2002) the moderately conservative values were deemed on the ‘safe side’. However, in this case the moderately conservative cohesion value predicted smaller wall bending moments than occurred in reality. This shows that assigning a low cohesion to induce conservative ground movements may not always be appropriate for the wall design.
 
 Figure 7.1: FLAC's predictions on the effect of soil models on incremental curvature/ bending moment in comparison with FO measurements
 
@@ -2502,7 +2465,7 @@ Three models were run to investigate whether the excavation-induced numerical pr
 
 FLAC2-B which includes the full wall installation as detailed in Section 6.3. The lateral earth pressure coefficients *K*0 for all ground layers can be found in Table 6.5 and are plotted on the graph in Figure 7.5a.
 
-In design practice, it is quite common to neglect the wall installation and assume a WIP wall; in this case the lateral earth pressure coefficients are reduced to account for the stress relaxation during wall installation. Two WIP analyses are run, FLAC2-WIP and FLAC2-WIP\*; the former uses the *K*0 values as given in the PLAXIS design (Table 6.5) which are based on the recommendations in the GIR (Morgan Sindall, 2012). The latter is based on *K*0 values determined from FLAC2-B after wall installation from the stresses in an element 2.5 m away from the wall (average between soil and excavation face). All *K*0 profiles are plotted in Figure 7.5a. It is noted that the *K*0 values of FLAC2-WIP\* are relatively high in comparison to FLAC2-B, against the common assumption that wall installation reduces the lateral earth pressure. This is due to the large horizontal forces from the wet concrete which is based on a density of 23 kN/m3 .
+In design practice, it is quite common to neglect the wall installation and assume a WIP wall; in this case the lateral earth pressure coefficients are reduced to account for the stress relaxation during wall installation. Two WIP analyses are run, FLAC2-WIP and FLAC2-WIP\*; the former uses the *K*0 values as given in the PLAXIS design (Table 6.5) which are based on the recommendations in the GIR (Morgan Sindall, 2012). The latter is based on *K*0 values determined from FLAC2-B after wall installation from the stresses in an element 2.5 m away from the wall (average between soil and excavation face). All *K*0 profiles are plotted in Figure 7.5a. It is noted that the *K*0 values of FLAC2-WIP\* are relatively high in comparison to FLAC2-B, against the common assumption that wall installation reduces the lateral earth pressure. This is due to the large horizontal forces from the wet concrete which is based on a density of 23 kN/m<sup>3</sup> .
 
 The results in terms of lateral wall movement, incremental and absolute curvature/ bending moment are displayed in Figures 7.5b to 7.5d, respectively. It can be seen that the difference is insignificant and that all three analyses give very similar results. This shows that the WIP assumption is reasonable when modelling excavation-induced structural movements and forces. However, modelling the wall as WIP does not allow to predict ground movements caused by the wall installation, which may be larger than excavation-induced movements, as shown in Section 5.4.
 
@@ -2510,7 +2473,7 @@ Figure 7.5: FLAC's predictions on the difference between WIP or full wall instal
 
 ### 7.2.3 Effect of wall stiffness and anisotropy
 
-Table 6.6 provides on overview of the FLAC models run to examine the wall's anisotropy (i.e. reduced circumferential stiffness due to the effect of the joints between the panels). While FLAC2-Ered is based on an isotropic wall with 30 % stiffness reduction, the other analyses incorporate anisotropy. The vertical stiffness is kept constant at *E* = 37 GPa and the circumferential stiffness *E*θ is reduced to either constant or linear distributions over wall depth, as displayed in Figure 7.6. The model FLAC2-A100-10H (full stiffness at top, 10 % at bottom) was used to simulate verticality tolerances where the overlap between the panels and hence potentially the hoop stiffness reduces with depth. The model FLAC2-A10-100H assumes 10 % stiffness at the top and 100 % at the bottom, which may be the case as lower confining pressures may result in lower circumferential stiffness. The other models with a partly linear and partly constant circumferential stiffness were run to investigate whether low hoop stiffness at the top can simulate cantilever movement, as observed in Figure 5.4. One FLAC model (FLAC2-Amob) is based on an initial hoop stiffness of 10 % *E* linearly increasing to 100 % *E* at 5 mm lateral wall movement.
+Table 6.6 provides on overview of the FLAC models run to examine the wall’s anisotropy (i.e. reduced circumferential stiffness due to the effect of the joints between the panels). While FLAC2-Ered is based on an isotropic wall with 30 % stiffness reduction, the other analyses incorporate anisotropy. The vertical stiffness is kept constant at *E* = 37 GPa and the circumferential stiffness *E*θ is reduced to either constant or linear distributions over wall depth, as displayed in Figure 7.6. The model FLAC2-A100-10H (full stiffness at top, 10 % at bottom) was used to simulate verticality tolerances where the overlap between the panels and hence potentially the hoop stiffness reduces with depth. The model FLAC2-A10-100H assumes 10 % stiffness at the top and 100 % at the bottom, which may be the case as lower confining pressures may result in lower circumferential stiffness. The other models with a partly linear and partly constant circumferential stiffness were run to investigate whether low hoop stiffness at the top can simulate cantilever movement, as observed in Figure 5.4. One FLAC model (FLAC2-Amob) is based on an initial hoop stiffness of 10 % *E* linearly increasing to 100 % *E* at 5 mm lateral wall movement.
 
 Figure 7.6: Circumferential stiffness versus wall depth for FLAC runs with anisotropic wall stiffness
 
@@ -2520,7 +2483,7 @@ The results in terms of incremental curvature/ bending moment are presented in F
 
 From the incremental curvatures (Figure 7.7) it can be observed that the analyses with lowest circumferential stiffness at the top of the wall (FLAC2- A10, FLAC2-A10-100H, FLAC2-A10-100H/3, FLAC2-A10-100-5m) give largest values, while the model run FLAC2-A100-10H which has 100 % hoop stiffness at the top of the wall and 10 % at the bottom gives almost the same as the isotropic wall.
 
-Similar trends, even more obvious, can be observed from the lateral wall movements (Figure 7.8). The two runs with 50 % hoop stiffness at the top also show alike behaviour, even though the stiffness at deeper depth is different. When comparing the run with 100 % stiffness at the top and 10 % at the bottom to the isotropic wall, hardly any differences can be observed. This shows clearly that the stiffness at the top of the wall governs its performance. The low stiffness allows more rotation of the wall head, which causes a significant increase in lateral wall movement. The run taking mobilisation into account, FLAC2-Amob, also overestimates the wall's lateral movement. It is difficult to determine the input parameters for this model, which are the initial hoop stiffness and the lateral wall movement when full stiffness is mobilised.
+Similar trends, even more obvious, can be observed from the lateral wall movements (Figure 7.8). The two runs with 50 % hoop stiffness at the top also show alike behaviour, even though the stiffness at deeper depth is different. When comparing the run with 100 % stiffness at the top and 10 % at the bottom to the isotropic wall, hardly any differences can be observed. This shows clearly that the stiffness at the top of the wall governs its performance. The low stiffness allows more rotation of the wall head, which causes a significant increase in lateral wall movement. The run taking mobilisation into account, FLAC2-Amob, also overestimates the wall’s lateral movement. It is difficult to determine the input parameters for this model, which are the initial hoop stiffness and the lateral wall movement when full stiffness is mobilised.
 
 The hoop stresses in Figure 7.9 directly relate to the wall deflection in Figure 7.8. Hence, the small increases in wall movement in the Chalk do not significantly affect the hoop strain at around 60 mbgl (Figure 7.9a). For panel P15, in which the hoop strain was measured at a higher level, the anisotropy has a considerable effect, as the wall movements are as large as 20 mm.
 
@@ -2530,7 +2493,7 @@ Figure 7.7: FLAC's predictions on the effect of wall stiffness/anisotropy on inc
 
 Figure 7.8: FLAC's predictions on the effect of wall stiffness/ anisotropy on lateral wall movement in comparison with inclinometer data
 
-Figure 7.9: FLAC's predictions on the effect of wall stiffness/ anisotropy on hoop strain in comparison with FO data
+Figure 7.9: FLAC’s predictions on the effect of wall stiffness/ anisotropy on hoop strain in comparison with FO data
 
 Taking all field data into account it seems most likely that the wall behaved fully isotropically due to the following reasons:
 
@@ -2542,7 +2505,7 @@ Since the isotropic wall and the wall with full stiffness at the top reducing to
 
 #### Parametric study and discussion
 
-The conclusion of isotropic wall stiffness also seems reasonable when considering the joint construction at Abbey Mills (Figure 7.10). After all primary panels were built the secondary panels were constructed. The hydrofraise cut into the concrete of the primary panels (this is easily possible with the more powerful hydrofraise) and when the secondary panels were concreted, direct contact was guaranteed. When considering plane strain excavations made of diaphragm walls (e.g. Figure 7.11), where out of plane bending moments might open up the joints between the panels, anisotropy is a reasonable assumption. In circular excavations however there is no reason for joints opening up.
+The conclusion of isotropic wall stiffness also seems reasonable when considering the joint construction at Abbey Mills (Figure 7.10). After all primary panels were built the secondary panels were constructed. The hydrofraise cut into the concrete of the primary panels (this is easily possible with the more powerful hydrofraise) and when the secondary panels were concreted, direct contact was guaranteed. When considering plane strain excavations made of diaphragm walls (e.g. Figure 7.11), where out of plane bending moments might open up the joints between the panels, anisotropy is a reasonable assumption. In circular excavations however there is reason for joints opening up.
 
 As discussed in Section 5.3.2.2 the wall might have undergone a small cantilever movement at early excavation stages. It was aimed to represent this numerically with FLAC through wall anisotropy, as proposed by Cabarkapa et al. (2003). Even the wall which had 10 % hoop stiffness at the top increasing to full stiffness at 5 mbgl (FLAC2-A10-100-5m) did not show cantilever movement without also increasing the movements at depths. The cantilever movement measured at Abbey Mills might not be uniform around the shaft (this seems also unreasonable due to the stiff capping beam); potentially a small ovalisation has taken place as discussed in Section 5.3.2.3.
 
@@ -2592,9 +2555,9 @@ Figure 7.13: FLAC's predictions on the effect of Chalk stiffness
 
 This section aims to compare the FLAC runs with varying *K*0 values to the field measurements. Set 1 of analyses considers three *K*0 values of the Chalk: 0.5, 1.0 and 1.5 (Figure 7.14) and modelled the wall installation (FLAC2-Ko0.5, FLAC2-B, FLAC2-Ko1.5). In set 2 the same *K*0 values are used but the wall was modelled as WIP (FLAC2-Ko0.5WIP, FLAC2-WIP, FLAC2-Ko1.5WIP, see Table 6.6). The results of all six FLAC runs in terms of lateral movement, incremental and absolute curvature are shown in Figures 7.15a to 7.15c for set 1 and in Figures 7.15d to 7.15f for set 2.
 
-When the wall installation is modelled the *K*0 value, if picked between 0.5 and 1.5, does not have a significant influence on the results (Figures 7.15a to 7.15c). The reason is explained in Figure 7.14; it shows the horizontal pressures in the elements next to the wall in the Chalk after the wall installation, as well as the initial values before wall installation. It can be seen that, almost independent on the initial value, the wall installation causes very similar horizontal stresses. This means any 'mistake' in the *K*0 value can be compensated when modelling the wall installation.
+When the wall installation is modelled the *K*0 value, if picked between 0.5 and 1.5, does not have a significant influence on the results (Figures 7.15a to 7.15c). The reason is explained in Figure 7.14; it shows the horizontal pressures in the elements next to the wall in the Chalk after the wall installation, as well as the initial values before wall installation. It can be seen that, almost independent on the initial value, the wall installation causes very similar horizontal stresses. This means any ‘mistake’ in the *K*0 value can be compensated when modelling the wall installation.
 
-However, design often assumes a WIP wall where a reduced *K*0 value (taking the wall installation into account) is applied. In this case the earth pressure coefficient has a significant influence, as can be seen in Figures 7.15d to 7.15f. The *K*0 = 1.5 results do not match the wall deflection profiles (Figure 7.15d) and the *K*0 = 0.5 results reduce the curvature below the FO measurement. Hence, the assumption of *K*0 = 1.0 seems reasonable.
+However, design often assumes a WIP wall where a reduced *K*0 value (taking the wall installation into account) is applied. In this case the earth pressure coefficient has a significant influence, as can be seen in Figures 7.15d to 7.15f. The *K*0 = 1.5 results do not match the wall deflection profiles (Figure 7.15d) and the *K*0 = 0.5 results reduce the curvature below the FO measurement. Hence, the assumption of *K*0 = 1.0 seem reasonable.
 
 Figure 7.14: Pressure in elements next to shaft wall for different *K*0 values of the Chalk before and after wall installation
 
@@ -2626,21 +2589,23 @@ Overall, the movements are very small and do not exceed 2 mm.
 
 Figure 7.16: Empirical formulas by New and Bowers (1994) and Geotechnical Consulting Group (2007) applied to Abbey Mills shaft in comparison with highest rod extensometer sensors and PLAXIS and FLAC predictions
 
-Figure 7.17: FLAC's predictions of excavation-induced ground displacement
+Figure 7.17: FLAC’s predictions of excavation-induced ground displacement
 
 ⚠= Bias correction not possible (excavation depth exceeds borehole depth)
 
 Figure 7.18: FLAC's predicted horizontal ground movements in comparison to inclinometer measurements AI2 and BI2 6 m behind shaft wall
 
+= Bias correction not possible (excavation depth exceeds borehole depth)
+
 Figure 7.19: FLAC's predicted horizontal ground movements in comparison to inclinometer measurements AI3 and BI3 15 m behind shaft wall
 
 ### 7.3.2 Diaphragm wall construction
 
-Figure 7.16 also includes the rod extensometer measurements from the highest anchor during wall installation as well as FLAC's prediction. The rod extensometers measured settlements between 2 and 5 mm, while FLAC predicts large heaves of up to 35 mm, which appears unrealistic. Figure 7.20 presents the displacement vectors during wall installation as predicted by FLAC. In the first step of wall installation the bentonite pressure is applied to the trench/ soil interface (Figure 6.2); this causes large settlements (up to 90 mm, as shown in Figure 7.20a). When then the wet concrete pressure acts against the interface, the shallow ground is pushed upwards and away from the trench (maximum values are 127 mm, as shown in Figure 7.20b).
+Figure 7.16 also includes the rod extensometer measurements from the highest anchor during wall installation as well as FLAC’s prediction. The rod extensometers measured settlements between 2 and 5 mm, while FLAC predicts large heaves of up to 35 mm, which appears unrealistic. Figure 7.20 presents the displacement vectors during wall installation as predicted by FLAC. In the first step of wall installation the bentonite pressure is applied to the trench/ soil interface (Figure 6.2); this causes large settlements (up to 90 mm, as shown in Figure 7.20a). When then the wet concrete pressure acts against the interface, the shallow ground is pushed upwards and away from the trench (maximum values are 127 mm, as shown in Figure 7.20b).
 
 These values appear unrealistically large. It seems that the large movements are related to the numerical assumptions. In the two-dimensional axisymmetric simulation all panels are excavated at the same time, while in reality the wall is made of individually constructed panels. Constructing panel by panel allows beneficial arching effects to develop and reduces ground movement.
 
-Figure 7.20: FLAC's predictions of ground displacement during diaphragm wall installation
+Figure 7.20: FLAC’s predictions of ground displacement during diaphragm wall installation
 
 ## 7.4 Summary of key findings
 
@@ -2652,10 +2617,10 @@ Figure 7.20: FLAC's predictions of ground displacement during diaphragm wall ins
 
 **Wall thickness:** The wall thickness has a minor effect on the maximum lateral wall deflection. Thinner walls might be possible, provided that this design complies with the requirement of Eurocode 2 and the increased reinforcement fits into the reduced width.
 
-**Chalk stiffness:** The comparison of field data and numerical results suggests that the stiffness of the Chalk at Abbey Mills (grades A2-A4 according to CIRIA C574's grading scheme, Lord et al., 2002) is between 500 and 1500 MPa.
+**Chalk stiffness:** The comparison of field data and numerical results suggests that the stiffness of the Chalk at Abbey Mills (grades A2-A4 according to CIRIA C574’s grading scheme, Lord et al., 2002) is between 500 and 1500 MPa.
 
 - **Lateral earth pressure coefficient in the Chalk:** The *K*0 value assigned to the Chalk does not have a significant influence on structural forces and deformations if the wall installation is modelled. If the WIP wall assumption is used, *K*0 significantly influences the results and a value of 1.0 best matches the field data.
-- **Surface settlement:** Empirical formulas predict very large settlements around the shaft while monitoring data showed very small movements. Hence, New and Bowers' (1994) formula cannot be transferred to excavations of different geometries, construction methods and ground conditions.
+- **Surface settlement:** Empirical formulas predict very large settlements around the shaft while monitoring data showed very small movements. Hence, New and Bowers’ (1994) formula cannot be transferred to excavations of different geometries, construction methods and ground conditions.
 - **Rod extensometer assumption:** For the rod extensometer analysis the bottom anchor was assumed stable. This was probably not the case as the removal of overburden pressure inside the shaft caused the wall and the ground behind the wall to move upwards. For future monitoring schemes, it is necessary to conduct a more accurate borehole head survey.
 - **Wall installation modelling assumption:** It also appears that modelling the wall installation in two-dimensional axisymmetric mode significantly overestimates the ground movement due to the negligence of the soil arching effects.
 
@@ -2669,7 +2634,7 @@ In congested cities, tunnels and deep excavations are often built in sensitive a
 
 On the other hand, the design assumptions for diaphragm wall shafts may underestimate movements by adopting isotropic wall stiffness. Walls may not behave isotropically due to the joints between the individual panels, which may cause a lower circumferential stiffness. Anisotropy would have a crucial impact on the wall deflections of circular excavations, which mainly rely on the development of hoop stresses.
 
-To address these uncertainties, a large monitoring scheme was implemented at Thames Water's Abbey Mills Shaft F in East London. The instrumentation comprised fibre optic (FO) strain and temperature sensors, inclinometers, extensometers and optical surveys to measure structural performance of the diaphragm wall, as well as ground movements around the excavation. Chapter 3 detailed the installation procedure and data analysis of the FO instrumentation, while Chapter 4 focused on the conventional instrumentation and the optical surveys.
+To address these uncertainties, a large monitoring scheme was implemented at Thames Water’s Abbey Mills Shaft F in East London. The instrumentation comprised fibre optic (FO) strain and temperature sensors, inclinometers, extensometers and optical surveys to measure structural performance of the diaphragm wall, as well as ground movements around the excavation. Chapter 3 detailed the installation procedure and data analysis of the FO instrumentation, while Chapter 4 focused on the conventional instrumentation and the optical surveys.
 
 The monitoring results in comparison with the initial PLAXIS design predictions were presented in Chapter 5. An emphasis was placed on the excavation-induced measurements, but results from the diaphragm wall construction, the dewatering trial prior to shaft excavation and the annulus infill were also reported.
 
@@ -2685,7 +2650,7 @@ FO cables were, for the first time, installed in very deep diaphragm wall panels
 
 The data analysis incorporated an auto-correlation algorithm which improved the FO results. Small misalignments in the raw data induced by breakages/ repairs, splices or the distance inaccuracy of the read-out unit could be compensated.
 
-For future installations it is important to take measures to avoid breakages in the FO cables. The bending strain cable (BSC) should be attached loosely to the longitudinal reinforcement bars with cable ties; this prevents the cable from getting pushed closer to the concrete/ soil interface. Sharp bends in the FO cable can significantly reduce the data quality; it is thus advised to be very careful that loose FO cables have no chance to bend (always guide loose cables along reinforcement bars or support with strong wire).
+For future installations it is important to take measures to avoid breakages in the FO cables. The bending strain cable (BSC) should be attached loosely to the longitudinal reinforcement bars with cables ties; this prevents the cable from getting pushed closer to the concrete/ soil interface. Sharp bends in the FO cable can significantly reduce the data quality; it is thus advised to be very careful that loose FO cables have no chance to bend (always guide loose cables along reinforcement bars or support with strong wire).
 
 #### Conventional instrumentation
 
@@ -2715,15 +2680,13 @@ The FO hoop strain measurements indicated that creep may have occurred in the Ch
 
 The field measurements during the excavation stage were compared to the initial PLAXIS design predictions and to the results of a parametric study conducted with FLAC.
 
-When comparing the wall's bending moment measurements to the PLAXIS design predictions it was found that these were exceeded. With further numerical investigations in FLAC it was shown that this was related to the low cohesion value assumed for the Chalk in the design stage. In the analysis the Chalk yielded, while in reality the soil seemed to have remained elastic and hence induced larger bending moments in the diaphragm wall than predicted. For future designs, the cohesion value of the Chalk has to be picked carefully. It is recommended to investigate the effect of a low and a high cohesion on the
+When comparing the wall’s bending moment measurements to the PLAXIS design predictions it was found that these were exceeded. With further numerical investigations in FLAC it was shown that this was related to the low cohesion value assumed for the Chalk in the design stage. In the analysis the Chalk yielded, while in reality the soil seemed to have remained elastic and hence induced larger bending moments in the diaphragm wall than predicted. For future designs, the cohesion value of the Chalk has to be picked carefully. It is recommended to investigate the effect of a low and a high cohesion on the wall bending moment.
 
-wall bending moment.
-
-Several studies propose that diaphragm wall shafts have a reduced circumferential stiffness due to the discontinuous nature of the wall made of individual panels. This study found that the Abbey Mills shaft behaved isotropically, with no stiffness reduction in hoop direction. The way the joints were constructed (cutting into the adjacent panel with a hydrofraise) created a very stiff connection between adjacent panels. Due to the confining earth pressures the joints cannot open up, as it would be the case in a rectangular excavation.
+Several studies propose that diaphragm wall shafts have a reduced circumferential stiffness due discontinuous nature of the wall made of individual panels. This study found that the Abbey Mills shaft behaved isotropically, with no stiffness reduction in hoop direction. The way the joints were constructed (cutting into the adjacent panel with a hydrofraise) created a very stiff connection between adjacent panels. Due to the confining earth pressures the joints cannot open up, as it would be the case in a rectangular excavation.
 
 The numerical simulation has shown that the wall bending stiffness has a minor influence on the lateral wall movement and the bending moments. In future designs, where structural and ground movements are the determining factor for the wall thickness, it might be possible to reduce the thickness, provided that this design complies with the requirement of Eurocode 2 and the increased reinforcement fits into the reduced width.
 
-The PLAXIS design modelled the wall as wished-in-place (WIP) and used a lateral earth pressure coefficient of 1.0. The parametric study showed that these assumptions were reasonable to simulate the excavation-induced wall deflections and forces. The WIP assumption does however not provide ground movements during the diaphragm wall installation. When the wall installation is modelled, ground movements can be obtained, but it was found that these are unrealistically large due to the two-dimensional axisymmetric model. When ground movements during wall installation need to be modelled realistically, a three-dimensional model is required, so that each panel's installation can be simulated separately.
+The PLAXIS design modelled the wall as wished-in-place (WIP) and used a lateral earth pressure coefficient of 1.0. The parametric study showed that these assumptions were reasonable to simulate the excavation-induced wall deflections and forces. The WIP assumption does however not provide ground movements during the diaphragm wall installation. When the wall installation is modelled, ground movements can be obtained, but it was found that these are unrealistically large due to the two-dimensional axisymmetric model. When ground movements during wall installation need to be modelled realistically, a three-dimensional model is required, so that each panel’s installation can be simulated separately.
 
 The rod extensometer measurements showed minimal settlement during shaft excavation (less than 1.5 mm), assuming a stable bottom anchor. The numerical simulations and the diaphragm wall optical survey demonstrated that the removal of overburden pressure on the excavation surface caused heaves of the wall and the ground behind, limiting the validity of the rod extensometer measurements as the bottom anchor most likely moved. Under greenfield conditions (without traffic on the concrete platform) it would be expected that the soil behind the wall heaves between 5 and 11 mm, based on the numerical predictions and the optical survey of the wall head. The empirical formulas by New and Bowers (1994) and Geotechnical Consulting Group (2007) on the other hand predict large settlements in the order of 40 to 105 mm. This clearly shows the conservatism of these empirical formulas when being transferred to projects with different conditions.
 
@@ -2741,7 +2704,7 @@ The findings of this work have several practical implications for the design of 
 
 A three-dimensional numerical model would be able to simulate the diaphragm wall installation panel by panel and hence take beneficial arching effects into account. This may allow modelling of the wall installation and associated ground movements more realistically. Other construction phases, such as the dewatering trial prior to excavation or the culvert construction, may be simulated with a three-dimensional model.
 
-While diaphragm walls with strong joints exhibit low risk, it is still advised to conduct further field studies on shafts under different conditions. Shaft sinkings for example seem to result in larger ground movements, as New and Bowers' (1994) work suggested, but this requires confirmation.
+While diaphragm walls with strong joints exhibit low risk, it is still advised to conduct further field studies on shafts under different conditions. Shaft sinkings for example seem to result in larger ground movements, as New and Bowers’ (1994) work suggested, but this requires confirmation.
 
 This is the first study to investigate diaphragm wall anisotropy. Further case studies may need to be conducted to validate the findings of this thesis and to investigate whether the joint construction technique plays a role.
 
@@ -2770,7 +2733,7 @@ FO instrumentation needs to become more robust so that less breakages occur when
 - Chun, B. and Shin, Y. (2006). Active earth pressure acting on the cylindrical retaining wall of a shaft. *South Korea Ground Environmental Engineering Journal*, 7(4):15–24.
 - Clayton, C. (1990). The mechanical properties of the Chalk. In: *Chalk: Proceedings of the International Chalk Symposium*, pages 213–232. Thomas Telford Ltd., London.
 - Conti, R., Sanctis, L., and Viggiani, G. M. B. (2012). Numerical modelling of installation effects for diaphragm walls in sand. *Acta Geotechnica*, 7(3):219–237.
-- Coulomb, C. A. (1776). Essai sur une application des regles des maximis et minimis a quelques problems de statique relatifs a l'architecture. In: *Memoires de Mathématique et de Physique, Présentés a l'Académie Royale des sciences, par divers Savants, et lûs dans ses Assemblées, Paris*, pages 343–382.
+- Coulomb, C. A. (1776). Essai sur une application des regles des maximis et minimis a quelques problems de statique relatifs a l’architecture. In: *Memoires de Mathématique et de Physique, Présentés a l’Académie Royale des sciences, par divers Savants, et lûs dans ses Assemblées, Paris*, pages 343–382.
 - De Moor, E. K. (1994). An analysis of bored pile/diaphragm wall installation effects. *Géotechnique*, 44(2):341–347.
 - Dunnicliff, J. (1988). *Geotechnical Instrumentation for Monitoring Field Performance*. John Wiley & Sons, New York.
 
@@ -2780,11 +2743,11 @@ FO instrumentation needs to become more robust so that less breakages occur when
 - Fujikura (2009). *Specification for singlemode optical fibre sensor cable (JBT-03813)*, Data sheet. Fujikura Ltd., Tokyo.
 - Gaba, A., Simpson, B., Powrie, W., and Beadman, D. (2003). *CIRIA C580 Embedded retaining walls - guidance for economic design*. CIRIA, London.
 - Gasparre, A. (2005). *Advanced Laboratory Characterisation of London Clay*. PhD thesis, Imperial College London.
-- Geocentrix (2011). *Geocentric RWaRD 2.7 Reference Manual - Embedded retaining wall design*. Geocentrix Ltd., Surrey.
+- Geocentrix (2011). *Geocentric RWaRD 2.7 Reference Manual - Embedded retaining wall design*. Geocentrix Ltd., Surry.
 - Geotechnical Consulting Group (2007). *1D0101-G0G00-01004 Crossrail Settlement Estimation Procedure: Box Excavations & Shafts*, Technical report. Crossrail, London.
 - Gerolymos, N., Anastasopoulos, I., and Gazetas, G. (2007). Opening ceremony shaft for the Athens 2004 Olympic Games. *Proceedings of the ICE - Geotechnical Engineering*, 160(2):61–71.
 - Gesolve (2002). *WALLAP - Retaining Wall Analysis Program*. [online] Available at: <http://www.geosolve.co.uk/wallap1.htm>, [Accessed 30 Oct 2013].
-- Goto, S. and Iguro, M. (1989). The world's first high-strength, super-deep slurry wall. In: *Proceedings of the 12th International Conference on Soil Mechanics and Foundation Engineering*, pages 1487–1490. Balkema, Rotterdam.
+- Goto, S. and Iguro, M. (1989). The world’s first high-strength, super-deep slurry wall. In: *Proceedings of the 12th International Conference on Soil Mechanics and Foundation Engineering*, pages 1487–1490. Balkema, Rotterdam.
 - Gourvenec, S. M. and Powrie, W. (1999). Three-dimensional finite-element analysis of diaphragm wall installation. *Géotechnique*, 49(6):801–823.
 - Gunn, M. J. and Clayton, C. R. I. (1992). Installation effects and their importance in the design of earth-retaining structures. *Géotechnique*, 42(1):137–141.
 
@@ -2827,7 +2790,7 @@ FO instrumentation needs to become more robust so that less breakages occur when
 - Mott MacDonald (2012). *MMD-ENV-XX-XXX-RPT-73965-A01 Construction Groundwater Monitoring Eastern Tunnel Alignment Round 24 and Abbey Mills Round 13 Summary Report*, Technical report. Mott MacDonald.
 - Muramatsu, M. and Abe, Y. (1996). Considerations in shaft excavation and peripheral ground deformation. In: Mair, R. J. and Taylor, R. N. (eds.), *Geotechnical Aspects of Underground Construction in Soft Ground*, pages 173–178. Balkema, Rotterdam.
 
-- New, B. M. and Bowers, K. H. (1994). Ground movement model validation at the Heathrow Express trial tunnel. In: *Proceedings of the 7th International Symposium, Tunnelling '94*, pages 301–329. Institution of Mining and Metallurgy, London.
+- New, B. M. and Bowers, K. H. (1994). Ground movement model validation at the Heathrow Express trial tunnel. In: *Proceedings of the 7th International Symposium, Tunnelling ’94*, pages 301–329. Institution of Mining and Metallurgy, London.
 - Newman, T. and Wong, H.-Y. (2011). Sinking a jacked caisson within the London Basin geological sequence for the Thames Water Ring Main extension. *Quarterly Journal of Engineering Geology and Hydrogeology*, 44(2):221–231.
 - Ng, C. W. W. and Yan, R. W. M. (1999). Three-dimensional modelling of a diaphragm wall construction sequence. *Géotechnique*, 49(6):825–834.
 - Oasys Ltd. (2007). *Oasys Stawal Version 18.2*, User manual. Oasys Ltd., Newcastle-Upon-Tyne.
@@ -2859,7 +2822,7 @@ FO instrumentation needs to become more robust so that less breakages occur when
 - Slope Indicator (2009). *Data Reduction & Error Correction for Inclinometers*, Course training material. Slope Indicator, Kent.
 - Slope Indicator (2011a). *Digitilt Inclinometer Probe*, Data sheet. Slope Indicator, Kent.
 - Slope Indicator (2011b). *Digitilt Inclinometer Probe 50302599*, User manual. Slope Indicator, Kent.
-- Soga, K. and O'Sullivan, C. (2010). Modeling of geomaterials behavior. *Soils and Foundations*, 50(6):861–875.
+- Soga, K. and O’Sullivan, C. (2010). Modeling of geomaterials behavior. *Soils and Foundations*, 50(6):861–875.
 - Symons, I. and Carder, D. (1993). Stress changes in stiff clay caused by the installation of embedded retaining walls. In: Clayton, C. (ed.), *Retaining structures*, pages 227–236. Thomas Telford Ltd., London.
 - Tan, Y. and Wang, D. (2013). Structural Behaviors of Large-Sized Underground Earth Retaining Systems in Shanghai. I: Unpropped Circular Diaphragm Wall. *Journal of Performance of Constructed Facilities*, \*\*:posted ahead of print 14 Oct 2013.
 - Terzaghi, K. (1920). Old earth-pressure theories and new test results. *Engineering News-Record*, 85(13):632–637.
@@ -2875,7 +2838,7 @@ FO instrumentation needs to become more robust so that less breakages occur when
 - Ventouras, K. (2005). *Engineering Behaviour of Thanet Sand*. PhD thesis, Imperial College London.
 - Vermeer, P. and de Borst, R. (1984). Non-associated plasticity for soils, concrete and rock. *HERON*, 29(3).
 - Virollet, B., Gilbert, C., and Deschamps, R. (2006). Recent Advances in Large Diameter Diaphragm Wall Shafts. In: *Proceedings of the 31st Annual Conference on Deep Foundations*. Washington DC.
-- Walter, J. P. and Tarallo, F. (1985). Soutènement d'une fouille par une paroi cylindrique. In: *Proceedings of the 11th International Conference on Soil Mechanics and Foundation Engineering*, pages 2141–2144. Balkema, Rotterdam.
+- Walter, J. P. and Tarallo, F. (1985). Soutènement d’une fouille par une paroi cylindrique. In: *Proceedings of the 11th International Conference on Soil Mechanics and Foundation Engineering*, pages 2141–2144. Balkema, Rotterdam.
 - Watson, P. C., Warren, C. D., and Eddie, C. (1999). CTRL North Downs Tunnel. In: *Proceedings Tunnelling International Symposium*, pages 301–323. Institution of Mining and Metallurgy, London.
 - Westergaard, H. M. (1941). Plastic state of stress around deep well. *Civil Engineering (London)*, 36(421):527–528.
 - Wong, R. C. K. and Kaiser, P. K. (1988). Behaviour of vertical shafts: Reevaluation of model test results and evaluation of field measurements. *Canadian Geotechnical Journal*, 25(2):338–352.

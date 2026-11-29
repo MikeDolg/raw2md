@@ -1,10 +1,10 @@
 ---
-raw2md_version: 0.3.0
+raw2md_version: 0.4.0
 source: dancop evaluation final report draft .docx
 engine: pandoc
 inspection: none
-post: gemini_api
-converted_at: 2026-11-03
+post: openrouter_haiku-5-5_api
+converted_at: 2026-11-29
 source_hash: 0fgRXy9kle2j2JH2mrQOksFup8Lxw7ql-PYmg8OZFmg
 status: ok
 score: 76.8
@@ -558,7 +558,7 @@ Widening access and outreach refers to projects and activities that attempt to w
 
 The widening of participation in HE became prominent in the UK policy agenda in 1997 with the election of ‘New Labour’ who aimed to develop a highly skilled work force and promote social mobility (Whitty et al. 2015). At this time UK participation rates for young people in HE were low compared with international levels (OECD, 2005) and participation rates were particularly low for those from lower socioeconomic backgrounds (Wilkins & Burke, 2015). To combat this the government offered first the Excellence in Cities programme which aimed to (and succeeded to some extent) change motivation and behaviour in school aged children as well as improve learning and attainment (Kendall et al., 2005). This was closely followed by AimHigher: Excellence Challenge, launched in 2001 (becoming simply AimHigher in 2004 and running until 2011), a joint HEFCE and Department for Business, Innovation and Skills initiative. AimHigher provided funding to HE Institutes (HEI’s) which was used primarily for outreach work that aimed to 1. Recruit more individuals from disadvantaged backgrounds and 2. Provide them with financial support (Wilkins & Burke, 2015). West et al. (2005) demonstrated that participation in AimHigher: Excellence Challenge was related to increased attainment and increased year 11’s intentions to progress to HE. Passy & Morris (2010) conducted a national evaluation of AimHigher and were able to show that participation in AimHigher for some targeted groups of learners was associated with raised aspirations and improved attainment and progression (but could not demonstrate this was a causal relationship). However, schools and colleges who had taken part reported higher than predicted GCSE attainment and qualitative data suggested that the learners enjoyed participation and were more interested in entering HE. One element that appeared to be effective was the provision of learning mentors which research suggested did impact positively on mentees progression and attainment.
 
-AimHigher was wound up by the coalition government in 2012 but the widening access imperative was maintained despite tuition fee caps being lifted in 2010. The coalition government institutes additional funding for learners from low income families and launched the National Scholarship Programme whereby universities offered extra financial help to learners from disadvantaged backgrounds. Further to this any university that wished to charge tuition fees in the bracket of £6000-£9000 was required to have an access agreement approved by the independent Director of Fair Access (Department for Business, Innovation & Skills, 2011). In 2014 the coalition government published their national strategy for access and learner success which was developed by [Higher Education Funding Council for England (HEFCE)](http://www.hefce.ac.uk/) and the [Office for Fair Access (OFFA)](http://www.hefce.ac.uk/) – the primary action within the strategy was the proposal for the National Network of Collaborative Partnerships (NNCOs).
+AimHigher was wound up by the coalition government in 2012 but the widening access imperative was maintained despite tuition fee caps being lifted in 2010. The coalition government instituted additional funding for learners from low income families and launched the National Scholarship Programme whereby universities offered extra financial help to learners from disadvantaged backgrounds. Further to this any university that wished to charge tuition fees in the bracket of £6000-£9000 was required to have an access agreement approved by the independent Director of Fair Access (Department for Business, Innovation & Skills, 2011). In 2014 the coalition government published their national strategy for access and learner success which was developed by [Higher Education Funding Council for England (HEFCE)](http://www.hefce.ac.uk/) and the [Office for Fair Access (OFFA)](http://www.hefce.ac.uk/) – the primary action within the strategy was the proposal for the National Network of Collaborative Partnerships (NNCOs).
 
 The NNCO was a £22 million government funded scheme that ran from 2014 until 2016. The scheme, managed by HEFCE, aimed to widen participation into HE by forming local networks of universities and further education colleges to coordinate outreach work and by developing the Higher Education Access Tracker (HEAT) system for these networks to use to establish the longer term progression of learners. These collaborative networks were designed to bring universities and colleges together around the common issue of lack of participation in HE by some groups and support institutes in the shared design and delivery of outreach activities.
 
@@ -628,7 +628,7 @@ Thus, whilst there has been progress in widening access in HE, social class cont
 
 ### Cost-benefit analyses
 
-An alternative approach to considering decision making regarding HE is to apply a rational choice cost benefit analysis framework. University degrees do not have equal economic value – both the subject studies and the type of university attended effect labour market outcomes and therefore wage benefits (Conlon & Chevalier, 2003; Iftikhar et al., 2009) with modern post 1992 institutes attracting a lower return on investment. Research suggests that learners from lower socio economic backgrounds are not only less likely to feel that HE is ‘for people like them’ (Archer, Hollingworth & Halsall, 2007) but are also less likely to apply to a top university (Harrison & Hatt, 2011). When they do apply it is more likely to be a modern ‘post-1992’ university (Connor, 2001).
+An alternative approach to considering decision making regarding HE is to apply a rational choice cost benefit analysis framework. University degrees do not have equal economic value – both the subject studied and the type of university attended effect labour market outcomes and therefore wage benefits (Conlon & Chevalier, 2003; Iftikhar et al., 2009) with modern post 1992 institutes attracting a lower return on investment. Research suggests that learners from lower socio economic backgrounds are not only less likely to feel that HE is ‘for people like them’ (Archer, Hollingworth & Halsall, 2007) but are also less likely to apply to a top university (Harrison & Hatt, 2011). When they do apply it is more likely to be a modern ‘post-1992’ university (Connor, 2001).
 
 White working class boys are particularly underrepresented in HE. They perform poorly compared to others in compulsory education and this partly explains why they are less likely to attend university (Baars et al, 2016) but other factors also contribute and this includes financial barriers (Baars et al. 2016); white working class boys have concerns that a university degree is not a worthwhile investment and this is an even stronger influence than the actual initial costs of studying (Baars et al. 2016).
 
@@ -768,7 +768,7 @@ The three perspectives that Gale et al (2010) argue should underpin outreach wor
 >
 > **3. Building capacity in communities, schools and universities**
 >
-> This refers to the need to develop ‘cultures of possibility’ where the beliefs of learners and their parents are challenges and hopefully changed. This requires increased capacity in communities, schools and universities which includes more funding from government. Programmes should begin very early in school life especially in areas of high disadvantage to ‘generate cultural and dispositional shifts in learners, families and teachers in relation to aspiration and achievement’ (p.11).
+> This refers to the need to develop ‘cultures of possibility’ where the beliefs of learners and their parents are challenged and hopefully changed. This requires increased capacity in communities, schools and universities which includes more funding from government. Programmes should begin very early in school life especially in areas of high disadvantage to ‘generate cultural and dispositional shifts in learners, families and teachers in relation to aspiration and achievement’ (p.11).
 
 Gale et al (2010) argue that effective programmes combine a number of characteristics from a balance of strategies and adopt as many of the perspectives discussed above as possible. Programme strength is therefore a function of the number of characteristics they have (this gives them depth) and the number of strategies that these characteristics are distributed across (this gives them breadth) (pp. 14):
 
@@ -826,7 +826,7 @@ A key element of NNCO’s and NCOP is the emphasis on collaboration between inst
 
 4.  Motivations of participants – self interest to mutual interest
 
-Networks can also be described in terms of their age, i.e. whether they are new, previously established or a combination of both, for example universities which have collaborated on previous projects but extent the network to include new collaboration with other institutes. The evaluation of the precursor to NCOP – the NNCO’s – found some evidence that those networks who had some pre-existing relationships/collaborations were able to develop efficacious collaborations more rapidly (Stevenson et al. 2017). For those NNCO’s who started from scratch as it were, the single point of contact (SPoC) was critical, playing what Stevenson et al term a brokerage role.
+Networks can also be described in terms of their age, i.e. whether they are new, previously established or a combination of both, for example universities which have collaborated on previous projects but extend the network to include new collaboration with other institutes. The evaluation of the precursor to NCOP – the NNCO’s – found some evidence that those networks who had some pre-existing relationships/collaborations were able to develop efficacious collaborations more rapidly (Stevenson et al. 2017). For those NNCO’s who started from scratch as it were, the single point of contact (SPoC) was critical, playing what Stevenson et al term a brokerage role.
 
 Stevenson et al’s (2017) evaluation describes a typical NNCO network with a form comprised of a lead institution, a management group, an operational group and post holders and single points of contact (for schools/colleges) (see Figure 4). The lead institution was responsible for putting individuals in the central team into post, liaising with and being accountable to HEFCE for the whole network and overall responsibility for finances. The management group had responsibility for the strategic priorities of the network and each institute in the network was presented within it. The operational group’s objectives typically entailed understanding the local context and identifying what outreach was needed as well as monitoring and evaluating performance, short term impact and financial activity. Post holders and single points of contact worked to map and gauge local outreach provision including gaps, duplications and individual school needs. They were also responsible for monitoring and evaluating activities and providing reports on this. Figure 4 below depicts lines of responsibility and reporting between the different components of the network.
 
@@ -1921,7 +1921,7 @@ The evaluation team has so far collected quantitative and qualitative data using
 
 This was designed by CFE, the national level evaluators for NCOP, with evaluation teams for each consortia invited to input/provide feedback. Two versions were developed; one for learners in years 12 and 13 and one for younger learners (see the Appendix). These questionnaires collected some personal and demographic data (in part to allow matching of responses across time points). The pre DANCOP programme standardised survey (see the Appendix) data was collected early in the 2018/2019 academic year (September-October). In order to recruit learners for this survey, the evaluation team used school/staff contact details provided by the DANCOP team to email appropriate link staff asking for their cooperation. Schools were able to access the survey online through a link provided by CFE or, if they felt it was more appropriate for them, they were able to request paper copies supplied by iCeGS. Participation in the survey was incentivised through the chance to win an iPad.
 
-A second questionnaire was issues in September 2018 and a third in May 2019 to assess shift on the assessed measures.
+A second questionnaire was issued in September 2018 and a third in May 2019 to assess shift on the assessed measures.
 
 ### DANCOP activity evaluation surveys
 
@@ -2102,7 +2102,7 @@ The structure of DANCOP remains largely unchanged from the proposal but is more 
 
 The DANCOP network can be classified as a new network since there was no crossover from its precursor NEMCON. It is also a formal network with multiple levels. Since all the partners are represented on the management groups and have hubs, and in some cases specific widening participation (WP) officers, there appears to be equity and trust across partners. However, it was noted that the university which hosts the central DANCOP team had different strategic objectives regarding widening access compared to the other two HEI’s. In the case of the former, focus was, and may remain on, widening access. In another HEI the focus had shifted towards retention. Whilst this was not problematic at the point of data collection in March 2019 it was clear that it was perceived to be one with respect to sustainability after the funding stopped. Nonetheless, by March 2019 there remained shared values and mutual interest with respect to motivation to be involved in DANCOP, both these features support effective networks.
 
-The collaboration has adopted a specialist team approach (Morris et al, 2005) whereby delivery is given over to a team of specialists (or in this case a central team and three hubs) appointed by the partnership. In terms of centralised v decentralised the collaboration shows elements of both; the programme has a central team which delivery some elements but there is also some decentralisation as separate teams have been appointed and given their own responsibilities. In many ways this worked well within DANCOP with each hub being comprised from ‘blended professionals’ who all brought commitment to supporting learners, experience and knowledge. Over time however the hubs had formed their own identities to some extent, e.g.
+The collaboration has adopted a specialist team approach (Morris et al, 2005) whereby delivery is given over to a team of specialists (or in this case a central team and three hubs) appointed by the partnership. In terms of centralised v decentralised the collaboration shows elements of both; the programme has a central team which delivers some elements but there is also some decentralisation as separate teams have been appointed and given their own responsibilities. In many ways this worked well within DANCOP with each hub being comprised from ‘blended professionals’ who all brought commitment to supporting learners, experience and knowledge. Over time however the hubs had formed their own identities to some extent, e.g.
 
 *“we’re known as the hub that just gets on with it”* **Hub team member**
 
@@ -4039,7 +4039,7 @@ These analyses summate responses across activities and schools/colleges to look 
 
 - The Access project
 
-### Central team/University of Derby Widening access
+## Central team/University of Derby Widening access
 
 Learners who took activities run by the Central/Widening Access team reported a significant increase in their intention to apply to university, knowledge concerning their options, knowledge of university and confidence in fitting in (see Table 19 for mean ratings before and after and the results of the paired sample t-tests).
 
@@ -4224,7 +4224,7 @@ Learners who took activities run by the Central/Widening Access team reported a 
 </tbody>
 </table>
 
-#### Derby Hub
+### Derby Hub
 
 As with the other providers there is an increase in mean responses from before to after the activity. These increases in intention to apply to HE, knowing enough about options to make decisions and knowing about university were all statistically significant (see Table 20). The increase in knowing where to get information was not statistically significant, however increases in feeling confident about revising and knowing some revision techniques were both statistically significant.
 
@@ -4477,7 +4477,7 @@ As with the other providers there is an increase in mean responses from before t
 </tbody>
 </table>
 
-### Mansfield Hub
+## Mansfield Hub
 
 As with the other providers there is an increase in mean responses from before to after the activities run by Mansfield Hub. These increases in intention to apply, knowing enough about options to make decisions, knowing about university, the nature of the education and courses were all statistically significant (see Table 21).
 
@@ -4695,7 +4695,7 @@ As with the other providers there is an increase in mean responses from before t
 </tbody>
 </table>
 
-### Nottingham Hub
+## Nottingham Hub
 
 As with the other providers there is an increase in mean responses from before to after the activities run by Nottingham Hub. These increases in intention to apply, knowing enough about options to make decisions, knowing about university, the nature of the education and courses were all statistically significant (see Table 22).
 
@@ -6201,7 +6201,7 @@ The mean ratings and results of the paired sample t-tests are shown below in Tab
 </tbody>
 </table>
 
-## 3. Feedback on specific activities
+# 3. Feedback on specific activities
 
 These analyses examine the before and after responses for specific activities (which may have been run several times with learners from a number of different schools). There were over 70 different activities delivered but not all were attended by enough learners/learners for inferential statistical analyses to be meaningful. Therefore the following analyses concentrate on those activities which had been delivered to groups of 40 or more:
 
@@ -7091,7 +7091,7 @@ Several comments related to their future options and careers with clear indicati
 | I didn’t really think about what I wanted to before but now I realise that I need to think about what I want to do. I can’t just leave it until the last minute and do whatever comes my way. | I’d rather do something that actually entertains me… sometimes I feel like helping other people out… it makes you feel better. And not just getting a normal job - that’s everyday life. I want a job that has meaning. | It makes you think about all the paths you can take. |
 | I want to get my head down more now because I know what the future holds. If you can focus then there’s quite a lot you could be doing but if you don’t get the grades you could end up doing anything or something that could lead you into something bad. Or being unemployed. | It helps you through the future AND through your past, it can help with mental health | It helps you out a lot in everyday situations |
 
-#### Behaviour
+### Behaviour
 
 Students were able to identify a number of behavioural changes. Most commonly this was about feeling more confident, having faith in themselves and believing in themselves more. For several of the male students a key change was feeling less angry, being able to manage their emotions and adopt more positive responses in challenging situations:
 
@@ -9698,7 +9698,7 @@ The evaluation poses a number of questions regarding specific impacts on learner
 
 Learner feedback indicated positive shifts in feeling motivated to work hard in school/college increased thinking about applying to university in the future. Compared to non DANCOP learners they also reported greater increases in motivation to do well in their studies, that HE was for people like them and that they would fit in well with others at HE. Focus group feedback from learners demonstrated clear, positive, changes in attitudes and behaviour.
 
-Learners feedback showed significant increases in thinking about apply to HE and compared to learners became more likely to feel they were fairly likely to apply at Year 2 compared to Year 1, although this was the funding for all learners, not just DANCOP learners. Teachers who completed the survey suggested that there had been increases in the number of learners who were now more likely to consider FE and HE.
+Learners feedback showed significant increases in thinking about apply to HE and compared to learners became more likely to feel they were fairly likely to apply at Year 2 compared to Year 1, although this was the finding for all learners, not just DANCOP learners. Teachers who completed the survey suggested that there had been increases in the number of learners who were now more likely to consider FE and HE.
 
 **Have learners increased knowledge of career options, pathways and progressing to HE?**
 
@@ -10354,7 +10354,7 @@ Innovations and Partner Group
 
 ### Interview/Questionnaire Questions for Teachers (and HE Progression Officers –not yet implemented)
 
-1.  How were you approaches and encouraged to take up DANCOP activities?
+1.  How were you approached and encouraged to take up DANCOP activities?
 
 2.  What is your rationale for engaging with DANCOP activities? Does it align with school strategy/careers strategy etc)
 
