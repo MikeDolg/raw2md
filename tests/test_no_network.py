@@ -12,9 +12,11 @@ from conftest import make_run_config
 from test_engines import _install_fake_engine, _make_fake_engine, _make_pdf
 
 from raw2md import paths
+from raw2md.cli import main
 from raw2md.engines import BundledEngine, ConvertOptions, EngineRegistry, PandocEngine
 from raw2md.pipeline import FileResult, Outcome, RunContext, process_file
 from raw2md.queue import QueueItem
+from raw2md.settings import default_settings_text
 
 
 class NetworkAttemptError(AssertionError):
@@ -73,6 +75,34 @@ def test_pdf_conversion_opens_no_connection(tmp_path: Path) -> None:
         result = _run(source, EngineRegistry([BundledEngine(tmp_path)]))
 
     assert result.outcome is Outcome.OK
+    assert (tmp_path / "doc.md").is_file()
+
+
+@pytest.mark.usefixtures("no_network")
+def test_a_cli_run_without_llm_options_starts_no_provider(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every shipped route is ready, so only the absent options keep it local."""
+    (home / ".raw2md").mkdir(exist_ok=True)
+    (home / ".raw2md" / "settings.json").write_text(
+        default_settings_text(), encoding="utf-8"
+    )
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError(f"an LLM provider started: {args!r}")
+
+    monkeypatch.setattr("raw2md.orchestrator.build_provider", refuse)
+    monkeypatch.setattr("raw2md.llm.process.spawn", refuse)
+    source = tmp_path / "doc.pdf"
+    _make_pdf(source, pages=1, text="A plain paragraph of invented text.")
+    fake = _make_fake_engine(body="A plain paragraph of invented text.\n")
+
+    with _install_fake_engine(fake):
+        code = main([str(source), "--no-log-file"])
+
+    assert code == 0
     assert (tmp_path / "doc.md").is_file()
 
 

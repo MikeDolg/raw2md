@@ -16,12 +16,15 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
+import socket
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from raw2md import paths
 from raw2md.cleaner import clean
+from raw2md.engines import weights
 from raw2md.exit_codes import ExitCode
 from raw2md.header import ResultStatus
 from raw2md.mdtext.links import HTML_IMG_RE
@@ -324,6 +327,34 @@ def test_pdf_born_digital_roundtrip_contract(home: Path, fixture: str) -> None:
     _require_tools(engine=True, xelatex=True)
     result = run_roundtrip(CORPUS_DIR / f"{fixture}.md", "pdf", home / "work")
     _assert_born_digital_pdf_structure(result)
+
+
+def test_pdf_conversion_on_the_real_engine_opens_no_connection(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With its weights in place, the engine converts a PDF offline.
+
+    A library may catch the refusal and fall back, so each attempt is also
+    recorded and the list must stay empty.
+    """
+    _require_tools(engine=True, xelatex=True)
+    weights_dir = paths.models_dir()
+    missing = weights.missing_files(weights_dir)
+    if missing:
+        weights.fetch(weights_dir, missing)
+    attempts: list[object] = []
+
+    def refuse(self: socket.socket, address: object) -> None:
+        attempts.append(address)
+        raise OSError(f"network is off in this test: {address!r}")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+
+    result = run_roundtrip(CORPUS_DIR / "mixed.md", "pdf", home / "work")
+
+    _assert_born_digital_pdf_structure(result)
+    assert attempts == []
 
 
 def test_pdf_source_filename_with_space_encodes_media_link(home: Path) -> None:
