@@ -31,11 +31,14 @@ concurrency:
 jobs:
   install:
     # `uv tool install` reads no lock file, so a dependency upgrade breaks a
-    # user here first. DOCX converts in a second without a GPU or models.
+    # user here first. DOCX converts in a second without a GPU or models. The
+    # floor and the ceiling of requires-python: the fast layer in CI skips
+    # torch, so only this job installs its wheel for each end of the range.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+        python: ["3.11", "3.15"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -47,7 +50,7 @@ jobs:
       - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
         with:
           enable-cache: true
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
 
       - name: Ensure pandoc
         # The docx target needs pandoc 3.1.9+; the Ubuntu 24.04 package is
@@ -119,7 +122,8 @@ jobs:
 
   pdf:
     # raw2md-engine on a CPU runner, one platform only: gigabytes of models and
-    # minutes of inference. Proves the required engine runs without a GPU.
+    # minutes of inference. Proves the required engine runs without a GPU. On the
+    # ceiling of requires-python, because the newest Python gets wheels last.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -131,7 +135,7 @@ jobs:
       - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # v8.3.0
         with:
           enable-cache: true
-          python-version: "3.12"
+          python-version: "3.15"
 
       # The engine weights folder; bump the key suffix to refresh it.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
