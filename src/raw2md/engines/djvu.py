@@ -14,7 +14,6 @@ import logging
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import replace
@@ -30,6 +29,7 @@ from raw2md.engines.base import (
 )
 from raw2md.engines.bundled import BundledEngine
 from raw2md.header import ConversionMethod
+from raw2md.temp import work_dir
 
 _logger = logging.getLogger("raw2md")
 
@@ -57,6 +57,8 @@ _PAGE_TIFF_TEMPLATE: str = "page%04d.tiff"
 _PAGE_TIFF_GLOB: str = "page*.tiff"
 _PAGE_NUMBER_RE = re.compile(r"\d+")
 
+_WORK_PREFIX: str = "raw2md_djvu_"
+
 # Fixed, so a non-ASCII source still yields an ASCII path.
 _ASSEMBLED_PDF_NAME: str = "assembled.pdf"
 
@@ -75,11 +77,7 @@ def djvu_to_pdf(
     failure rather than a batch abort. `on_phase` receives the page groups.
     """
     try:
-        temp_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(
-            prefix="raw2md_djvu_", dir=temp_root
-        ) as tmp_str:
-            tmp = Path(tmp_str)
+        with work_dir(temp_root, _WORK_PREFIX) as tmp:
             resolved = source.resolve()
             if str(resolved).isascii():
                 work_source = resolved
@@ -97,9 +95,8 @@ def djvu_to_pdf(
 
 def djvu_to_pdf_bytes(source: Path, temp_root: Path) -> bytes:
     """Convert a .djvu to PDF and return its bytes."""
-    temp_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="raw2md_djvu_", dir=temp_root) as tmp_str:
-        dest = Path(tmp_str) / "source.pdf"
+    with work_dir(temp_root, _WORK_PREFIX) as tmp:
+        dest = tmp / "source.pdf"
         djvu_to_pdf(source, dest, temp_root)
         return dest.read_bytes()
 
@@ -308,14 +305,7 @@ class DjvuEngine(Engine):
             if options.scratch_dir is not None:
                 pdf_dir = options.scratch_dir
             else:
-                self._temp_root.mkdir(parents=True, exist_ok=True)
-                pdf_dir = Path(
-                    stack.enter_context(
-                        tempfile.TemporaryDirectory(
-                            prefix="raw2md_djvu_", dir=self._temp_root
-                        )
-                    )
-                )
+                pdf_dir = stack.enter_context(work_dir(self._temp_root, _WORK_PREFIX))
             pdf_path = pdf_dir / _ASSEMBLED_PDF_NAME
             djvu_to_pdf(source, pdf_path, self._temp_root, on_phase=options.on_phase)
             result = self._bundled.convert(pdf_path, media_dir, options)

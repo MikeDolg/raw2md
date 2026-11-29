@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -484,6 +484,112 @@ def test_temp_path_error_fails_fast(
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", boom)
     code = run(make_run_config(src))
     assert code == int(ExitCode.MISSING_DEPENDENCY)
+
+
+def _registry_in_run_folder(
+    seen: list[Path], engine: Engine
+) -> Callable[..., EngineRegistry]:
+    """A registry builder that records the temp root it receives."""
+
+    def fake_build(
+        config: RunConfig, temp_root: Path, log_stream: object, **_kwargs: object
+    ) -> EngineRegistry:
+        seen.append(temp_root)
+        assert (temp_root / "run.lock").is_file()
+        return registry_for(engine)
+
+    return fake_build
+
+
+def _stopped_run_folder(root: Path) -> Path:
+    folder = root / "run-stopped"
+    folder.mkdir()
+    lock = RunLock(folder / "run.lock")
+    lock.acquire()
+    lock.release()
+    return folder
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_run_works_in_its_own_folder_and_clears_the_stale_ones(
+    home: Path, monkeypatch: pytest.MonkeyPatch, fail: bool
+) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    root = home / "tmp"
+    root.mkdir()
+    stopped = _stopped_run_folder(root)
+    old_layout = root / "raw2md_engine_ab12"
+    old_layout.mkdir()
+    seen: list[Path] = []
+    monkeypatch.setattr(
+        "raw2md.orchestrator.build_default_registry",
+        _registry_in_run_folder(seen, StubEngine(fail=fail)),
+    )
+    monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
+    code = run(make_run_config(src))
+    expected = ExitCode.CONVERSION_ERROR if fail else ExitCode.SUCCESS
+    assert code == int(expected)
+    assert len(seen) == 1
+    assert seen[0].parent == root
+    assert seen[0].name.startswith("run-")
+    assert list(root.iterdir()) == []
+    assert not stopped.exists()
+    assert not old_layout.exists()
+
+
+def test_resume_works_in_its_own_folder(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    save_queue(
+        Queue(
+            params=make_run_config(src),
+            items=(QueueItem(source=src, include_extension=False),),
+        )
+    )
+    root = home / "tmp"
+    root.mkdir()
+    seen: list[Path] = []
+    monkeypatch.setattr(
+        "raw2md.orchestrator.build_default_registry",
+        _registry_in_run_folder(seen, StubEngine()),
+    )
+    monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
+    assert run_resume() == int(ExitCode.SUCCESS)
+    assert len(seen) == 1
+    assert seen[0].parent == root
+    assert list(root.iterdir()) == []
+
+
+def test_a_temp_removal_failure_warns_and_the_run_goes_on(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = home / "a.pdf"
+    src.write_bytes(b"x")
+    root = home / "tmp"
+    root.mkdir()
+    old_layout = root / "raw2md_engine_ab12"
+    old_layout.mkdir()
+
+    def refuse(path: Path) -> None:
+        raise PermissionError(13, "access denied", str(path))
+
+    seen: list[Path] = []
+    monkeypatch.setattr("raw2md.temp.shutil.rmtree", refuse)
+    monkeypatch.setattr(
+        "raw2md.orchestrator.build_default_registry",
+        _registry_in_run_folder(seen, StubEngine()),
+    )
+    monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
+    code = run(make_run_config(src))
+    assert code == int(ExitCode.SUCCESS)
+    assert (home / "a.md").exists()
+    err = capsys.readouterr().err
+    assert "could not remove temp folder" in err
+    assert old_layout.name in err
+    assert seen[0].name in err
 
 
 # --- in-place output dir must not clobber the source -----------------------

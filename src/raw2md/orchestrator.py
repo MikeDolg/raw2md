@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -50,7 +51,7 @@ from raw2md.settings import (
     load_settings,
     resolve_log_file,
 )
-from raw2md.temp import TempPathError, select_temp_root
+from raw2md.temp import TempPathError, clear_root, run_folder, select_temp_root
 
 _logger = logging.getLogger("raw2md")
 
@@ -156,22 +157,25 @@ def _run_locked(
     *,
     single_file: bool,
 ) -> int:
-    ctx = _start_context(config, registry, log_stream, run_settings, resume=False)
-    if ctx is None:
-        return int(ExitCode.MISSING_DEPENDENCY)
-    supported = ctx.registry.extensions() | {_MD_EXTENSION}
-    try:
-        queue = build_queue(config, supported)
-    except QueueError as exc:
-        _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
-        return int(ExitCode.ARGUMENT_ERROR)
-    try:
-        save_queue(queue)
-    except OSError as exc:
-        # No run without the queue that makes it resumable.
-        _logger.error("could not save queue: %s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
-        return int(ExitCode.MISSING_DEPENDENCY)
-    return _process_and_finish(ctx, queue, single_file=single_file)
+    with ExitStack() as cleanup:
+        ctx = _start_context(
+            config, registry, log_stream, run_settings, cleanup, resume=False
+        )
+        if ctx is None:
+            return int(ExitCode.MISSING_DEPENDENCY)
+        supported = ctx.registry.extensions() | {_MD_EXTENSION}
+        try:
+            queue = build_queue(config, supported)
+        except QueueError as exc:
+            _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
+            return int(ExitCode.ARGUMENT_ERROR)
+        try:
+            save_queue(queue)
+        except OSError as exc:
+            # No run without the queue that makes it resumable.
+            _logger.error("could not save queue: %s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
+            return int(ExitCode.MISSING_DEPENDENCY)
+        return _process_and_finish(ctx, queue, single_file=single_file)
 
 
 def run_resume(*, registry: EngineRegistry | None = None) -> int:
@@ -194,10 +198,13 @@ def _resume_locked(registry: EngineRegistry | None) -> int:
     # Before any file, as in `run`.
     single_file = config.input_path.is_file()
     run_settings, log_stream = _open_run(config)
-    ctx = _start_context(config, registry, log_stream, run_settings, resume=True)
-    if ctx is None:
-        return int(ExitCode.MISSING_DEPENDENCY)
-    return _process_and_finish(ctx, queue, single_file=single_file)
+    with ExitStack() as cleanup:
+        ctx = _start_context(
+            config, registry, log_stream, run_settings, cleanup, resume=True
+        )
+        if ctx is None:
+            return int(ExitCode.MISSING_DEPENDENCY)
+        return _process_and_finish(ctx, queue, single_file=single_file)
 
 
 def _under_lock(body: Callable[[], int]) -> int:
@@ -422,13 +429,15 @@ def _start_context(
     registry: EngineRegistry | None,
     log_stream: TextIO | None,
     run_settings: _RunSettings,
+    cleanup: ExitStack,
     *,
     resume: bool,
 ) -> RunContext | None:
     """Resolve the LLM operations and the engines into the run context.
 
     None means the run cannot start, and the cause is logged. The default
-    registry is built only when none is given, and only it needs a temp root.
+    registry is built only when none is given, and only it needs a temp root:
+    the run's own folder, which `cleanup` closes when the run ends.
     """
     settings = run_settings.settings
     temp_root: Path | None = None
@@ -438,7 +447,9 @@ def _start_context(
         inspection = _resolve_inspection(config, providers, run_settings)
         ocr = _resolve_ocr(config, providers, run_settings)
         if registry is None:
-            temp_root = select_temp_root()
+            root = select_temp_root()
+            clear_root(root)
+            temp_root = cleanup.enter_context(run_folder(root))
             registry = build_default_registry(
                 config,
                 temp_root,

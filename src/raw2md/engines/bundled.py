@@ -40,6 +40,7 @@ from raw2md.header import DEFAULT_ENGINE, ConversionMethod
 from raw2md.keywords import default_keywords
 from raw2md.mdtext.pages import page_mark
 from raw2md.progress import capture_engine_output
+from raw2md.temp import remove_tree
 
 # The tail of the engine's `{<page-id>}<separator>` line. The default separator
 # (dashes) reads as a thematic break the body may carry itself.
@@ -251,7 +252,7 @@ class BundledEngine(Engine):
         work_dir = Path(tempfile.mkdtemp(prefix="raw2md_engine_", dir=self._temp_root))
         dest = work_dir / f"input{source.suffix.lower()}"
         shutil.copy2(absolute, dest)
-        return dest, lambda: shutil.rmtree(work_dir, ignore_errors=True)
+        return dest, lambda: remove_tree(work_dir)
 
 
 def _converter_config(

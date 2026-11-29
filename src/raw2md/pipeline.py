@@ -16,7 +16,6 @@ import logging
 import os
 import re
 import shutil
-import tempfile
 from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
@@ -91,6 +90,7 @@ from raw2md.queue import (
 )
 from raw2md.source_outline import SourceOutline
 from raw2md.source_text import SourceText
+from raw2md.temp import work_dir
 
 _logger = logging.getLogger("raw2md")
 
@@ -454,16 +454,13 @@ def _scratch_dir(ctx: RunContext) -> Iterator[Path | None]:
     """Yield the per-file scratch folder for the engine, or None when unwanted.
 
     Offered only when inspection runs: an assembled scan runs to hundreds of
-    megabytes. Cleanup errors are ignored: the result is already written.
+    megabytes. A cleanup failure is a warning: the result is already written.
     """
     if ctx.inspection is None or ctx.temp_root is None:
         yield None
         return
-    ctx.temp_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix="raw2md_source_", dir=ctx.temp_root, ignore_cleanup_errors=True
-    ) as tmp:
-        yield Path(tmp)
+    with work_dir(ctx.temp_root, "raw2md_source_") as tmp:
+        yield tmp
 
 
 def _process_md(
@@ -658,9 +655,8 @@ def _render_ocr_pages(source: Path, ctx: RunContext) -> Iterator[Iterator[bytes]
         raise ConversionError("no temp path available to assemble the djvu source")
     from raw2md.engines.djvu import djvu_to_pdf
 
-    ctx.temp_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="raw2md_ocr_", dir=ctx.temp_root) as tmp:
-        pdf_path = Path(tmp) / "ocr.pdf"
+    with work_dir(ctx.temp_root, "raw2md_ocr_") as tmp:
+        pdf_path = tmp / "ocr.pdf"
         djvu_to_pdf(source, pdf_path, ctx.temp_root)
         with closing(_safe_render(pdfium.render_pages(pdf_path), source)) as pages:
             yield pages
