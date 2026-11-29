@@ -15,6 +15,7 @@ import pytest
 from raw2md.cleaner import CleanOptions, clean, clean_in_place
 from raw2md.cleaning import drop_contents_continuation_headings, printed_outline
 from raw2md.cleaning.headings import (
+    _contents_entry,
     _level_vote_occurrences,
     _vote_groups,
     close_section_level_gaps,
@@ -874,6 +875,28 @@ def test_a_contents_entry_with_its_page_number_stays_out_of_the_vote() -> None:
         "## Introduction\n\nA\n\n### Introduction.\n\nB\n\n#### Introduction 5\n\nC\n"
     )
     assert _vote_titles(text) == [["Introduction", "Introduction."]]
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        ["", ""],
+        ["", "12"],
+        ["Section " * 30, "4"],
+        ["1.2", "-", "7"],
+        ["Introduction 5", ""],
+    ],
+    ids=["empty", "page-only", "too-long", "no-word", "glued-page"],
+)
+def test_an_unreadable_contents_row_states_no_entry(cells: list[str]) -> None:
+    assert _contents_entry(cells) is None
+
+
+def test_a_contents_row_states_its_title_without_the_page() -> None:
+    entry = _contents_entry(["", "2.1 Pumps", "14"])
+    assert entry is not None
+    assert entry.title == "2.1 Pumps"
+    assert entry.column == 1
 
 
 def test_a_repeated_plate_settles_on_one_level() -> None:

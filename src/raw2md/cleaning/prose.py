@@ -882,9 +882,8 @@ def _rejoin_at(
     gap_idx = skip_hyphen_gap(seg_list, idx + 1)
     if gap_idx is None:
         return None
-    cont_line, cont_protected = seg_list[gap_idx]
-    if cont_protected:
-        return None
+    # `skip_hyphen_gap` stops at a protected zone, so this line is prose.
+    cont_line = seg_list[gap_idx][0]
     merged = _try_rejoin(line, cont_line, body_tokens, spellings, source_text)
     if merged is None:
         return None
@@ -2072,8 +2071,7 @@ def _emphasis_coverage(masked: str, bold_runs: list[re.Match[str]]) -> int:
 def _strip_whole_paragraph_emphasis(line: str) -> str:
     """`line` with a whole-paragraph bold wrap removed, or `line` unchanged."""
     match = _PARAGRAPH_CORE_RE.match(line)
-    if match is None:  # unreachable: the pattern matches any line
-        return line
+    assert match is not None  # the pattern matches any line
     indent, core, trailing = match.groups()
     # A `**` quoted in a code span is shown, not worn; the mask keeps offsets.
     masked = mask_inline_code(core)

@@ -1128,6 +1128,12 @@ def test_empty_table_column_is_dropped() -> None:
     assert clean_in_place(text) == "| A | C |\n|---|---|\n| 1 | 3 |\n| 4 | 6 |\n"
 
 
+def test_empty_last_table_column_is_dropped() -> None:
+    # The dollar-column rule takes an empty inner column, never the last one.
+    text = "| A | B |  |\n|---|---|---|\n| 1 | 2 |  |\n| 4 | 5 |  |\n"
+    assert clean_in_place(text) == "| A | B |\n|---|---|\n| 1 | 2 |\n| 4 | 5 |\n"
+
+
 def test_empty_table_column_drop_keeps_row_indentation() -> None:
     text = "  | A |  | C |\n  |---|---|---|\n  | 1 |  | 3 |\n"
     assert clean_in_place(text) == "  | A | C |\n  |---|---|\n  | 1 | 3 |\n"

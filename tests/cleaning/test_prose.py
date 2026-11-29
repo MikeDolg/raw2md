@@ -657,6 +657,25 @@ def test_a_bold_line_that_is_not_its_own_paragraph_is_left_alone() -> None:
     assert clean_in_place(text) == text
 
 
+_BOLD_SENTENCES = (
+    "The bolts hold the cover in place under every load case. "
+    "The nuts are tightened in a cross pattern to an even torque. "
+    "Each joint is checked again after the first run of the pump."
+)
+
+
+def test_a_bold_paragraph_with_a_long_plain_tail_keeps_its_markers() -> None:
+    # Over nine tenths is bold, but the plain tail is too long to be an island.
+    bold = " ".join([_BOLD_SENTENCES] * 3)
+    text = f"**{bold}** The cover itself stays open for inspection.\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_bold_paragraph_with_an_unpaired_marker_keeps_its_markers() -> None:
+    text = f"**{_BOLD_SENTENCES}** **\n"
+    assert clean_in_place(text) == text
+
+
 def test_whole_paragraph_emphasis_in_a_code_fence_is_kept() -> None:
     text = f"```\n{_BOLD_PARAGRAPH}```\n"
     assert clean_in_place(text) == text
