@@ -202,6 +202,9 @@ def test_every_request_fixes_the_plugin_and_the_provider_preferences(
     body = wire.body()
     assert body["plugins"] == [{"id": "file-parser", "pdf": {"engine": "native"}}]
     assert body["provider"] == {"data_collection": "deny", "require_parameters": True}
+    # No tool reaches the model, so a document cannot make it search or fetch.
+    assert "tools" not in body
+    assert "tool_choice" not in body
     assert "response_format" not in body
     assert "temperature" not in body
 
@@ -488,6 +491,25 @@ def test_an_error_status_maps_onto_the_typed_family(
     assert len(wire.requests) == attempts
 
 
+def test_a_200_body_that_is_not_json_is_a_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wire = _Wire(monkeypatch, lambda request: httpx.Response(200, text="<html>"))
+    with pytest.raises(ProviderError) as info:
+        wire.provider.generate("prompt")
+    assert type(info.value) is ProviderError
+    assert len(wire.requests) == 1
+
+
+def test_an_error_status_with_a_text_body_maps_by_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wire = _Wire(monkeypatch, lambda request: httpx.Response(502, text="bad gateway"))
+    with pytest.raises(TransientError):
+        wire.provider.generate("prompt")
+    assert len(wire.requests) == 3
+
+
 def test_a_200_body_with_only_an_error_maps_by_its_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -584,6 +606,15 @@ def test_retry_after_reads_an_http_date() -> None:
     later = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=30)
     wait = _retry_after(
         httpx.Headers({"Retry-After": format_datetime(later, usegmt=True)})
+    )
+    assert wait is not None
+    assert 25.0 <= wait <= 30.0
+
+
+def test_retry_after_reads_an_http_date_without_a_zone_as_utc() -> None:
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=30)
+    wait = _retry_after(
+        httpx.Headers({"Retry-After": later.strftime("%a, %d %b %Y %H:%M:%S")})
     )
     assert wait is not None
     assert 25.0 <= wait <= 30.0

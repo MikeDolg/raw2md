@@ -346,6 +346,20 @@ def test_request_folder_is_deleted_after_a_failure(
     assert not fake.folder.exists()
 
 
+def test_a_folder_that_stays_is_logged_and_the_reply_kept(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(folder: Path) -> None:
+        raise OSError("in use")
+
+    fake = _FakeCodex()
+    _install(monkeypatch, fake)
+    monkeypatch.setattr("raw2md.llm.codex.shutil.rmtree", refuse)
+    with caplog.at_level(logging.WARNING, logger="raw2md"):
+        assert CodexCliProvider(codex_model()).generate("p") == "fixed text"
+    assert "could not delete the temporary folder" in caplog.text
+
+
 # --- Reply schema ------------------------------------------------------------
 
 
@@ -377,6 +391,11 @@ def test_schema_file_closes_every_object(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_strict_schema_keeps_a_stated_additional_properties() -> None:
     schema = {"type": "object", "additionalProperties": {"type": "string"}}
     assert strict_schema(schema) == schema
+
+
+def test_strict_schema_closes_an_object_among_listed_types() -> None:
+    schema = {"type": ["object", "null"], "properties": {}}
+    assert strict_schema(schema)["additionalProperties"] is False
 
 
 def test_strict_schema_leaves_non_object_nodes_alone() -> None:
@@ -442,11 +461,32 @@ def test_other_error_is_logged_and_the_reply_kept(
     ]
 
 
-def test_unreadable_event_fails_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _FakeCodex(stdout="not an event\n")
+@pytest.mark.parametrize("line", ["not an event", "[1, 2]", '"text"'])
+def test_unreadable_event_fails_the_request(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    fake = _FakeCodex(stdout=_jsonl(_CODE_MODE_ITEM) + line + "\n")
     _install(monkeypatch, fake)
     with pytest.raises(ProviderError, match="unreadable event"):
         CodexCliProvider(codex_model()).generate("p")
+
+
+def test_blank_event_lines_are_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeCodex(stdout="\n" + _jsonl(_CODE_MODE_ITEM) + "  \n")
+    _install(monkeypatch, fake)
+    assert CodexCliProvider(codex_model()).generate("p") == "fixed text"
+
+
+def test_items_and_failures_without_a_message_are_not_errors(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    message = {"type": "item.completed", "item": {"type": "agent_message"}}
+    failed = {"type": "turn.failed", "error": "no detail"}
+    fake = _FakeCodex(stdout=_jsonl(message, failed))
+    _install(monkeypatch, fake)
+    with caplog.at_level(logging.WARNING, logger="raw2md"):
+        assert CodexCliProvider(codex_model()).generate("p") == "fixed text"
+    assert caplog.records == []
 
 
 def test_empty_reply_reports_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -552,6 +592,14 @@ def test_missing_binary_is_a_provider_error(monkeypatch: pytest.MonkeyPatch) -> 
     _install(monkeypatch, fake)
     with pytest.raises(ProviderError, match="cannot run"):
         CodexCliProvider(codex_model()).generate("p")
+
+
+def test_no_command_is_a_provider_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeCodex()
+    _install(monkeypatch, fake)
+    with pytest.raises(ProviderError, match="no cli command"):
+        CodexCliProvider(codex_model(command=None)).generate("p")
+    assert fake.calls == []
 
 
 def test_default_timeout_without_a_setting(monkeypatch: pytest.MonkeyPatch) -> None:
