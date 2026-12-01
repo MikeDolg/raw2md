@@ -577,6 +577,8 @@ def test_a_temp_removal_failure_warns_and_the_run_goes_on(
         raise PermissionError(13, "access denied", str(path))
 
     seen: list[Path] = []
+    # A narrow console wraps the long temp path inside a folder name.
+    monkeypatch.setenv("COLUMNS", "1000")
     monkeypatch.setattr("raw2md.temp.shutil.rmtree", refuse)
     monkeypatch.setattr(
         "raw2md.orchestrator.build_default_registry",
