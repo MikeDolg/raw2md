@@ -8,7 +8,9 @@ reaches the log: it would bury the records.
 
 The console wraps each record to the terminal width, colors it on a tty
 (honoring NO_COLOR), and drops tracebacks, which go to the file only. All
-records go through the "raw2md" logger, not the root logger.
+records go through the "raw2md" logger, not the root logger. A record about
+a queued file starts with its place in the queue, `[i/N]`, whichever thread
+or process wrote it.
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ import os
 import re
 import sys
 import textwrap
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
@@ -35,11 +40,19 @@ _OLD_LOG_PATTERN = re.compile(
 )
 # Records held before the lock; a run logs far fewer.
 _BUFFER_CAPACITY = 100_000
-_CONSOLE_FORMAT = "%(levelname)s: %(message)s"
-_FILE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+_CONSOLE_FORMAT = "%(levelname)s: %(file_place)s%(message)s"
+_FILE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(file_place)s%(message)s"
 
 # LogRecord attribute that marks an INFO record for the console.
 _SCREEN_ATTR = "screen"
+
+# LogRecord attribute with the `[i/N] ` prefix of the file, or "".
+_PLACE_ATTR = "file_place"
+
+# The place in the queue of the file this context works on: `(index, total)`.
+_file_place: ContextVar[tuple[int, int] | None] = ContextVar(
+    "raw2md_file_place", default=None
+)
 
 # When neither COLUMNS nor the stream answers (output redirected).
 _FALLBACK_TERMINAL_WIDTH = 80
@@ -81,6 +94,35 @@ def _level_color(levelno: int) -> str | None:
 def screen_info(logger: logging.Logger, msg: str, *args: object) -> None:
     """Log an INFO record that also reaches the console."""
     logger.info(msg, *args, extra={_SCREEN_ATTR: True})
+
+
+@contextmanager
+def file_place(index: int, total: int) -> Iterator[None]:
+    """Prefix each record of this context with `[index/total]`.
+
+    A new thread starts without the place; a thread that works for a file
+    enters the place itself.
+    """
+    token = _file_place.set((index, total))
+    try:
+        yield
+    finally:
+        _file_place.reset(token)
+
+
+class FilePlaceFilter(logging.Filter):
+    """Stamps the `[i/N] ` prefix of the current file on a record, once.
+
+    It runs in the thread that emits the record, so a record that waits in the
+    buffer keeps the place it was written under.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, _PLACE_ATTR):
+            place = _file_place.get()
+            prefix = f"[{place[0]}/{place[1]}] " if place is not None else ""
+            setattr(record, _PLACE_ATTR, prefix)
+        return True
 
 
 class _ConsoleFilter(logging.Filter):
@@ -192,12 +234,15 @@ def setup_logging(log_file: bool) -> TextIO | None:
 
     console = _TqdmStreamHandler(sys.stderr)
     console.setLevel(logging.INFO)
+    console.addFilter(FilePlaceFilter())
     console.addFilter(_ConsoleFilter())
     console.setFormatter(_ConsoleFormatter(_CONSOLE_FORMAT))
     logger.addHandler(console)
 
     if log_file:
-        logger.addHandler(_LogBuffer())
+        buffer = _LogBuffer()
+        buffer.addFilter(FilePlaceFilter())
+        logger.addHandler(buffer)
     return None
 
 
@@ -248,6 +293,7 @@ def attach_log_file(keep: int) -> None:
     # FileHandler closes its file on close(), so reconfiguring leaks nothing.
     file_handler = logging.FileHandler(log_path, mode="w", encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
+    file_handler.addFilter(FilePlaceFilter())
     file_handler.setFormatter(logging.Formatter(_FILE_FORMAT))
     logger.addHandler(file_handler)
     buffer.setTarget(file_handler)

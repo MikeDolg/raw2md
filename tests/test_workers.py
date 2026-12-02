@@ -12,20 +12,22 @@ import json
 import multiprocessing
 import os
 import re
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from conftest import make_run_config
-from worker_fakes import ASSEMBLED_PDF, fake_registry
+from worker_fakes import ASSEMBLED_PDF, fake_registry, started_marker
 
+from raw2md.config import RunConfig
 from raw2md.exit_codes import ExitCode
 from raw2md.llm import MediaPart
 from raw2md.llm.base import Availability, Part, Provider
 from raw2md.llm.inspection.common import InspectOperation
-from raw2md.orchestrator import run
+from raw2md.orchestrator import _process_all, run
 from raw2md.pipeline import Outcome, RunContext, process_file
-from raw2md.queue import QueueItem
+from raw2md.queue import Queue, QueueItem
 from raw2md.settings import ModelConfig
 from raw2md.workers import ProcessPool, WorkerSpec
 
@@ -77,7 +79,8 @@ def test_an_engine_failure_in_the_worker_is_a_conversion_error(
 
     assert code == int(ExitCode.CONVERSION_ERROR)
     assert not (home / "fail.md").exists()
-    assert "ERROR raw2md: failed fail.pdf: fake failure: fail.pdf" in _log_text(home)
+    log = _log_text(home)
+    assert "ERROR raw2md: [1/1] failed fail.pdf: fake failure: fail.pdf" in log
 
 
 def test_an_unexpected_worker_error_logs_its_traceback_to_the_file_only(
@@ -119,10 +122,30 @@ def test_a_worker_that_ends_fails_its_file_and_a_new_one_converts_the_next(
     assert multiprocessing.active_children() == []
 
 
-class _RecordingProvider(Provider):
-    """Answers every inspection request with no edits and keeps its parts."""
+def test_worker_records_carry_the_place_of_their_file(
+    home: Path, fake_workers: None
+) -> None:
+    folder = home / "in"
+    folder.mkdir()
+    (folder / "a.pdf").write_bytes(_PDF_STUB)
+    (folder / "b.pdf").write_bytes(_PDF_STUB)
 
-    def __init__(self) -> None:
+    code = run(make_run_config(folder, log_file=True))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert "INFO raw2md: [1/2] fake engine read a.pdf" in log
+    assert "INFO raw2md: [2/2] fake engine read b.pdf" in log
+    assert "DEBUG raw2md.progress: [2/2] b.pdf: conversion, fake phase 1/2" in log
+
+
+class _RecordingProvider(Provider):
+    """Answers every inspection request with no edits and keeps its parts.
+
+    With `wait_for`, a request first waits up to a few seconds for that file.
+    """
+
+    def __init__(self, wait_for: Path | None = None) -> None:
         super().__init__(
             ModelConfig(
                 access="claude_cli",
@@ -135,13 +158,71 @@ class _RecordingProvider(Provider):
             )
         )
         self.parts: list[tuple[Part, ...]] = []
+        self._wait_for = wait_for
+        self.found: list[bool] = []
 
     def available(self) -> Availability:
         return Availability(True)
 
     def generate(self, prompt: str, parts: Sequence[Part] = ()) -> str:
         self.parts.append(tuple(parts))
+        if self._wait_for is not None:
+            deadline = time.monotonic() + 30
+            while not self._wait_for.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.found.append(self._wait_for.exists())
         return json.dumps({"edits": []})
+
+
+def _worker_pool(config: RunConfig, temp_root: Path) -> ProcessPool:
+    return ProcessPool(
+        WorkerSpec(
+            config=config,
+            temp_root=temp_root,
+            recognition_batch_size=None,
+            caption_labels=(),
+            registry_factory=fake_registry,
+        )
+    )
+
+
+def test_the_worker_converts_the_next_file_while_the_main_line_holds_one(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "in"
+    folder.mkdir()
+    first, second = folder / "a.pdf", folder / "b.pdf"
+    first.write_bytes(_PDF_STUB)
+    second.write_bytes(_PDF_STUB)
+    config = make_run_config(folder, llm_inspection="insp")
+    # The inspection of the first file waits for the second conversion.
+    provider = _RecordingProvider(wait_for=started_marker(second))
+    pool = _worker_pool(config, tmp_path / "tmp")
+    queue = Queue(
+        params=config,
+        items=tuple(
+            QueueItem(source=f, include_extension=False) for f in (first, second)
+        ),
+    )
+    try:
+        results = _process_all(
+            RunContext(
+                config=config,
+                registry=pool.registry,
+                pool=pool,
+                progress_stream=io.StringIO(),
+                inspection=InspectOperation(
+                    provider=provider, prompt="INSPECT", model_key="insp"
+                ),
+                temp_root=tmp_path / "tmp",
+            ),
+            queue,
+        )
+    finally:
+        pool.close()
+
+    assert [result.outcome for result in results] == [Outcome.OK, Outcome.OK]
+    assert provider.found[0]
 
 
 def test_the_scratch_folder_outlives_the_conversion_in_the_worker(
@@ -153,15 +234,7 @@ def test_the_scratch_folder_outlives_the_conversion_in_the_worker(
     temp_root = tmp_path / "tmp"
     config = make_run_config(src, llm_inspection="insp")
     provider = _RecordingProvider()
-    pool = ProcessPool(
-        WorkerSpec(
-            config=config,
-            temp_root=temp_root,
-            recognition_batch_size=None,
-            caption_labels=(),
-            registry_factory=fake_registry,
-        )
-    )
+    pool = _worker_pool(config, temp_root)
     try:
         result = process_file(
             QueueItem(source=src, include_extension=False),

@@ -8,15 +8,18 @@ on success.
 `--skip-existing` asks whether the result name holds a finished result
 (`has_finished_result`); resume asks whether this very source was finished,
 by `source_hash` (`is_complete`). `is_unfinished` finds the `in_progress`
-stub of an interrupted file. The supported extensions are injected, so the
-queue does not import the engines.
+stub of an interrupted file. The supported extensions and the page counter
+are injected, so the queue does not import the engines.
+
+The largest work for the engine goes first, so that a long conversion does
+not start last and leave the run waiting for it alone.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -99,10 +102,10 @@ def _is_in_place(input_dir: Path, output_dir: Path | None) -> bool:
 def _discover_sources(
     input_path: Path, supported: frozenset[str], output_dir: Path | None
 ) -> list[Path]:
-    """Resolve INPUT to the ordered list of files to queue.
+    """Resolve INPUT to the list of files to queue.
 
     A named file is always queued; its format is judged at conversion. A
-    folder is scanned without recursion and sorted by name. In place, an md
+    folder is scanned without recursion. In place, an md
     with raw2md's own header is a prior result and is skipped. A folder that
     yields nothing gets a warning: the run succeeds either way.
     """
@@ -131,8 +134,7 @@ def _discover_sources(
                 unsupported,
                 earlier_results,
             )
-        # The same order on case-sensitive and case-insensitive disks.
-        return sorted(matches, key=lambda p: (p.name.lower(), p.name))
+        return matches
     raise QueueError(f"input path does not exist: {input_path}")
 
 
@@ -242,13 +244,47 @@ def is_unfinished(target: OutputTarget, source_hash: str) -> bool:
     )
 
 
-def build_queue(config: RunConfig, supported_extensions: frozenset[str]) -> Queue:
-    """Build the whole queue up front from INPUT.
+def _work_order(
+    sources: list[Path], page_count: Callable[[Path], int | None]
+) -> list[Path]:
+    """Sources with a page count first, most pages first; the rest by size.
 
+    A file without a count (docx, md, an unreadable pdf) follows, largest
+    first. A tie goes by name, the same on case-sensitive and
+    case-insensitive disks.
+    """
+
+    def key(path: Path) -> tuple[int, int, str, str]:
+        name = (path.name.lower(), path.name)
+        pages = page_count(path)
+        if pages is not None:
+            return (0, -pages, *name)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        return (1, -size, *name)
+
+    return sorted(sources, key=key)
+
+
+def _no_page_count(_: Path) -> int | None:
+    return None
+
+
+def build_queue(
+    config: RunConfig,
+    supported_extensions: frozenset[str],
+    page_count: Callable[[Path], int | None] = _no_page_count,
+) -> Queue:
+    """Build the whole queue up front from INPUT, in the order of work.
+
+    `page_count` gives the pages of a source, or None when it has no count.
     `--skip-existing` drops its files here, so the bar total is exact.
     """
-    sources = _discover_sources(
-        config.input_path, supported_extensions, config.output_dir
+    sources = _work_order(
+        _discover_sources(config.input_path, supported_extensions, config.output_dir),
+        page_count,
     )
     items = _resolve_items(sources, config.output_dir)
     if config.skip_existing:

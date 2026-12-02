@@ -194,11 +194,14 @@ def _page_number(tiff_path: Path) -> int:
     return int(match.group()) if match is not None else 0
 
 
-def page_count(source: Path) -> int | None:
+def page_count(source: Path, *, quiet: bool = False) -> int | None:
     """Number of pages in the DjVu per djvused, or None when it cannot be read.
 
-    djvused is optional: without it the route renders in one call.
+    djvused is optional: without it the route renders in one call. `quiet`
+    logs a failure at DEBUG: a caller that only orders files has no warning
+    to give.
     """
+    warn = _logger.debug if quiet else _logger.warning
     try:
         result = subprocess.run(
             ["djvused", "-e", "n", str(source)],
@@ -207,11 +210,11 @@ def page_count(source: Path) -> int | None:
             timeout=_DJVUSED_TIMEOUT_S,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
-        _logger.warning("djvused could not count pages of %s: %s", source.name, exc)
+        warn("djvused could not count pages of %s: %s", source.name, exc)
         return None
     if result.returncode != 0:
         stderr = condense_process_output(result.stderr.decode(errors="replace").strip())
-        _logger.warning(
+        warn(
             "djvused failed (code %s) on %s: %s", result.returncode, source.name, stderr
         )
         return None
@@ -221,7 +224,7 @@ def page_count(source: Path) -> int | None:
         if line.strip()
     ]
     if not lines or not lines[-1].isdigit() or int(lines[-1]) < 1:
-        _logger.warning("djvused reported no page count for %s", source.name)
+        warn("djvused reported no page count for %s", source.name)
         return None
     return int(lines[-1])
 

@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from raw2md.logging_setup import setup_logging
+from raw2md.logging_setup import FilePlaceFilter, file_place, setup_logging
 from raw2md.progress import (
     STAGE_NAMES,
     BatchProgress,
@@ -422,9 +422,11 @@ class _RecordWaiter(logging.Handler):
         super().__init__(logging.DEBUG)
         self._count = count
         self.messages: list[str] = []
+        self.records: list[logging.LogRecord] = []
         self.reached = threading.Event()
 
     def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
         self.messages.append(record.getMessage())
         if len(self.messages) >= self._count:
             self.reached.set()
@@ -444,32 +446,22 @@ def test_format_elapsed(seconds: float, text: str) -> None:
     assert _format_elapsed(seconds) == text
 
 
-def test_progress_log_records_stage_and_phase_with_place(
+def test_progress_log_records_stage_and_phase(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     clock = [1000.0]
     monkeypatch.setattr("raw2md.progress._now", lambda: clock[0])
     caplog.set_level(logging.DEBUG, logger=_PROGRESS_LOGGER)
     buf = io.StringIO()
-    with FileProgress("book.pdf", _BASE_STAGES, file=buf, position=(2, 14)) as fp:
+    with FileProgress("book.pdf", _BASE_STAGES, file=buf) as fp:
         fp.update_stage("conversion")
         clock[0] = 1754.0
         fp.set_phase("OCR 340/1200")
     assert _messages(caplog) == [
-        "[2/14] book.pdf: conversion, 0:00",
-        "[2/14] book.pdf: conversion, OCR 340/1200, 12:34",
+        "book.pdf: conversion, 0:00",
+        "book.pdf: conversion, OCR 340/1200, 12:34",
     ]
     assert all(r.levelno == logging.DEBUG for r in caplog.records)
-
-
-def test_progress_log_without_place(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    monkeypatch.setattr("raw2md.progress._now", lambda: 1000.0)
-    caplog.set_level(logging.DEBUG, logger=_PROGRESS_LOGGER)
-    with FileProgress("book.pdf", _BASE_STAGES, file=io.StringIO()) as fp:
-        fp.update_stage("cleaning")
-    assert _messages(caplog) == ["book.pdf: cleaning, 0:00"]
 
 
 def test_progress_log_skips_a_counter_change_and_a_repeated_stage(
@@ -498,21 +490,26 @@ def test_progress_log_heartbeat_repeats_the_current_phase(
     logger = logging.getLogger(_PROGRESS_LOGGER)
     monkeypatch.setattr(logger, "level", logging.DEBUG)
     waiter = _RecordWaiter(count=4)
+    # The heartbeat thread keeps the place of the file that opened the bar.
+    waiter.addFilter(FilePlaceFilter())
     logger.addHandler(waiter)
     try:
-        with FileProgress(
-            "book.pdf",
-            _BASE_STAGES,
-            file=io.StringIO(),
-            position=(1, 1),
-            heartbeat_interval=0.01,
-        ) as fp:
+        with (
+            file_place(1, 3),
+            FileProgress(
+                "book.pdf",
+                _BASE_STAGES,
+                file=io.StringIO(),
+                heartbeat_interval=0.01,
+            ) as fp,
+        ):
             fp.update_stage("conversion")
             fp.set_phase("OCR 7/9")
             assert waiter.reached.wait(timeout=10)
     finally:
         logger.removeHandler(waiter)
-    assert waiter.messages[-1].startswith("[1/1] book.pdf: conversion, OCR 7/9, ")
+    assert waiter.messages[-1].startswith("book.pdf: conversion, OCR 7/9, ")
+    assert {record.__dict__["file_place"] for record in waiter.records} == {"[1/3] "}
 
 
 def test_progress_heartbeat_stops_at_close() -> None:

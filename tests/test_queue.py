@@ -102,6 +102,37 @@ def test_build_folder_filters_and_sorts(tmp_path: Path) -> None:
     assert [item.source.name for item in queue.items] == ["a.docx", "b.pdf"]
 
 
+def test_build_folder_puts_the_most_pages_first_then_the_largest_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "short.pdf").write_bytes(b"x" * 50)
+    (tmp_path / "long.djvu").write_bytes(b"x")
+    (tmp_path / "small.docx").write_bytes(b"x" * 10)
+    (tmp_path / "large.docx").write_bytes(b"x" * 900)
+    (tmp_path / "unread.pdf").write_bytes(b"x" * 500)
+    (tmp_path / "b.pdf").write_bytes(b"x")
+    (tmp_path / "A.pdf").write_bytes(b"x")
+    (tmp_path / "even.md").write_bytes(b"x" * 10)
+    pages = {"short.pdf": 3, "long.djvu": 700, "b.pdf": 3, "A.pdf": 3}
+
+    queue = build_queue(
+        make_run_config(tmp_path), SUPPORTED, lambda path: pages.get(path.name)
+    )
+
+    # A tie goes by name, whatever the case; a file without a count sorts
+    # by size after every counted one.
+    assert [item.source.name for item in queue.items] == [
+        "long.djvu",
+        "A.pdf",
+        "b.pdf",
+        "short.pdf",
+        "large.docx",
+        "unread.pdf",
+        "even.md",
+        "small.docx",
+    ]
+
+
 def test_build_folder_is_not_recursive(tmp_path: Path) -> None:
     sub = tmp_path / "sub"
     sub.mkdir()
@@ -207,7 +238,7 @@ def test_folder_in_place_excludes_own_results(tmp_path: Path) -> None:
     write_own_header_md(tmp_path / "a.md")
     (tmp_path / "notes.md").write_text("# notes\n", encoding="utf-8")
     queue = build_queue(make_run_config(tmp_path), SUPPORTED)
-    assert [item.source.name for item in queue.items] == ["a.pdf", "notes.md"]
+    assert sorted(item.source.name for item in queue.items) == ["a.pdf", "notes.md"]
 
 
 def test_folder_with_output_dir_keeps_own_header_md(tmp_path: Path) -> None:

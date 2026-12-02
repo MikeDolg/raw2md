@@ -49,8 +49,8 @@ from raw2md.orchestrator import (
 )
 from raw2md.output import resolve_output_target
 from raw2md.paths import keywords_file, queue_file
-from raw2md.pipeline import FileResult, Outcome, RunContext
-from raw2md.pipeline import process_file as _real_process_file
+from raw2md.pipeline import FileResult, Outcome, PreparedFile, RunContext
+from raw2md.pipeline import prepare_file as _real_prepare_file
 from raw2md.prompts import load_prompts as _real_load_prompts
 from raw2md.queue import (
     Queue,
@@ -921,15 +921,15 @@ def test_ctrl_c_prints_summary_for_files_completed_so_far(
     monkeypatch.setattr("raw2md.orchestrator.screen_info", _spy_screen_info(calls))
     processed = {"n": 0}
 
-    def flaky_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
+    def flaky_prepare_file(
+        item: QueueItem, ctx: RunContext
+    ) -> PreparedFile | FileResult:
         if processed["n"] >= 1:
             raise KeyboardInterrupt
         processed["n"] += 1
-        return _real_process_file(item, ctx, position)
+        return _real_prepare_file(item, ctx)
 
-    monkeypatch.setattr("raw2md.orchestrator.process_file", flaky_process_file)
+    monkeypatch.setattr("raw2md.orchestrator.prepare_file", flaky_prepare_file)
     with pytest.raises(KeyboardInterrupt):
         run(make_run_config(folder), registry=registry_for(StubEngine()))
     # The summary reports on an aborted batch too.
@@ -947,17 +947,13 @@ def test_each_file_gets_its_place_in_the_batch(
     folder.mkdir()
     (folder / "a.pdf").write_bytes(b"x")
     (folder / "b.pdf").write_bytes(b"y")
-    positions: list[tuple[int, int] | None] = []
 
-    def capturing_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
-        positions.append(position)
-        return _real_process_file(item, ctx, position)
-
-    monkeypatch.setattr("raw2md.orchestrator.process_file", capturing_process_file)
-    run(make_run_config(folder), registry=registry_for(StubEngine()))
-    assert positions == [(1, 2), (2, 2)]
+    run(make_run_config(folder, log_file=True), registry=registry_for(StubEngine()))
+    log = (home / ".raw2md" / "logs" / "raw2md.log").read_text(encoding="utf-8")
+    assert "INFO raw2md: [1/2] converting a.pdf via" in log
+    assert "INFO raw2md: [2/2] converting b.pdf via" in log
+    # A record about no file has no place.
+    assert "INFO raw2md: raw2md: finished 2 file(s)" in log
 
 
 # --- LLM post-processing startup gate and end-to-end -------------------------
@@ -1749,13 +1745,13 @@ def test_cleaning_witness_bar_from_settings_reaches_the_run_context(
     )
     captured: dict[str, object] = {}
 
-    def capturing_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
+    def capturing_prepare_file(
+        item: QueueItem, ctx: RunContext
+    ) -> PreparedFile | FileResult:
         captured["witness_min"] = ctx.witness_min
-        return _real_process_file(item, ctx, position)
+        return _real_prepare_file(item, ctx)
 
-    monkeypatch.setattr("raw2md.orchestrator.process_file", capturing_process_file)
+    monkeypatch.setattr("raw2md.orchestrator.prepare_file", capturing_prepare_file)
     code = run(make_run_config(src), registry=registry_for(StubEngine()))
     assert code == int(ExitCode.SUCCESS)
     assert captured.get("witness_min") == 5
@@ -1768,13 +1764,13 @@ def test_no_cleaning_section_leaves_the_rules_own_witness_bar(
     src.write_bytes(b"x")
     captured: dict[str, object] = {}
 
-    def capturing_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
+    def capturing_prepare_file(
+        item: QueueItem, ctx: RunContext
+    ) -> PreparedFile | FileResult:
         captured["witness_min"] = ctx.witness_min
-        return _real_process_file(item, ctx, position)
+        return _real_prepare_file(item, ctx)
 
-    monkeypatch.setattr("raw2md.orchestrator.process_file", capturing_process_file)
+    monkeypatch.setattr("raw2md.orchestrator.prepare_file", capturing_prepare_file)
     code = run(make_run_config(src), registry=registry_for(StubEngine()))
     assert code == int(ExitCode.SUCCESS)
     assert captured.get("witness_min") == DEFAULT_WITNESS_MIN
@@ -1807,13 +1803,13 @@ def test_keywords_from_file_reaches_the_run_context(
     (raw2md / "keywords.yaml").write_text(_MINIMAL_KEYWORDS, encoding="utf-8")
     captured: dict[str, object] = {}
 
-    def capturing_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
+    def capturing_prepare_file(
+        item: QueueItem, ctx: RunContext
+    ) -> PreparedFile | FileResult:
         captured["keywords"] = ctx.keywords
-        return _real_process_file(item, ctx, position)
+        return _real_prepare_file(item, ctx)
 
-    monkeypatch.setattr("raw2md.orchestrator.process_file", capturing_process_file)
+    monkeypatch.setattr("raw2md.orchestrator.prepare_file", capturing_prepare_file)
     code = run(make_run_config(src), registry=registry_for(StubEngine()))
     assert code == int(ExitCode.SUCCESS)
     assert captured.get("keywords") == load_keywords(keywords_file())
@@ -1856,13 +1852,13 @@ def test_no_keywords_file_leaves_the_shipped_dictionary(
     src.write_bytes(b"x")
     captured: dict[str, object] = {}
 
-    def capturing_process_file(
-        item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-    ) -> FileResult:
+    def capturing_prepare_file(
+        item: QueueItem, ctx: RunContext
+    ) -> PreparedFile | FileResult:
         captured["keywords"] = ctx.keywords
-        return _real_process_file(item, ctx, position)
+        return _real_prepare_file(item, ctx)
 
-    monkeypatch.setattr("raw2md.orchestrator.process_file", capturing_process_file)
+    monkeypatch.setattr("raw2md.orchestrator.prepare_file", capturing_prepare_file)
     code = run(make_run_config(src), registry=registry_for(StubEngine()))
     assert code == int(ExitCode.SUCCESS)
     assert captured.get("keywords") == default_keywords()

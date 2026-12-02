@@ -6,9 +6,11 @@ Under `--engine <model>` a pdf or djvu is recognized from page rasters instead
 of through its engine. The engine call goes through a conversion pool, which
 runs it in a worker process; every other stage runs in this one.
 
-`process_file` is the per-file isolation boundary: any failure, typed or
-not, leaves that file without a result, removes its `in_progress` stub, and
-lets the batch continue.
+A file goes in two parts. `prepare_file` checks it, claims its result name,
+and gives the job of its engine; `finish_file` runs the rest once the job
+ended, so the run converts the next file meanwhile. Each part is a per-file
+isolation boundary: any failure, typed or not, leaves that file without a
+result, removes its `in_progress` stub, and lets the batch continue.
 """
 
 from __future__ import annotations
@@ -17,8 +19,8 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Generator, Iterator
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Generator, Iterator
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -91,7 +93,7 @@ from raw2md.queue import (
 from raw2md.source_outline import SourceOutline
 from raw2md.source_text import SourceText
 from raw2md.temp import work_dir
-from raw2md.workers import ConversionJob, ConversionPool, InlinePool
+from raw2md.workers import ConversionJob, ConversionPool, Converted, InlinePool
 
 _logger = logging.getLogger("raw2md")
 
@@ -262,32 +264,103 @@ class _InspectionPass:
         )
 
 
-def process_file(
-    item: QueueItem, ctx: RunContext, position: tuple[int, int] | None = None
-) -> FileResult:
-    """Run one file through the pipeline and return its outcome.
+@dataclass(frozen=True)
+class _EngineStart:
+    """What an engine file carries from its checks to its conversion.
 
-    The one sanctioned broad catch: an unforeseen error is logged with its
-    traceback (file only), the stub is dropped, and the file gets no result.
-    Ctrl+C still stops the run: `KeyboardInterrupt` is not an `Exception`.
-    `position` is `(index, total)` of the file in the batch, for the progress log.
+    `scratch` holds the scratch folder of the engine until the file finishes.
+    """
+
+    method: ConversionMethod
+    source_hash: str
+    job: ConversionJob
+    scratch: ExitStack
+
+
+@dataclass(frozen=True)
+class PreparedFile:
+    """A file past its checks, with its result name claimed.
+
+    `engine` is None for a route that runs whole in `finish_file`: an md input
+    or LLM OCR. `stages` is the route's stage list, conversion first.
+    """
+
+    item: QueueItem
+    target: OutputTarget
+    stages: tuple[str, ...]
+    engine: _EngineStart | None = None
+
+    def close(self) -> None:
+        """Remove the scratch folder; `finish_file` calls it on every exit."""
+        if self.engine is not None:
+            self.engine.scratch.close()
+
+
+def process_file(item: QueueItem, ctx: RunContext) -> FileResult:
+    """Run one file through the pipeline, its conversion included."""
+    prepared = prepare_file(item, ctx)
+    if isinstance(prepared, FileResult):
+        return prepared
+    return finish_file(prepared, ctx)
+
+
+def prepare_file(item: QueueItem, ctx: RunContext) -> PreparedFile | FileResult:
+    """Check one file and claim its result name; a FileResult ends it here.
+
+    The one sanctioned broad catch, as in `finish_file`: an unforeseen error is
+    logged with its traceback (file only), the stub is dropped, and the file
+    gets no result. Ctrl+C still stops the run: `KeyboardInterrupt` is not an
+    `Exception`.
     """
     target = item.output_target(ctx.config.output_dir)
     try:
-        return _dispatch(item, target, ctx, position)
+        return _prepare(item, target, ctx)
     except Exception:
         _logger.exception("failed %s: unexpected error", item.source.name)
         _discard_stub_on_error(target)
         return FileResult(Outcome.NO_RESULT, None)
 
 
-def _dispatch(
-    item: QueueItem,
-    target: OutputTarget,
-    ctx: RunContext,
-    position: tuple[int, int] | None,
+def finish_file(
+    prepared: PreparedFile, ctx: RunContext, converted: Converted | None = None
 ) -> FileResult:
-    """Route one file to its md, OCR, or engine handler."""
+    """Run the rest of a prepared file and write its result.
+
+    `converted` is the ended job of an engine file; None converts it here
+    first. The broad catch is the one of `prepare_file`.
+    """
+    item = prepared.item
+    stages = prepared.stages if converted is None else prepared.stages[1:]
+    try:
+        with FileProgress(item.source.name, stages, file=ctx.progress_stream) as bar:
+            return _run_route(prepared, ctx, bar, converted)
+    except Exception:
+        _logger.exception("failed %s: unexpected error", item.source.name)
+        _discard_stub_on_error(prepared.target)
+        return FileResult(Outcome.NO_RESULT, None)
+    finally:
+        prepared.close()
+
+
+@contextmanager
+def conversion_progress(
+    prepared: PreparedFile, ctx: RunContext
+) -> Iterator[Callable[[str], None]]:
+    """The bar of a conversion that runs while the main line holds another file."""
+    with FileProgress(
+        prepared.item.source.name,
+        prepared.stages[:1],
+        file=ctx.progress_stream,
+        row=1,
+    ) as bar:
+        bar.update_stage(STAGE_NAMES[0])  # conversion
+        yield bar.set_phase
+
+
+def _prepare(
+    item: QueueItem, target: OutputTarget, ctx: RunContext
+) -> PreparedFile | FileResult:
+    """Route one file: an md or OCR file as it is, an engine file with its job."""
     source = item.source
     if not source.exists():
         # Removed since the queue was saved; not a failure.
@@ -299,15 +372,34 @@ def _dispatch(
         if done is not None:
             return FileResult(Outcome.OK, done)
     stages = _route_stage_names(source, ctx)
-    with FileProgress(
-        source.name, stages, file=ctx.progress_stream, position=position
-    ) as bar:
-        suffix = source.suffix.lower()
-        if suffix == _MD_EXTENSION:
+    suffix = source.suffix.lower()
+    if suffix == _MD_EXTENSION or (ctx.ocr is not None and suffix in _OCR_EXTENSIONS):
+        return PreparedFile(item, target, stages)
+    return _prepare_engine(item, target, ctx, stages)
+
+
+def _run_route(
+    prepared: PreparedFile,
+    ctx: RunContext,
+    bar: FileProgress,
+    converted: Converted | None,
+) -> FileResult:
+    item, target, start = prepared.item, prepared.target, prepared.engine
+    if start is None:
+        if item.source.suffix.lower() == _MD_EXTENSION:
             return _process_md(item, target, ctx, bar)
-        if ctx.ocr is not None and suffix in _OCR_EXTENSIONS:
-            return _process_ocr(item, target, ctx, bar)
-        return _process_engine(item, target, ctx, bar)
+        return _process_ocr(item, target, ctx, bar)
+    if converted is None:
+        bar.update_stage(STAGE_NAMES[0])  # conversion
+        converted = _convert_here(start.job, ctx.conversion_pool(), bar.set_phase)
+    return _finish_engine(item, target, ctx, bar, start, converted)
+
+
+def _convert_here(
+    job: ConversionJob, pool: ConversionPool, on_phase: Callable[[str], None]
+) -> Converted:
+    pool.submit(0, job, lambda: nullcontext(on_phase))
+    return pool.wait()
 
 
 def _route_stage_names(source: Path, ctx: RunContext) -> tuple[str, ...]:
@@ -357,10 +449,10 @@ def _clear_targets(
     return None
 
 
-def _process_engine(
-    item: QueueItem, target: OutputTarget, ctx: RunContext, bar: FileProgress
-) -> FileResult:
-    """Convert a pdf/docx/djvu source through its engine and finish the pipeline."""
+def _prepare_engine(
+    item: QueueItem, target: OutputTarget, ctx: RunContext, stages: tuple[str, ...]
+) -> PreparedFile | FileResult:
+    """Check a pdf/docx/djvu source, claim its result name, and give its job."""
     source = item.source
     if ctx.ocr is not None:
         _logger.info(
@@ -396,45 +488,56 @@ def _process_engine(
         engine=_header_engine(engine.method, None),
         source_hash=source_hash,
     )
+    # Held until the file finishes: inspection reads what the engine leaves there.
+    scratch = ExitStack()
+    scratch_dir = scratch.enter_context(_scratch_dir(ctx))
+    job = ConversionJob(
+        source=source,
+        media_dir=target.media_dir,
+        extract_media=ctx.config.extract_images,
+        mark_pages=ctx.inspection is not None,
+        scratch_dir=scratch_dir,
+        debug_dir=debug_dir_for(target) if ctx.config.debug else None,
+    )
+    return PreparedFile(
+        item, target, stages, _EngineStart(engine.method, source_hash, job, scratch)
+    )
 
-    bar.update_stage(STAGE_NAMES[0])  # conversion
-    # Held across `_finish`: inspection reads what the engine leaves there.
-    with _scratch_dir(ctx) as scratch_dir:
-        job = ConversionJob(
-            source=source,
-            media_dir=target.media_dir,
-            extract_media=ctx.config.extract_images,
-            mark_pages=ctx.inspection is not None,
-            scratch_dir=scratch_dir,
-            debug_dir=debug_dir_for(target) if ctx.config.debug else None,
-        )
-        # Engine output stays out of the log; this pair stands for it.
-        _logger.info("converting %s via %s", source.name, engine.method.value)
-        try:
-            result = ctx.conversion_pool().convert(job, bar.set_phase)
-            # The media steps below delete, rename, and write by these names.
-            for asset in result.media:
-                media_path(target.media_dir, asset)
-        except ConversionError as exc:
-            _logger.error("failed %s: %s", source.name, exc)  # noqa: TRY400 -- expected error, no traceback
-            _discard_result(target)
-            return FileResult(Outcome.NO_RESULT, None)
-        _logger.info("converted %s", source.name)
 
-        body = _settle_media(source, target, result.body, result.media)
-        conversion = _Conversion(
-            body=body,
-            method=engine.method,
-            ocr_model=None,
-            source_hash=source_hash,
-            source_pages=result.source_pages,
-            source_pdf=result.source_pdf,
-            image_base=target.md_path.parent,
-            disable_image_extraction=not ctx.config.extract_images,
-            source_text=SourceText.from_source(source),
-            outline=SourceOutline.from_source(source),
-        )
-        return _finish(item, target, ctx, bar, conversion)
+def _finish_engine(
+    item: QueueItem,
+    target: OutputTarget,
+    ctx: RunContext,
+    bar: FileProgress,
+    start: _EngineStart,
+    converted: Converted,
+) -> FileResult:
+    """Take the ended conversion of an engine file and finish the pipeline."""
+    source = item.source
+    try:
+        result = converted.unwrap()
+        # The media steps below delete, rename, and write by these names.
+        for asset in result.media:
+            media_path(target.media_dir, asset)
+    except ConversionError as exc:
+        _logger.error("failed %s: %s", source.name, exc)  # noqa: TRY400 -- expected error, no traceback
+        _discard_result(target)
+        return FileResult(Outcome.NO_RESULT, None)
+
+    body = _settle_media(source, target, result.body, result.media)
+    conversion = _Conversion(
+        body=body,
+        method=start.method,
+        ocr_model=None,
+        source_hash=start.source_hash,
+        source_pages=result.source_pages,
+        source_pdf=result.source_pdf,
+        image_base=target.md_path.parent,
+        disable_image_extraction=not ctx.config.extract_images,
+        source_text=SourceText.from_source(source),
+        outline=SourceOutline.from_source(source),
+    )
+    return _finish(item, target, ctx, bar, conversion)
 
 
 def _settle_media(

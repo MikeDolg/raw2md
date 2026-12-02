@@ -9,6 +9,7 @@ each stage, on each new phase name, and on a heartbeat.
 
 from __future__ import annotations
 
+import contextvars
 import io
 import logging
 import re
@@ -49,11 +50,13 @@ _TQDM_MARK = "%|"
 # Bracket label for a recognized-but-unnamed engine progress line.
 _GENERIC_PHASE = DEFAULT_ENGINE
 
-# Fixed positions keep the four lines in a stable block.
+# Fixed positions keep the lines in a stable block; file bar `row` k takes
+# the two lines below row k - 1.
 _BATCH_LABEL_POS = 0
 _BATCH_BAR_POS = 1
 _FILE_LABEL_POS = 2
 _FILE_BAR_POS = 3
+_FILE_ROW_LINES = 2
 
 _LABEL_BAR_FORMAT = "{desc}:"
 
@@ -163,10 +166,11 @@ class BatchProgress:
 class FileProgress:
     """Per-file stage bar (names the current stage), owned by the pipeline.
 
-    `stages` is the route this file runs, known before conversion, so the bar
-    ends at exactly 100%. `position` is `(index, total)` of the file in the
-    batch, shown in the log records. A daemon thread writes the heartbeat
-    record until `close()`, which the pipeline reaches on any exit.
+    `stages` is the part of the route this bar shows, so the bar ends at
+    exactly 100%. `row` 1 draws below the bar of row 0: a conversion runs
+    while the main line holds another file. A daemon thread writes the
+    heartbeat record until `close()`, in the logging context of the creator,
+    so the record keeps the place of its file.
     """
 
     def __init__(
@@ -175,11 +179,10 @@ class FileProgress:
         stages: Sequence[str],
         *,
         file: TextIO | None = None,
-        position: tuple[int, int] | None = None,
+        row: int = 0,
         heartbeat_interval: float = _HEARTBEAT_INTERVAL,
     ) -> None:
         self._filename = filename
-        self._position = position
         self._seen: set[str] = set()
         # The heartbeat thread reads the stage and the phase as one pair.
         self._lock = threading.Lock()
@@ -195,7 +198,7 @@ class FileProgress:
             file=stream,
             dynamic_ncols=True,
             bar_format=_LABEL_BAR_FORMAT,
-            position=_FILE_LABEL_POS,
+            position=_FILE_LABEL_POS + row * _FILE_ROW_LINES,
             leave=False,
         )
         self._bar: _tqdm_mod.tqdm[None] = _tqdm_mod.tqdm(
@@ -203,12 +206,13 @@ class FileProgress:
             file=stream,
             dynamic_ncols=True,
             bar_format=_bracket_bar_format(""),
-            position=_FILE_BAR_POS,
+            position=_FILE_BAR_POS + row * _FILE_ROW_LINES,
             leave=False,
         )
         self._stop = threading.Event()
+        context = contextvars.copy_context()
         self._heartbeat = threading.Thread(
-            target=self._beat, args=(heartbeat_interval,), daemon=True
+            target=context.run, args=(self._beat, heartbeat_interval), daemon=True
         )
         self._heartbeat.start()
 
@@ -260,12 +264,11 @@ class FileProgress:
             self._log_progress()
 
     def _log_progress(self) -> None:
-        """Log `[i/N] name: stage, phase, elapsed`, leaving out the unknown parts."""
+        """Log `name: stage, phase, elapsed`, leaving out the unknown parts."""
         with self._lock:
             parts = [part for part in (self._stage, self._phase) if part is not None]
         parts.append(_format_elapsed(_now() - self._started_at))
-        place = f"[{self._position[0]}/{self._position[1]}] " if self._position else ""
-        _logger.debug("%s%s: %s", place, self._filename, ", ".join(parts))
+        _logger.debug("%s: %s", self._filename, ", ".join(parts))
 
     def close(self) -> None:
         # The thread stops first: no heartbeat follows the return of close().

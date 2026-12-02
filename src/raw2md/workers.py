@@ -5,6 +5,8 @@ pandoc, or the djvu chain. It builds its own registry once, so its model
 loads once per run. Jobs and replies are plain data; the reply to a job is
 its result or its error. The worker's log records and engine phases travel
 back while the job runs, and the main process logs and draws them itself.
+A pool takes jobs ahead and converts them while its caller works on an
+earlier file; a thread of the main process drives each worker.
 
 The worker starts by `spawn` on every platform: a `fork` after CUDA has
 started in the parent breaks CUDA in the child. An injected registry runs
@@ -18,8 +20,11 @@ import logging
 import multiprocessing
 import pickle
 import queue
+import threading
 import traceback
+from collections import deque
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
 from multiprocessing.queues import Queue
@@ -31,6 +36,7 @@ from raw2md.engines import (
     ConversionError,
     ConversionResult,
     ConvertOptions,
+    Engine,
     EngineRegistry,
 )
 from raw2md.progress import capture_engine_output
@@ -40,6 +46,12 @@ _POLL_SECONDS = 0.5
 
 # How long a worker may take to finish its job and stop, in seconds.
 _STOP_SECONDS = 5.0
+
+_logger = logging.getLogger("raw2md")
+
+# Opens the watch of one conversion in the thread that converts: it gets the
+# engine phases and holds the logging context of the file.
+Watch = Callable[[], AbstractContextManager[Callable[[str], None]]]
 
 
 @dataclass(frozen=True)
@@ -89,83 +101,212 @@ class _RemoteTracebackError(Exception):
         return self.text
 
 
+@dataclass(frozen=True)
+class Converted:
+    """The end of one submitted job: its result, or the error to raise for it."""
+
+    ticket: int
+    result: ConversionResult | None = None
+    error: Exception | None = None
+
+    def unwrap(self) -> ConversionResult:
+        """The result; the error of the job is raised here, in the caller."""
+        if self.error is not None:
+            raise self.error
+        assert self.result is not None
+        return self.result
+
+
 class ConversionPool(Protocol):
-    """Converts one file at a time; `registry` selects the engine of a source."""
+    """Converts submitted jobs in the order of submission.
+
+    `workers` is the number of jobs it converts while the caller works; 0
+    converts only inside `wait`. `registry` selects the engine of a source.
+    """
 
     @property
     def registry(self) -> EngineRegistry: ...
 
-    def convert(
-        self, job: ConversionJob, on_phase: Callable[[str], None]
-    ) -> ConversionResult: ...
+    @property
+    def workers(self) -> int: ...
+
+    def submit(self, ticket: int, job: ConversionJob, watch: Watch) -> None: ...
+
+    def finished(self) -> list[Converted]:
+        """The jobs that ended since the last call, in the order they ended."""
+        ...
+
+    def wait(self) -> Converted:
+        """Block until the next job ends; a submitted job must be open."""
+        ...
 
     def close(self) -> None: ...
 
 
 class InlinePool:
-    """Converts in the calling thread: the pool of an injected registry."""
+    """Converts in the calling thread, inside `wait`: the pool of a test registry."""
 
     def __init__(
         self, registry: EngineRegistry, log_stream: TextIO | None = None
     ) -> None:
         self._registry = registry
         self._log_stream = log_stream
+        self._pending: deque[tuple[int, ConversionJob, Watch]] = deque()
 
     @property
     def registry(self) -> EngineRegistry:
         return self._registry
 
-    def convert(
-        self, job: ConversionJob, on_phase: Callable[[str], None]
-    ) -> ConversionResult:
-        engine = self._registry.select(job.source)
-        with capture_engine_output(self._log_stream):
-            return engine.convert(job.source, job.media_dir, _options(job, on_phase))
+    @property
+    def workers(self) -> int:
+        return 0
+
+    def submit(self, ticket: int, job: ConversionJob, watch: Watch) -> None:
+        self._pending.append((ticket, job, watch))
+
+    def finished(self) -> list[Converted]:
+        return []
+
+    def wait(self) -> Converted:
+        ticket, job, watch = self._pending.popleft()
+        with watch() as on_phase:
+            try:
+                engine = _log_start(self._registry, job)
+                with capture_engine_output(self._log_stream):
+                    result = engine.convert(
+                        job.source, job.media_dir, _options(job, on_phase)
+                    )
+            except Exception as exc:  # noqa: BLE001 -- the caller raises it with its file
+                return Converted(ticket, error=exc)
+            _logger.info("converted %s", job.source.name)
+        return Converted(ticket, result=result)
 
     def close(self) -> None:
         pass
 
 
 class ProcessPool:
-    """Converts in one worker process, started at the first job.
+    """Converts in one worker process, which a thread of this process drives.
 
-    A worker that ends in the middle of a job fails that job with a
-    `WorkerError`; the next job starts a new worker. `close` stops the worker.
+    The worker starts at the first job. A worker that ends in the middle of a
+    job fails that job with a `WorkerError`; the next job starts a new worker.
+    `close` lets the job in hand finish for a few seconds, then stops the
+    worker.
     """
 
     def __init__(self, spec: WorkerSpec) -> None:
         self._spec = spec
         self._registry = spec.registry_factory(spec)
         self._worker: _Worker | None = None
+        self._lock = threading.Condition()
+        self._pending: deque[tuple[int, ConversionJob, Watch]] = deque()
+        self._ended: deque[Converted] = deque()
+        self._busy = False
+        self._closing = False
+        self._driver: threading.Thread | None = None
 
     @property
     def registry(self) -> EngineRegistry:
         return self._registry
 
-    def convert(
-        self, job: ConversionJob, on_phase: Callable[[str], None]
-    ) -> ConversionResult:
-        if self._worker is None:
-            self._worker = _Worker.start(self._spec)
-        worker = self._worker
-        worker.jobs.put(job)
-        reply = worker.next_reply(on_phase)
-        if reply is None:
-            self._worker = None
-            worker.stop()
-            raise WorkerError(
-                f"the conversion worker exited with code {worker.exitcode}"
+    @property
+    def workers(self) -> int:
+        return 1
+
+    def submit(self, ticket: int, job: ConversionJob, watch: Watch) -> None:
+        with self._lock:
+            self._pending.append((ticket, job, watch))
+            self._lock.notify_all()
+        if self._driver is None:
+            self._driver = threading.Thread(
+                target=self._drive, name="raw2md-worker-driver", daemon=True
             )
-        if isinstance(reply, _Done):
-            return reply.result
-        if isinstance(reply, _Failed):
-            raise ConversionError(reply.message)
-        raise WorkerError(reply.summary) from _RemoteTracebackError(reply.traceback)
+            self._driver.start()
+
+    def finished(self) -> list[Converted]:
+        with self._lock:
+            ended = list(self._ended)
+            self._ended.clear()
+        return ended
+
+    def wait(self) -> Converted:
+        with self._lock:
+            while not self._ended:
+                if self._driver is None or not self._driver.is_alive():
+                    raise WorkerError("the conversion driver thread stopped")
+                # A bounded wait: Ctrl+C reaches a thread blocked without a
+                # timeout only once it wakes on Windows.
+                self._lock.wait(_POLL_SECONDS)
+            return self._ended.popleft()
 
     def close(self) -> None:
+        with self._lock:
+            self._closing = True
+            busy = self._busy
+            self._lock.notify_all()
+        if self._driver is not None:
+            if busy and self._worker is not None:
+                self._worker.jobs.put(None)
+            self._driver.join(_STOP_SECONDS)
+            if self._driver.is_alive() and self._worker is not None:
+                self._worker.process.terminate()
+            self._driver.join()
+            self._driver = None
         if self._worker is not None:
             self._worker.stop()
             self._worker = None
+
+    def _drive(self) -> None:
+        """Feed the worker one job at a time until `close`."""
+        while True:
+            with self._lock:
+                while not self._pending and not self._closing:
+                    self._lock.wait()
+                if self._closing:
+                    return
+                ticket, job, watch = self._pending.popleft()
+                self._busy = True
+            try:
+                ended = self._convert(ticket, job, watch)
+            except Exception as exc:  # noqa: BLE001 -- the driver boundary: the caller raises it with its file
+                ended = Converted(ticket, error=exc)
+            with self._lock:
+                self._ended.append(ended)
+                self._busy = False
+                self._lock.notify_all()
+
+    def _convert(self, ticket: int, job: ConversionJob, watch: Watch) -> Converted:
+        with watch() as on_phase:
+            _log_start(self._registry, job)
+            if self._worker is None:
+                self._worker = _Worker.start(self._spec)
+            worker = self._worker
+            worker.jobs.put(job)
+            reply = worker.next_reply(on_phase)
+            if reply is None:
+                self._worker = None
+                worker.stop()
+                return Converted(
+                    ticket,
+                    error=WorkerError(
+                        f"the conversion worker exited with code {worker.exitcode}"
+                    ),
+                )
+            if isinstance(reply, _Done):
+                _logger.info("converted %s", job.source.name)
+                return Converted(ticket, result=reply.result)
+        if isinstance(reply, _Failed):
+            return Converted(ticket, error=ConversionError(reply.message))
+        error = WorkerError(reply.summary)
+        error.__cause__ = _RemoteTracebackError(reply.traceback)
+        return Converted(ticket, error=error)
+
+
+def _log_start(registry: EngineRegistry, job: ConversionJob) -> Engine:
+    """Log the start of a conversion; engine output stays out of the log."""
+    engine = registry.select(job.source)
+    _logger.info("converting %s via %s", job.source.name, engine.method.value)
+    return engine
 
 
 def _options(job: ConversionJob, on_phase: Callable[[str], None]) -> ConvertOptions:

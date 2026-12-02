@@ -3,7 +3,9 @@
 A spawned worker imports its registry factory by name, so the fake lives in
 a module of its own, not in a test file. The fake engine acts by the stem of
 the source: `fail` raises `ConversionError`, `crash` raises another error,
-`exit` ends the worker process; any other stem converts.
+`exit` ends the worker process; any other stem converts. Each conversion
+first leaves `<source>.started` next to its source, so a test sees when it
+began.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ class FakeEngine(Engine):
     def convert(
         self, source: Path, media_dir: Path, options: ConvertOptions
     ) -> ConversionResult:
+        started_marker(source).touch()
         if options.on_phase is not None:
             options.on_phase("fake phase 1/2")
             options.on_phase("fake phase 1/2")
@@ -65,6 +68,10 @@ class FakeEngine(Engine):
             source_pdf = options.scratch_dir / "assembled.pdf"
             source_pdf.write_bytes(ASSEMBLED_PDF)
         return ConversionResult(body=OK_BODY, source_pdf=source_pdf)
+
+
+def started_marker(source: Path) -> Path:
+    return source.with_name(f"{source.name}.started")
 
 
 def fake_registry(spec: WorkerSpec) -> EngineRegistry:

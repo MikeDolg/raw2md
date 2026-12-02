@@ -1,19 +1,21 @@
 """Run orchestrator: lock, queue, batch bar, and exit-code aggregation.
 
-One run at a time processes files one by one. A worker process converts each
-file through its engine and holds the engine model for the whole run. The
-queue is saved up front and removed only when no file failed; a crash or a
-failure leaves it for `resume`. The engine registry is injectable: it then
-converts in this process, so tests run without raw2md-engine, a GPU, a
-worker, or a temp path.
+One run at a time. A worker process converts each file through its engine
+and holds the engine model for the whole run; this process runs the rest of
+each file, one at a time, while the worker converts the next ones. The queue
+is saved up front and removed only when no file failed; a crash or a failure
+leaves it for `resume`. The engine registry is injectable: it then converts
+in this process, file after file, so tests run without raw2md-engine, a GPU,
+a worker, or a temp path.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -35,17 +37,27 @@ from raw2md.logging_setup import (
     attach_log_file,
     close_log_file,
     drop_log_buffer,
+    file_place,
     screen_info,
     setup_logging,
 )
 from raw2md.paths import keywords_file, prompts_file, settings_file
-from raw2md.pipeline import FileResult, Outcome, RunContext, process_file
+from raw2md.pipeline import (
+    FileResult,
+    Outcome,
+    PreparedFile,
+    RunContext,
+    conversion_progress,
+    finish_file,
+    prepare_file,
+)
 from raw2md.progress import BatchProgress
 from raw2md.prompts import Prompts, PromptsError, load_prompts, resolve_prompt
 from raw2md.quality.evaluator import DEFAULT_OK_SCORE
 from raw2md.queue import (
     Queue,
     QueueError,
+    QueueItem,
     build_queue,
     load_queue,
     remove_queue,
@@ -60,7 +72,13 @@ from raw2md.settings import (
     resolve_log_file,
 )
 from raw2md.temp import TempPathError, clear_root, run_folder, select_temp_root
-from raw2md.workers import ConversionPool, InlinePool, ProcessPool, WorkerSpec
+from raw2md.workers import (
+    ConversionPool,
+    Converted,
+    InlinePool,
+    ProcessPool,
+    WorkerSpec,
+)
 
 _logger = logging.getLogger("raw2md")
 
@@ -175,7 +193,7 @@ def _run_locked(
             return int(ExitCode.MISSING_DEPENDENCY)
         supported = ctx.registry.extensions() | {_MD_EXTENSION}
         try:
-            queue = build_queue(config, supported)
+            queue = build_queue(config, supported, _engine_page_count)
         except QueueError as exc:
             _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
             return int(ExitCode.ARGUMENT_ERROR)
@@ -256,20 +274,140 @@ def _process_all(ctx: RunContext, queue: Queue) -> list[FileResult]:
         ctx.config.input_path,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # noqa: DTZ005 -- local wall-clock shown in the console banner
     )
-    results: list[FileResult] = []
+    results: dict[int, FileResult] = {}
     start = time.monotonic()
     try:
         with BatchProgress(len(queue.items), file=ctx.progress_stream) as bar:
-            total = len(queue.items)
-            for index, item in enumerate(queue.items, start=1):
-                results.append(process_file(item, ctx, position=(index, total)))
-                bar.advance()
+            _Scheduler(ctx, queue.items, results, bar.advance).run()
     except KeyboardInterrupt:
         # The summary covers what finished before Ctrl+C.
-        _report_summary(results, start)
+        _report_summary(_in_queue_order(results), start)
         raise
-    _report_summary(results, start)
-    return results
+    ordered = _in_queue_order(results)
+    _report_summary(ordered, start)
+    return ordered
+
+
+def _in_queue_order(results: dict[int, FileResult]) -> list[FileResult]:
+    return [results[index] for index in sorted(results)]
+
+
+# A file the main line can take: its queue index, the file, and its ended
+# conversion; None for a route that runs whole on the main line.
+_ReadyFile = tuple[int, PreparedFile, Converted | None]
+
+
+class _Scheduler:
+    """Feeds the conversion pool ahead of the main line of this thread.
+
+    The main line runs everything after the conversion, one file at a time,
+    and takes a ready file in the order its conversion ended; an md or LLM
+    OCR file is ready once the queue reaches it. Converting and converted
+    files not yet taken are at most K + 1, K being the workers of the pool, so
+    a free worker waits rather than run far ahead. A pool without workers
+    converts on demand, and the files go strictly one by one.
+    """
+
+    def __init__(
+        self,
+        ctx: RunContext,
+        items: tuple[QueueItem, ...],
+        results: dict[int, FileResult],
+        on_result: Callable[[], None],
+    ) -> None:
+        self._ctx = ctx
+        self._items = items
+        self._results = results
+        self._on_result = on_result
+        self._pool = ctx.conversion_pool()
+        workers = self._pool.workers
+        self._slots = workers + 1 if workers else 0
+        self._next = 0
+        self._converting: dict[int, PreparedFile] = {}
+        self._ready: deque[_ReadyFile] = deque()
+        self._current: PreparedFile | None = None
+
+    def run(self) -> None:
+        try:
+            while True:
+                self._fill()
+                ready = self._take()
+                if ready is None:
+                    return
+                index, self._current, converted = ready
+                # The slot the main line just freed goes to the next file now.
+                self._fill()
+                with self._place(index):
+                    result = finish_file(self._current, self._ctx, converted)
+                self._current = None
+                self._record(index, result)
+        finally:
+            # Only an interrupted run leaves a file here.
+            held = [prepared for _, prepared, _ in self._ready]
+            held.extend(self._converting.values())
+            if self._current is not None:
+                held.append(self._current)
+            for prepared in held:
+                prepared.close()
+
+    def _fill(self) -> None:
+        self._collect()
+        while (
+            self._next < len(self._items)
+            and len(self._converting) + len(self._ready) < self._slots
+        ):
+            self._admit()
+
+    def _take(self) -> _ReadyFile | None:
+        while True:
+            self._collect()
+            if self._ready:
+                return self._ready.popleft()
+            if self._converting:
+                self._add_ready(self._pool.wait())
+                continue
+            if self._next >= len(self._items):
+                return None
+            self._admit()
+
+    def _admit(self) -> None:
+        """Check the next queued file and submit its conversion, if it has one."""
+        index = self._next
+        self._next += 1
+        with self._place(index):
+            prepared = prepare_file(self._items[index], self._ctx)
+        if isinstance(prepared, FileResult):
+            self._record(index, prepared)
+        elif prepared.engine is None:
+            self._ready.append((index, prepared, None))
+        else:
+            self._converting[index] = prepared
+            self._pool.submit(
+                index, prepared.engine.job, lambda: self._watch(index, prepared)
+            )
+
+    def _collect(self) -> None:
+        for converted in self._pool.finished():
+            self._add_ready(converted)
+
+    def _add_ready(self, converted: Converted) -> None:
+        prepared = self._converting.pop(converted.ticket)
+        self._ready.append((converted.ticket, prepared, converted))
+
+    @contextmanager
+    def _watch(
+        self, index: int, prepared: PreparedFile
+    ) -> Iterator[Callable[[str], None]]:
+        """The place and the bar of a conversion, in the thread that converts."""
+        with self._place(index), conversion_progress(prepared, self._ctx) as on_phase:
+            yield on_phase
+
+    def _place(self, index: int) -> AbstractContextManager[None]:
+        return file_place(index + 1, len(self._items))
+
+    def _record(self, index: int, result: FileResult) -> None:
+        self._results[index] = result
+        self._on_result()
 
 
 def _report_summary(results: list[FileResult], start: float) -> None:
@@ -533,6 +671,27 @@ def _worker_registry(spec: WorkerSpec) -> EngineRegistry:
         recognition_batch_size=spec.recognition_batch_size,
         caption_labels=spec.caption_labels,
     )
+
+
+def _engine_page_count(source: Path) -> int | None:
+    """The pages of a pdf or djvu, for the order of work; None for any other file.
+
+    A count that fails is None too: the file then sorts by size.
+    """
+    suffix = source.suffix.lower()
+    if suffix == ".pdf":
+        # Lazy: a run without a pdf does not pay for loading pdfium.
+        from raw2md.engines import pdfium
+
+        try:
+            return pdfium.count_pages(source)
+        except (RuntimeError, OSError):
+            return None
+    if suffix == ".djvu":
+        from raw2md.engines.djvu import page_count
+
+        return page_count(source, quiet=True)
+    return None
 
 
 def _report_unavailable(registry: EngineRegistry) -> None:
