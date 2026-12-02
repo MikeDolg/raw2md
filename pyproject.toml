@@ -51,16 +51,11 @@ classifiers = [
 # Python that the engine output is checked on.
 requires-python = ">=3.11.5,<3.16"
 # Upper bounds guard `uv tool install`, which never reads uv.lock and could
-# pick an incompatible future release. tzdata, wasmtime, certifi, regex, and
-# lxml carry none; the reasons are next to them.
+# pick an incompatible future release. tzdata, wasmtime, certifi, and regex
+# carry none; the reasons are next to them.
 dependencies = [
     "pyyaml>=6.0,<7",
     "img2pdf>=0.5,<0.7",
-    # Not imported: pikepdf, under img2pdf, requires it and sets its range.
-    # 6.2.1 ships no wheel for Python 3.15, and its build from source needs
-    # the libxml2 headers, so the install fails on 3.15.
-    # TODO: remove after an lxml release ships Python 3.15 wheels again
-    "lxml!=6.2.1",
     # Imported by raw2md.llm.gemini. 2.0 breaks only the Interactions API,
     # which raw2md does not call, so both major releases work.
     "google-genai>=1.0,<3",
