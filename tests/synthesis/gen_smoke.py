@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -68,22 +69,21 @@ def write_djvu(path: Path) -> Path:
     import pypdfium2  # only the djvu kind needs it, and the other kinds run without it
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    pdf_path = write_pdf(path.with_suffix(".pdf"))
-    ppm_path = path.with_suffix(".ppm")
-    pdf = pypdfium2.PdfDocument(str(pdf_path))
-    try:
-        image = pdf[0].render(scale=_DJVU_RENDER_SCALE).to_pil().convert("RGB")
-    finally:
-        pdf.close()
-    image.save(ppm_path, format="PPM")
-    result = subprocess.run(
-        ["c44", str(ppm_path), str(path)],
-        capture_output=True,
-        text=True,
-        check=False,  # returncode checked below
-    )
-    pdf_path.unlink()
-    ppm_path.unlink()
+    with tempfile.TemporaryDirectory() as work:
+        pdf_path = write_pdf(Path(work) / "page.pdf")
+        ppm_path = Path(work) / "page.ppm"
+        pdf = pypdfium2.PdfDocument(str(pdf_path))
+        try:
+            image = pdf[0].render(scale=_DJVU_RENDER_SCALE).to_pil().convert("RGB")
+        finally:
+            pdf.close()
+        image.save(ppm_path, format="PPM")
+        result = subprocess.run(
+            ["c44", str(ppm_path), str(path)],
+            capture_output=True,
+            text=True,
+            check=False,  # returncode checked below
+        )
     if result.returncode != 0:
         raise RuntimeError(f"c44 failed for {path.name}:\n{result.stderr}")
     return path
@@ -92,17 +92,17 @@ def write_djvu(path: Path) -> Path:
 def write_docx(path: Path) -> Path:
     """Write a one-page DOCX to *path* through pandoc."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    source = path.with_suffix(".md")
-    source.write_text(_DOCX_MARKDOWN, encoding="utf-8")
-    result = subprocess.run(
-        ["pandoc", str(source), "--output", str(path)],
-        capture_output=True,
-        text=True,
-        check=False,  # returncode checked below
-    )
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work) / "page.md"
+        source.write_text(_DOCX_MARKDOWN, encoding="utf-8")
+        result = subprocess.run(
+            ["pandoc", str(source), "--output", str(path)],
+            capture_output=True,
+            text=True,
+            check=False,  # returncode checked below
+        )
     if result.returncode != 0:
-        raise RuntimeError(f"pandoc failed for {source.name}:\n{result.stderr}")
-    source.unlink()
+        raise RuntimeError(f"pandoc failed for {path.name}:\n{result.stderr}")
     return path
 
 

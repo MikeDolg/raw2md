@@ -7,8 +7,10 @@ The probe runs against a stand-in for torch, so no test needs a GPU.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from raw2md import resources
@@ -258,3 +260,153 @@ def test_the_probe_reads_no_vram_before_torch_on_cpu(
 
     # The answer stays unread: `--cuda off` never asks the card.
     assert resources._nvml_free() == {f"GPU-{_UUID}": 10 * _GIB}
+
+
+def test_the_probe_names_the_card_of_its_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    _nvml(monkeypatch, 10 * _GIB, 7 * _GIB)
+    probe = EngineProbe(cuda=True)
+    probe.before_job()
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch())
+
+    report = probe.measure()
+
+    assert report is not None
+    assert report.card == f"GPU-{_UUID}"
+
+
+def test_the_free_vram_of_the_latest_report_is_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _nvml(monkeypatch, 3 * _GIB)
+    old = WorkerReport(CUDA, _GIB, 4 * _GIB, 9 * _GIB, card=f"GPU-{_UUID}")
+    first = WorkerReport(CUDA, _GIB, 2 * _GIB, 9 * _GIB, card=f"GPU-{_UUID}")
+
+    reports = resources.refreshed([first, old])
+
+    assert [report.free_vram for report in reports] == [9 * _GIB, 3 * _GIB]
+    assert reports[-1].peak_vram == 4 * _GIB
+
+
+def test_a_report_without_a_card_or_an_answer_stays_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _nvml(monkeypatch)
+    nameless = WorkerReport(CUDA, _GIB, 4 * _GIB, 9 * _GIB)
+    named = WorkerReport(CUDA, _GIB, 4 * _GIB, 9 * _GIB, card=f"GPU-{_UUID}")
+
+    assert resources.refreshed([nameless]) == [nameless]
+    assert resources.refreshed([named]) == [named]
+
+
+def _cgroup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    limit: str,
+    usage: str,
+    cache: int = 0,
+    membership: str = "0::/",
+    parent_limit: str = "max",
+) -> Path:
+    """A v2 cgroup mount; the process sits in the folder `membership` names."""
+    mount = tmp_path / "cgroup"
+    path = membership.rsplit(":", maxsplit=1)[-1].strip("/")
+    leaf = mount / path
+    leaf.mkdir(parents=True)
+    (leaf / "memory.max").write_text(limit, encoding="ascii")
+    (leaf / "memory.current").write_text(usage, encoding="ascii")
+    (leaf / "memory.stat").write_text(
+        f"anon 1\ninactive_file {cache}\n", encoding="ascii"
+    )
+    if path:
+        (mount / "memory.max").write_text(parent_limit, encoding="ascii")
+        (mount / "memory.current").write_text(str(2 * _GIB), encoding="ascii")
+    proc = tmp_path / "proc_cgroup"
+    proc.write_text(f"{membership}\n", encoding="utf-8")
+    layout = resources._CgroupLayout(
+        str(mount), "memory.max", "memory.current", "inactive_file", ""
+    )
+    monkeypatch.setattr(resources, "_CGROUP_LAYOUTS", (layout,))
+    monkeypatch.setattr(resources, "_PROC_CGROUP", str(proc))
+    monkeypatch.setattr(
+        psutil, "virtual_memory", lambda: SimpleNamespace(available=64 * _GIB)
+    )
+    return mount
+
+
+def test_a_container_limit_bounds_the_available_ram(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cgroup(tmp_path, monkeypatch, limit=str(16 * _GIB), usage=str(10 * _GIB))
+
+    assert resources.available_ram() == 6 * _GIB
+
+
+def test_reclaimable_page_cache_is_not_counted_as_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cgroup(
+        tmp_path,
+        monkeypatch,
+        limit=str(16 * _GIB),
+        usage=str(10 * _GIB),
+        cache=4 * _GIB,
+    )
+
+    assert resources.available_ram() == 10 * _GIB
+
+
+def test_the_limit_is_read_in_the_cgroup_of_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cgroup(
+        tmp_path,
+        monkeypatch,
+        limit=str(16 * _GIB),
+        usage=str(10 * _GIB),
+        membership="0::/job",
+    )
+
+    assert resources.available_ram() == 6 * _GIB
+
+
+def test_the_tightest_limit_up_the_hierarchy_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cgroup(
+        tmp_path,
+        monkeypatch,
+        limit="max",
+        usage=str(10 * _GIB),
+        membership="0::/job",
+        parent_limit=str(8 * _GIB),
+    )
+
+    assert resources.available_ram() == 6 * _GIB
+
+
+@pytest.mark.parametrize("limit", ["max", str(2**63 - 4096)])
+def test_no_container_limit_leaves_the_host_ram(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    _cgroup(tmp_path, monkeypatch, limit=limit, usage=str(10 * _GIB))
+
+    assert resources.available_ram() == 64 * _GIB
+
+
+def test_a_machine_without_cgroups_leaves_the_host_ram(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = resources._CgroupLayout(
+        str(tmp_path / "absent"), "memory.max", "memory.current", "inactive_file", ""
+    )
+    monkeypatch.setattr(resources, "_CGROUP_LAYOUTS", (layout,))
+    monkeypatch.setattr(resources, "_PROC_CGROUP", str(tmp_path / "no-proc"))
+    monkeypatch.setattr(
+        psutil, "virtual_memory", lambda: SimpleNamespace(available=64 * _GIB)
+    )
+
+    assert resources.available_ram() == 64 * _GIB

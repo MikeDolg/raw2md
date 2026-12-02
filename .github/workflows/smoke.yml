@@ -114,8 +114,9 @@ jobs:
 
       - name: Convert a folder of DOCX and Markdown with two workers
         # Two DOCX files make the second one wait for a worker. A DOCX never
-        # loads the engine model, so nothing measures a second worker and the
-        # run stays on one, with a warning that names the reason.
+        # loads the engine model, so the run stays on one worker. The warning
+        # names the reason: the cores of the runner, or the missing
+        # measurement.
         run: |
           mkdir smoke-in
           uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/first.docx
@@ -128,7 +129,7 @@ jobs:
           for name in first second note; do
             bash .github/scripts/check-smoke-result.sh "out/$name.md"
           done
-          grep -F "did not load the engine model" ~/.raw2md/logs/raw2md.log
+          grep -F "engine workers: 1 of -t 2;" ~/.raw2md/logs/raw2md.log
 
   pdf:
     # raw2md-engine on a CPU runner, one platform only: gigabytes of models and
@@ -172,6 +173,17 @@ jobs:
             uv tool install . --no-sources --torch-backend cpu
           fi
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+
+      - name: Ensure pandoc
+        # The docx target needs pandoc 3.1.9+; the Ubuntu 24.04 package is
+        # 3.1.3, so a pinned release is installed instead.
+        env:
+          PANDOC_VERSION: 3.10.1
+        run: |
+          curl -fsSL -o pandoc.deb             "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          sudo dpkg -i pandoc.deb || (sudo apt-get update -qq && sudo apt-get install -f -y)
+          rm pandoc.deb
+          pandoc --version | head -1
 
       - name: Install the DjVu tools
         run: |

@@ -12,7 +12,8 @@ import ctypes
 import os
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -36,6 +37,36 @@ _CORES_PER_WORKER = 2
 
 _GIB = 1024**3
 
+# The memory cgroup of a container, in the layouts of cgroup v2 and v1. v1
+# reports an absent limit as a number near 2**63.
+_PROC_CGROUP = "/proc/self/cgroup"
+_CGROUP_UNLIMITED = 2**60
+
+
+@dataclass(frozen=True)
+class _CgroupLayout:
+    mount: str
+    limit: str
+    usage: str
+    # The reclaimable page cache in `memory.stat`, which `usage` counts.
+    cache_key: str
+    # How `/proc/self/cgroup` names the hierarchy: its controllers field.
+    controllers: str
+
+
+_CGROUP_LAYOUTS = (
+    _CgroupLayout(
+        "/sys/fs/cgroup", "memory.max", "memory.current", "inactive_file", ""
+    ),
+    _CgroupLayout(
+        "/sys/fs/cgroup/memory",
+        "memory.limit_in_bytes",
+        "memory.usage_in_bytes",
+        "total_inactive_file",
+        "memory",
+    ),
+)
+
 # The NVML of the driver answers for the whole card and needs no CUDA context.
 _NVML_LIBRARY = {"win32": "nvml.dll", "linux": "libnvidia-ml.so.1"}
 _NVML_SUCCESS = 0
@@ -50,6 +81,7 @@ class WorkerReport:
     resident: int
     peak_vram: int | None = None
     free_vram: int | None = None
+    card: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +166,21 @@ def refusal_by_reports(
     return None
 
 
+def refreshed(reports: Sequence[WorkerReport]) -> list[WorkerReport]:
+    """The reports with the free VRAM of the latest one read again.
+
+    A report can be old when a file finally needs the next worker, and another
+    process or the workers' own growth may have taken the card since.
+    """
+    latest = reports[-1]
+    if latest.card is None:
+        return list(reports)
+    free = _nvml_free().get(latest.card)
+    if free is None:
+        return list(reports)
+    return [*reports[:-1], replace(latest, free_vram=free)]
+
+
 def unmeasured(workers: int, limit: WorkerLimit, name: str) -> Refusal:
     """The limit of a worker whose files never loaded the engine model."""
     return Refusal(
@@ -166,7 +213,80 @@ def physical_cores() -> int:
 
 
 def available_ram() -> int:
-    return int(psutil.virtual_memory().available)
+    """The free RAM, bounded by the headroom of a Linux container's cgroup."""
+    host = int(psutil.virtual_memory().available)
+    headroom = _cgroup_headroom()
+    return host if headroom is None else min(host, headroom)
+
+
+def _cgroup_headroom() -> int | None:
+    """The room left in the tightest memory cgroup of the process; None if unlimited."""
+    for layout in _CGROUP_LAYOUTS:
+        if not _cgroup_dir(layout).is_dir():
+            continue
+        room = _layout_headroom(layout)
+        if room is not None:
+            return room
+    return None
+
+
+def _layout_headroom(layout: _CgroupLayout) -> int | None:
+    """The smallest headroom from the cgroup of the process up to the mount."""
+    mount = Path(layout.mount)
+    directory = _cgroup_dir(layout)
+    room: int | None = None
+    while True:
+        found = _directory_headroom(directory, layout)
+        if found is not None:
+            room = found if room is None else min(room, found)
+        if directory == mount or mount not in directory.parents:
+            return room
+        directory = directory.parent
+
+
+def _cgroup_dir(layout: _CgroupLayout) -> Path:
+    """The directory of the process's cgroup; the mount when `/proc` names none."""
+    mount = Path(layout.mount)
+    try:
+        lines = Path(_PROC_CGROUP).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return mount
+    for line in lines:
+        _, _, rest = line.partition(":")
+        controllers, _, path = rest.partition(":")
+        wanted = layout.controllers
+        if controllers == wanted or wanted in controllers.split(","):
+            candidate = mount / path.lstrip("/")
+            return candidate if candidate.is_dir() else mount
+    return mount
+
+
+def _directory_headroom(directory: Path, layout: _CgroupLayout) -> int | None:
+    """The limit less the usage without reclaimable cache; None without a limit."""
+    try:
+        limit_text = (directory / layout.limit).read_text(encoding="ascii").strip()
+        usage_text = (directory / layout.usage).read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+    if not limit_text.isdigit() or not usage_text.isdigit():
+        return None
+    limit = int(limit_text)
+    if limit >= _CGROUP_UNLIMITED:
+        return None
+    used = int(usage_text) - _reclaimable(directory / "memory.stat", layout.cache_key)
+    return max(limit - used, 0)
+
+
+def _reclaimable(stat_file: Path, key: str) -> int:
+    try:
+        lines = stat_file.read_text(encoding="ascii").splitlines()
+    except OSError:
+        return 0
+    for line in lines:
+        name, _, value = line.partition(" ")
+        if name == key and value.isdigit():
+            return int(value)
+    return 0
 
 
 def _head(workers: int, limit: WorkerLimit) -> str:
@@ -216,9 +336,13 @@ class EngineProbe:
         before = self._free_before.get(uuid)
         if free is None or before is None:
             free = int(torch.cuda.mem_get_info(index)[0])
-            return WorkerReport(CUDA, resident, peak_vram=peak, free_vram=free)
+            return WorkerReport(
+                CUDA, resident, peak_vram=peak, free_vram=free, card=uuid
+            )
         outside = max(before - free - int(torch.cuda.memory_reserved(index)), 0)
-        return WorkerReport(CUDA, resident, peak_vram=peak + outside, free_vram=free)
+        return WorkerReport(
+            CUDA, resident, peak_vram=peak + outside, free_vram=free, card=uuid
+        )
 
 
 def default_probe(spec: WorkerSpec) -> EngineProbe:

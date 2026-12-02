@@ -56,6 +56,7 @@ from raw2md.resources import (
     default_probe,
     describe,
     physical_cores,
+    refreshed,
     refusal_before_report,
     refusal_by_reports,
     torch_threads,
@@ -351,7 +352,8 @@ class ProcessPool:
             self._awaiting_report = True
             return
         ram = available_ram()
-        refusal = refusal_by_reports(workers, self._limit, self._reports, ram)
+        reports = refreshed(self._reports)
+        refusal = refusal_by_reports(workers, self._limit, reports, ram)
         if refusal is not None:
             self._stop_adding(refusal)
             return
@@ -360,7 +362,7 @@ class ProcessPool:
             "engine workers: %d of %s; %s",
             workers + 1,
             self._limit.asked,
-            describe(self._reports, ram),
+            describe(reports, ram),
             extra=RUN_RECORD,
         )
         self._add_driver()
@@ -466,29 +468,30 @@ class ProcessPool:
         """Give a failed job back to the queue once, with one worker fewer.
 
         A lone worker makes way for a new one. No worker is added afterwards.
+        The worker count drops after any failure, also one that fails its file.
         """
         ticket, job, _ = pending
         with self._lock:
-            if self._closing or ticket in self._retried:
+            if self._closing:
                 return False
-            self._retried.add(ticket)
-            self._pending.appendleft(pending)
+            retry = ticket not in self._retried
+            if retry:
+                self._retried.add(ticket)
+                self._pending.appendleft(pending)
             self._adding_stopped = True
             self._awaiting_report = False
-            if len(self._drivers) > 1:
+            reduced = len(self._drivers) > 1
+            if reduced:
                 driver.retired = True
                 self._drivers.remove(driver)
                 rest = f"engine workers: {len(self._drivers)} to the end of the run"
             else:
                 rest = "a new engine worker takes it"
             self._lock.notify_all()
-        _logger.warning(
-            "%s on %s; the file goes back to the queue, %s",
-            cause,
-            job.source.name,
-            rest,
-        )
-        return True
+        if retry or reduced:
+            fate = "the file goes back to the queue" if retry else "the file fails"
+            _logger.warning("%s on %s; %s, %s", cause, job.source.name, fate, rest)
+        return retry
 
 
 def _alive(driver: _Driver) -> bool:

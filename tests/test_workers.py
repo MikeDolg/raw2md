@@ -7,8 +7,10 @@ pipeline tests.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import logging
 import multiprocessing
 import os
 import re
@@ -51,6 +53,7 @@ from raw2md.workers import (
     ConversionJob,
     ProcessPool,
     WorkerSpec,
+    _Driver,
     _out_of_memory,
     _Report,
     _Reporter,
@@ -628,6 +631,29 @@ def test_a_failed_worker_of_two_leaves_the_run(
     assert (folder / "next.md").is_file()
     assert (folder / "last.md").is_file()
     assert multiprocessing.active_children() == []
+
+
+def test_a_file_that_fails_again_still_lowers_the_worker_count(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pool = ProcessPool(_fake_spec(tmp_path))
+    drivers = [_Driver(1), _Driver(2), _Driver(3)]
+    pool._drivers = list(drivers)
+    job = _job(tmp_path / "again.pdf")
+    pending = (1, job, lambda: contextlib.nullcontext(lambda phase: None))
+    pool._retried.add(1)
+
+    with caplog.at_level(logging.WARNING):
+        retried = pool._requeue(drivers[1], pending, "the worker failed")
+
+    assert not retried
+    assert pool._drivers == [drivers[0], drivers[2]]
+    assert drivers[1].retired
+    assert not pool._pending
+    assert (
+        "the worker failed on again.pdf; the file fails, engine workers: 2 to "
+        "the end of the run"
+    ) in caplog.text
 
 
 def test_terminate_stops_the_processes_of_the_worker(tmp_path: Path) -> None:
