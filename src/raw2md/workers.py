@@ -349,13 +349,38 @@ _Reply = _Done | _Failed | _Crashed
 _Message = _Phase | _Log | _Reply
 
 
-def _send(events: Queue[bytes], message: _Message) -> None:
-    """Pickle in the calling thread, so that a failure raises here.
+class _Pipe(Protocol):
+    """The part of a pipe end that this module uses.
 
-    The queue pickles in its feeder thread, where a failure loses the message
-    and leaves the main process waiting for it.
+    A pipe end is a `Connection` on Linux and macOS and a `PipeConnection` on
+    Windows, two types with no common public base.
     """
-    events.put(pickle.dumps(message))
+
+    def poll(self, timeout: float = ..., /) -> bool: ...
+
+    def recv_bytes(self) -> bytes: ...
+
+    def send_bytes(self, buf: bytes, /) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class _Events:
+    """The worker end of the event pipe, safe to write from any thread.
+
+    A message is pickled in the calling thread, so that a failure raises
+    there, and written whole under a lock. A dead reader raises
+    `BrokenPipeError` at once: no feeder thread holds the exit of the worker.
+    """
+
+    def __init__(self, connection: _Pipe) -> None:
+        self._connection = connection
+        self._lock = threading.Lock()
+
+    def send(self, message: _Message) -> None:
+        data = pickle.dumps(message)
+        with self._lock:
+            self._connection.send_bytes(data)
 
 
 # --- the main-process side --------------------------------------------------
@@ -363,28 +388,32 @@ def _send(events: Queue[bytes], message: _Message) -> None:
 
 @dataclass
 class _Worker:
-    """A started worker process and its two queues.
+    """A started worker process, its job queue, and its event pipe.
 
-    Each worker gets new queues: a process that dies inside `put` can leave
-    the lock of its queue taken.
+    Each worker gets new ones: a process that dies inside `put` can leave the
+    lock of a queue taken. Events come over a pipe whose only writer is the
+    worker, so the death of the worker, even in the middle of a message, ends
+    the pipe instead of leaving the reader waiting.
     """
 
     process: BaseProcess
     jobs: Queue[ConversionJob | None]
-    events: Queue[bytes]
+    events: _Pipe
 
     @classmethod
     def start(cls, spec: WorkerSpec) -> _Worker:
         context = multiprocessing.get_context("spawn")
         jobs: Queue[ConversionJob | None] = context.Queue()
-        events: Queue[bytes] = context.Queue()
+        events, worker_end = context.Pipe(duplex=False)
         # Not a daemon: the engine starts processes of its own for a long pdf.
         process = context.Process(
             target=_worker_main,
-            args=(spec, jobs, events),
+            args=(spec, jobs, worker_end),
             name="raw2md-worker",
         )
         process.start()
+        # The worker holds the only writer from here on.
+        worker_end.close()
         return cls(process, jobs, events)
 
     @property
@@ -395,15 +424,19 @@ class _Worker:
         """Handle phases and log records until the reply; None if the worker died.
 
         Liveness is read before the wait: a worker found dead before an empty
-        wait has nothing left in the queue.
+        wait has nothing left in the pipe. A worker that died inside a message
+        ends the pipe, which reads as end of file.
         """
         while True:
             alive = self.process.is_alive()
             try:
-                raw = self.events.get(timeout=_POLL_SECONDS)
-            except queue.Empty:
-                if alive:
-                    continue
+                if not self.events.poll(_POLL_SECONDS):
+                    if alive:
+                        continue
+                    return None
+                raw = self.events.recv_bytes()
+            except (EOFError, OSError):
+                # A truncated message reads as OSError on POSIX.
                 return None
             message: _Message = pickle.loads(raw)  # noqa: S301 -- bytes from the worker this process started
             if isinstance(message, _Phase):
@@ -438,7 +471,7 @@ class _EventLogHandler(logging.Handler):
     formats it as its own: in the log file, not on the console.
     """
 
-    def __init__(self, events: Queue[bytes]) -> None:
+    def __init__(self, events: _Events) -> None:
         super().__init__(logging.DEBUG)
         self._events = events
 
@@ -450,14 +483,14 @@ class _EventLogHandler(logging.Handler):
             if record.exc_info:
                 sent.exc_text = logging.Formatter().formatException(record.exc_info)
             sent.exc_info = None
-            _send(self._events, _Log(sent))
+            self._events.send(_Log(sent))
         except RecursionError:
             raise
         except Exception:  # noqa: BLE001 -- Handler.emit must not raise
             self.handleError(record)
 
 
-def _route_logging(events: Queue[bytes]) -> None:
+def _route_logging(events: _Events) -> None:
     logger = logging.getLogger("raw2md")
     for handler in logger.handlers[:]:
         logger.removeHandler(handler)
@@ -467,15 +500,16 @@ def _route_logging(events: Queue[bytes]) -> None:
 
 
 def _worker_main(
-    spec: WorkerSpec, jobs: Queue[ConversionJob | None], events: Queue[bytes]
+    spec: WorkerSpec, jobs: Queue[ConversionJob | None], connection: _Pipe
 ) -> None:
     """The worker process: convert each job until the stop request.
 
     Ctrl+C reaches the worker too, and the main process reports it: the
     worker ends without a traceback, and `subprocess.run` kills the tool it
-    waited for. Its unsent messages are dropped, or the exit would wait for a
-    reader that is gone.
+    waited for. A main process that is gone closes the read end of the event
+    pipe, so a write fails at once and the worker ends with its model.
     """
+    events = _Events(connection)
     try:
         _route_logging(events)
         registry = spec.registry_factory(spec)
@@ -483,9 +517,9 @@ def _worker_main(
             job = _next_job(jobs)
             if job is None:
                 return
-            _send(events, _convert(registry, job, events))
-    except KeyboardInterrupt:
-        events.cancel_join_thread()
+            events.send(_convert(registry, job, events))
+    except (KeyboardInterrupt, BrokenPipeError):
+        return
 
 
 def _next_job(jobs: Queue[ConversionJob | None]) -> ConversionJob | None:
@@ -503,9 +537,7 @@ def _next_job(jobs: Queue[ConversionJob | None]) -> ConversionJob | None:
                 return None
 
 
-def _convert(
-    registry: EngineRegistry, job: ConversionJob, events: Queue[bytes]
-) -> _Reply:
+def _convert(registry: EngineRegistry, job: ConversionJob, events: _Events) -> _Reply:
     """Convert one job; every failure becomes a reply to the main process."""
     last_phase: str | None = None
 
@@ -513,7 +545,7 @@ def _convert(
         nonlocal last_phase
         if phase != last_phase:
             last_phase = phase
-            _send(events, _Phase(phase))
+            events.send(_Phase(phase))
 
     try:
         engine = registry.select(job.source)

@@ -197,6 +197,18 @@ def test_a_long_name_gives_way_to_the_status(
     assert len(line) == 39
 
 
+def test_a_wide_character_takes_two_columns_of_the_line(
+    terminal: FakeTerminal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "40")
+    name = "漢字" * 20 + ".pdf"
+    with RunProgress(1, file=terminal) as progress, progress.main_file(name) as main:
+        main.update_stage("cleaning")
+        line = screen(terminal.getvalue())[2]
+    assert line.endswith("...  cleaning")
+    assert sum(2 if ord(char) > 0x2E80 else 1 for char in line) <= 39
+
+
 def test_no_block_is_drawn_off_a_terminal() -> None:
     stream = io.StringIO()
     with RunProgress(2, file=stream) as progress:

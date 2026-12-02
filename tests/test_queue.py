@@ -290,6 +290,23 @@ def test_skip_existing_drops_finished(tmp_path: Path) -> None:
     )
 
 
+def test_skip_existing_counts_no_pages_of_a_dropped_file(tmp_path: Path) -> None:
+    sources, out = _folder_with_source(tmp_path)
+    write_result(resolve_output_target(sources / "a.pdf", output_dir=out), b"payload")
+    (sources / "b.pdf").write_bytes(b"other")
+    counted: list[str] = []
+
+    def count(path: Path) -> int | None:
+        counted.append(path.name)
+        return 1
+
+    config = make_run_config(sources, output_dir=out, skip_existing=True)
+    queue = build_queue(config, SUPPORTED, count)
+
+    assert [item.source.name for item in queue.items] == ["b.pdf"]
+    assert counted == ["b.pdf"]
+
+
 def test_skip_existing_keeps_in_progress(tmp_path: Path) -> None:
     sources, out = _folder_with_source(tmp_path)
     target = resolve_output_target(sources / "a.pdf", output_dir=out)

@@ -156,6 +156,42 @@ def test_the_worker_runs_two_files_ahead_of_the_main_line_and_no_more(
     ]
 
 
+def test_a_file_waits_for_the_file_that_holds_its_result_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = []
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        sources.append(tmp_path / folder / "x.pdf")
+        sources[-1].write_bytes(b"x")
+    # One output folder: both results are `out/x.md`, and the second takes the
+    # name only after the first is done.
+    config = make_run_config(tmp_path, output_dir=tmp_path / "out")
+    pool = _FakePool(instant=True)
+    taken = _record_finishes(monkeypatch, pool)
+
+    results = _process_all(_context(config, pool), _queue(config, sources))
+
+    assert [result.outcome for result in results] == [Outcome.OK, Outcome.OK]
+    assert taken == [("x.pdf", [0]), ("x.pdf", [0, 1])]
+
+
+def test_a_file_waits_for_the_file_that_holds_its_media_folder_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The media folder of `report.md.pdf` is `report.md`, the result of the next.
+    sources = [tmp_path / "report.md.pdf", tmp_path / "report.pdf"]
+    for src in sources:
+        src.write_bytes(b"x")
+    config = make_run_config(tmp_path)
+    pool = _FakePool(instant=True)
+    taken = _record_finishes(monkeypatch, pool)
+
+    _process_all(_context(config, pool), _queue(config, sources))
+
+    assert taken == [("report.md.pdf", [0]), ("report.pdf", [0, 1])]
+
+
 def test_the_summary_keeps_the_queue_order_when_the_main_line_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

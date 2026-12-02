@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from typing import Self, TextIO, cast
@@ -443,15 +444,36 @@ def _file_line(
     else:
         status = ", ".join(part for part in (stage, phase) if part is not None)
     name = progress.filename
-    room = max(columns - 1 - len(prefix) - 2 - len(status), _MIN_NAME)
-    if len(name) > room:
-        name = name[: room - len(_ELLIPSIS)] + _ELLIPSIS
+    room = max(columns - 1 - _cells(prefix) - 2 - _cells(status), _MIN_NAME)
+    if _cells(name) > room:
+        name = _cut(name, room - len(_ELLIPSIS)) + _ELLIPSIS
     return _clip(f"{prefix}{name}  {status}", columns)
 
 
 def _clip(line: str, columns: int) -> str:
     """Keep a line off the last column: a wrapped line breaks the cursor moves."""
-    return line[: max(columns - 1, 1)]
+    return _cut(line, max(columns - 1, 1))
+
+
+def _char_cells(char: str) -> int:
+    if unicodedata.combining(char):
+        return 0
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def _cells(text: str) -> int:
+    """Terminal columns the text takes: a wide character takes two."""
+    return sum(_char_cells(char) for char in text)
+
+
+def _cut(text: str, cells: int) -> str:
+    """The longest prefix of `text` that fits in `cells` columns."""
+    used = 0
+    for index, char in enumerate(text):
+        used += _char_cells(char)
+        if used > cells:
+            return text[:index]
+    return text
 
 
 class _NullWriter(io.TextIOBase):

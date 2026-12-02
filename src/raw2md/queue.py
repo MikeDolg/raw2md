@@ -40,6 +40,7 @@ from raw2md.logging_setup import screen_info
 from raw2md.output import (
     OutputTarget,
     atomic_write_text,
+    debug_dir_for,
     existing_md,
     is_own_result,
     resolve_output_target,
@@ -74,6 +75,18 @@ class QueueItem:
             self.source,
             output_dir=output_dir,
             include_extension=self.include_extension,
+        )
+
+    def result_names(
+        self, output_dir: Path | None, *, debug: bool
+    ) -> frozenset[tuple[str, str]]:
+        """The names the result takes: md, media folder, and `--debug` folder."""
+        target = self.output_target(output_dir)
+        paths = [target.md_path, target.media_dir]
+        if debug:
+            paths.append(debug_dir_for(target))
+        return frozenset(
+            (str(path.parent).lower(), path.name.lower()) for path in paths
         )
 
 
@@ -245,16 +258,17 @@ def is_unfinished(target: OutputTarget, source_hash: str) -> bool:
 
 
 def _work_order(
-    sources: list[Path], page_count: Callable[[Path], int | None]
-) -> list[Path]:
-    """Sources with a page count first, most pages first; the rest by size.
+    items: tuple[QueueItem, ...], page_count: Callable[[Path], int | None]
+) -> tuple[QueueItem, ...]:
+    """Items with a page count first, most pages first; the rest by size.
 
     A file without a count (docx, md, an unreadable pdf) follows, largest
     first. A tie goes by name, the same on case-sensitive and
     case-insensitive disks.
     """
 
-    def key(path: Path) -> tuple[int, int, str, str]:
+    def key(item: QueueItem) -> tuple[int, int, str, str]:
+        path = item.source
         name = (path.name.lower(), path.name)
         pages = page_count(path)
         if pages is not None:
@@ -265,7 +279,7 @@ def _work_order(
             size = 0
         return (1, -size, *name)
 
-    return sorted(sources, key=key)
+    return tuple(sorted(items, key=key))
 
 
 def _no_page_count(_: Path) -> int | None:
@@ -280,16 +294,17 @@ def build_queue(
     """Build the whole queue up front from INPUT, in the order of work.
 
     `page_count` gives the pages of a source, or None when it has no count.
-    `--skip-existing` drops its files here, so the batch total is exact.
+    `--skip-existing` drops its files here, so the batch total is exact, and
+    a dropped file is never opened for its page count.
     """
-    sources = _work_order(
+    sources = sorted(
         _discover_sources(config.input_path, supported_extensions, config.output_dir),
-        page_count,
+        key=lambda path: (path.name.lower(), path.name),
     )
     items = _resolve_items(sources, config.output_dir)
     if config.skip_existing:
         items = tuple(item for item in items if _keep_in_queue(item, config.output_dir))
-    return Queue(params=config, items=items)
+    return Queue(params=config, items=_work_order(items, page_count))
 
 
 def _keep_in_queue(item: QueueItem, output_dir: Path | None) -> bool:

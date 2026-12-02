@@ -368,8 +368,28 @@ class _Scheduler:
         while (
             self._next < len(self._items)
             and len(self._converting) + len(self._ready) < self._slots
+            and not self._shares_result_name(self._items[self._next])
         ):
             self._admit()
+
+    def _shares_result_name(self, item: QueueItem) -> bool:
+        """Whether a file still in flight holds a result name of `item`.
+
+        The names are the md, the media folder, and the `--debug` folder. Such
+        a file is checked only once the holder is done, as in a run one file
+        at a time: its collision check then sees the finished result.
+        """
+        config = self._ctx.config
+
+        def names(queued: QueueItem) -> frozenset[tuple[str, str]]:
+            return queued.result_names(config.output_dir, debug=config.debug)
+
+        wanted = names(item)
+        held = [prepared for _, prepared, _ in self._ready]
+        held.extend(self._converting.values())
+        if self._current is not None:
+            held.append(self._current)
+        return any(wanted & names(prepared.item) for prepared in held)
 
     def _take(self) -> _ReadyFile | None:
         while True:
