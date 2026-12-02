@@ -14,6 +14,7 @@ from transformers.image_utils import (
     get_image_size,
     make_list_of_images,
 )
+from transformers.processing_utils import ImagesKwargs
 from transformers.utils import IMAGENET_STANDARD_MEAN, IMAGENET_STANDARD_STD
 
 from raw2md_engine.surya.common.s3 import S3DownloaderMixin
@@ -21,6 +22,10 @@ from raw2md_engine.surya.settings import settings
 
 
 class SuryaEncoderImageProcessor(S3DownloaderMixin, ImageProcessingMixin):
+    # `ImageProcessingMixin.from_dict` reads `valid_kwargs`, which only
+    # `BaseImageProcessor` declares.
+    valid_kwargs = ImagesKwargs
+
     def __init__(
         self,
         *args,

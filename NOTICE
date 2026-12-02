@@ -329,7 +329,12 @@ of the repository holds each change with its diff.
   Changed files, under src/raw2md_engine/surya/:
   `common/surya/decoder/__init__.py` and
   `common/surya/decoder/config.py`.
+- The encoder image processor declares the image keyword arguments of
+  transformers as `valid_kwargs`, so it loads with transformers 5.25,
+  where the loader of an image processor always reads that attribute
+  (2026-12-02). Changed file, under src/raw2md_engine/surya/:
+  `common/donut/processor.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-11-29.
+Last change: 2026-12-02.

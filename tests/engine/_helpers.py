@@ -67,7 +67,7 @@ def _is_hidden(name: str) -> bool:
     return any(name == top or name.startswith(top + ".") for top in _HIDDEN)
 
 
-def _copy_root() -> Path:
+def copy_root() -> Path:
     spec = importlib.util.find_spec(_ENGINE)
     if spec is None or not spec.submodule_search_locations:
         msg = f"{_ENGINE} is not installed"
@@ -105,7 +105,7 @@ def engine_copy() -> Iterator[Loader]:
     modules of the copy and of torch and the import finders are as they were
     before. Other modules stay loaded: a C extension cannot load twice.
     """
-    root = _copy_root()
+    root = copy_root()
     saved = {n: m for n, m in sys.modules.items() if _is_hidden(n)}
     with patch.object(sys, "meta_path", [_TorchBlocker(), *sys.meta_path]):
         try:

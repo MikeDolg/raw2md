@@ -11,14 +11,9 @@ import ast
 import importlib.util
 from pathlib import Path
 
+from ._helpers import copy_root
+
 _PACKAGE = "transformers"
-
-
-def _copy_root() -> Path:
-    spec = importlib.util.find_spec("raw2md_engine")
-    assert spec is not None
-    assert spec.submodule_search_locations
-    return Path(next(iter(spec.submodule_search_locations)))
 
 
 def _imported_modules(root: Path) -> set[str]:
@@ -41,7 +36,7 @@ def _imported_modules(root: Path) -> set[str]:
 
 
 def test_engine_copy_imports_existing_transformers_modules() -> None:
-    modules = _imported_modules(_copy_root())
+    modules = _imported_modules(copy_root())
     assert _PACKAGE in modules
     missing = sorted(name for name in modules if importlib.util.find_spec(name) is None)
     assert missing == []
