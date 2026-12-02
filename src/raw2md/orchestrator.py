@@ -1,9 +1,11 @@
 """Run orchestrator: lock, queue, batch bar, and exit-code aggregation.
 
-One run at a time processes files one by one: raw2md-engine holds the GPU. The
+One run at a time processes files one by one. A worker process converts each
+file through its engine and holds the engine model for the whole run. The
 queue is saved up front and removed only when no file failed; a crash or a
-failure leaves it for `resume`. The engine registry is injectable, so tests
-run without raw2md-engine, a GPU, or a temp path.
+failure leaves it for `resume`. The engine registry is injectable: it then
+converts in this process, so tests run without raw2md-engine, a GPU, a
+worker, or a temp path.
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ from raw2md.settings import (
     resolve_log_file,
 )
 from raw2md.temp import TempPathError, clear_root, run_folder, select_temp_root
+from raw2md.workers import ConversionPool, InlinePool, ProcessPool, WorkerSpec
 
 _logger = logging.getLogger("raw2md")
 
@@ -445,12 +448,13 @@ def _start_context(
 ) -> RunContext | None:
     """Resolve the LLM operations and the engines into the run context.
 
-    None means the run cannot start, and the cause is logged. The default
-    registry is built only when none is given, and only it needs a temp root:
-    the run's own folder, which `cleanup` closes when the run ends.
+    None means the run cannot start, and the cause is logged. The worker pool
+    and its temp root, the run's own folder, exist only without an injected
+    registry; `cleanup` stops the worker before it removes the folder.
     """
     settings = run_settings.settings
     temp_root: Path | None = None
+    pool: ConversionPool
     try:
         providers: dict[str, Provider] = {}
         post = _resolve_post(config, providers, run_settings)
@@ -460,20 +464,25 @@ def _start_context(
             root = select_temp_root()
             clear_root(root)
             temp_root = cleanup.enter_context(run_folder(root))
-            registry = build_default_registry(
-                config,
-                temp_root,
-                log_stream,
+            spec = WorkerSpec(
+                config=config,
+                temp_root=temp_root,
                 recognition_batch_size=settings.engine_recognition_batch_size,
                 caption_labels=run_settings.keywords.caption_labels,
+                registry_factory=_worker_registry,
             )
+            pool = ProcessPool(spec)
+            cleanup.callback(pool.close)
+        else:
+            pool = InlinePool(registry, log_stream)
     except (TempPathError, _LlmUnavailableError) as exc:
         _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
         return None
-    _report_unavailable(registry)
+    _report_unavailable(pool.registry)
     return RunContext(
         config=config,
-        registry=registry,
+        registry=pool.registry,
+        pool=pool,
         log_stream=log_stream,
         resume=resume,
         post=post,
@@ -513,6 +522,17 @@ def build_default_registry(
     pandoc = PandocEngine()
     djvu = DjvuEngine(bundled, temp_root)
     return EngineRegistry([bundled, pandoc, djvu])
+
+
+def _worker_registry(spec: WorkerSpec) -> EngineRegistry:
+    """The default registry of a run, built from its worker spec in each process."""
+    return build_default_registry(
+        spec.config,
+        spec.temp_root,
+        None,
+        recognition_batch_size=spec.recognition_batch_size,
+        caption_labels=spec.caption_labels,
+    )
 
 
 def _report_unavailable(registry: EngineRegistry) -> None:

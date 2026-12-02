@@ -3,7 +3,8 @@
 Stages: conversion, cleaning, quality evaluation, then inspection and
 post-processing when requested. An `md` input is re-cleaned, not converted.
 Under `--engine <model>` a pdf or djvu is recognized from page rasters instead
-of through its engine.
+of through its engine. The engine call goes through a conversion pool, which
+runs it in a worker process; every other stage runs in this one.
 
 `process_file` is the per-file isolation boundary: any failure, typed or
 not, leaves that file without a result, removes its `in_progress` stub, and
@@ -29,7 +30,6 @@ from raw2md.cleaning import DEFAULT_WITNESS_MIN, Finding
 from raw2md.config import RunConfig
 from raw2md.engines import (
     ConversionError,
-    ConvertOptions,
     EngineNotFoundError,
     EngineRegistry,
     EngineUnavailableError,
@@ -79,7 +79,7 @@ from raw2md.output import (
     ensure_writable,
     write_md,
 )
-from raw2md.progress import STAGE_NAMES, FileProgress, capture_engine_output
+from raw2md.progress import STAGE_NAMES, FileProgress
 from raw2md.quality.evaluator import DEFAULT_OK_SCORE, Evaluation, evaluate
 from raw2md.queue import (
     QueueItem,
@@ -91,6 +91,7 @@ from raw2md.queue import (
 from raw2md.source_outline import SourceOutline
 from raw2md.source_text import SourceText
 from raw2md.temp import work_dir
+from raw2md.workers import ConversionJob, ConversionPool, InlinePool
 
 _logger = logging.getLogger("raw2md")
 
@@ -151,6 +152,8 @@ class RunContext:
     finished. The LLM operations are None when off. `temp_root` holds the
     per-file scratch folders and assembled PDFs; None for an injected registry.
     `witness_min`, `keywords`, and `ok_score` are the run's resolved settings.
+    `pool` converts through an engine; None converts with `registry` in this
+    process.
     """
 
     config: RunConfig
@@ -165,6 +168,12 @@ class RunContext:
     witness_min: int = DEFAULT_WITNESS_MIN
     keywords: Keywords = field(default_factory=default_keywords)
     ok_score: int = DEFAULT_OK_SCORE
+    pool: ConversionPool | None = None
+
+    def conversion_pool(self) -> ConversionPool:
+        if self.pool is not None:
+            return self.pool
+        return InlinePool(self.registry, self.log_stream)
 
 
 @dataclass(frozen=True)
@@ -391,9 +400,10 @@ def _process_engine(
     bar.update_stage(STAGE_NAMES[0])  # conversion
     # Held across `_finish`: inspection reads what the engine leaves there.
     with _scratch_dir(ctx) as scratch_dir:
-        options = ConvertOptions(
+        job = ConversionJob(
+            source=source,
+            media_dir=target.media_dir,
             extract_media=ctx.config.extract_images,
-            on_phase=bar.set_phase,
             mark_pages=ctx.inspection is not None,
             scratch_dir=scratch_dir,
             debug_dir=debug_dir_for(target) if ctx.config.debug else None,
@@ -401,8 +411,7 @@ def _process_engine(
         # Engine output stays out of the log; this pair stands for it.
         _logger.info("converting %s via %s", source.name, engine.method.value)
         try:
-            with capture_engine_output(ctx.log_stream):
-                result = engine.convert(source, target.media_dir, options)
+            result = ctx.conversion_pool().convert(job, bar.set_phase)
             # The media steps below delete, rename, and write by these names.
             for asset in result.media:
                 media_path(target.media_dir, asset)

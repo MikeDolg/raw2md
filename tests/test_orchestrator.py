@@ -62,6 +62,7 @@ from raw2md.queue import (
 from raw2md.settings import ModelConfig
 from raw2md.settings import load_settings as _real_load_settings
 from raw2md.temp import TempPathError
+from raw2md.workers import InlinePool, WorkerSpec
 
 OK_BODY = "\n".join(["# Heading", "", "This is plain text for the check.", ""])
 
@@ -501,6 +502,15 @@ def _registry_in_run_folder(
     return fake_build
 
 
+def _in_process_pool(spec: WorkerSpec) -> InlinePool:
+    return InlinePool(spec.registry_factory(spec))
+
+
+def _convert_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Convert without a worker: a worker would not see the patched builder."""
+    monkeypatch.setattr("raw2md.orchestrator.ProcessPool", _in_process_pool)
+
+
 def _stopped_run_folder(root: Path) -> Path:
     folder = root / "run-stopped"
     folder.mkdir()
@@ -526,6 +536,7 @@ def test_run_works_in_its_own_folder_and_clears_the_stale_ones(
         "raw2md.orchestrator.build_default_registry",
         _registry_in_run_folder(seen, StubEngine(fail=fail)),
     )
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
     code = run(make_run_config(src))
     expected = ExitCode.CONVERSION_ERROR if fail else ExitCode.SUCCESS
@@ -556,6 +567,7 @@ def test_resume_works_in_its_own_folder(
         "raw2md.orchestrator.build_default_registry",
         _registry_in_run_folder(seen, StubEngine()),
     )
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
     assert run_resume() == int(ExitCode.SUCCESS)
     assert len(seen) == 1
@@ -584,6 +596,7 @@ def test_a_temp_removal_failure_warns_and_the_run_goes_on(
         "raw2md.orchestrator.build_default_registry",
         _registry_in_run_folder(seen, StubEngine()),
     )
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
     code = run(make_run_config(src))
     assert code == int(ExitCode.SUCCESS)
@@ -1640,6 +1653,7 @@ def test_cuda_off_reaches_registry_builder(
         return registry_for(StubEngine())
 
     monkeypatch.setattr("raw2md.orchestrator.build_default_registry", fake_build)
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: home)
     code = run(make_run_config(src, cuda=False))
     assert code == int(ExitCode.SUCCESS)
@@ -1703,6 +1717,7 @@ def test_engine_batch_size_from_settings_reaches_registry_builder(
         return registry_for(StubEngine())
 
     monkeypatch.setattr("raw2md.orchestrator.build_default_registry", fake_build)
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: home)
     code = run(make_run_config(src))
     assert code == int(ExitCode.SUCCESS)
@@ -1827,6 +1842,7 @@ def test_caption_labels_from_file_reach_the_engine(
         return registry_for(StubEngine())
 
     monkeypatch.setattr("raw2md.orchestrator.build_default_registry", fake_build)
+    _convert_in_process(monkeypatch)
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: home)
     code = run(make_run_config(src))
     assert code == int(ExitCode.SUCCESS)
