@@ -81,7 +81,7 @@ from raw2md.output import (
     ensure_writable,
     write_md,
 )
-from raw2md.progress import STAGE_NAMES, FileProgress
+from raw2md.progress import STAGE_NAMES, FileProgress, RunProgress
 from raw2md.quality.evaluator import DEFAULT_OK_SCORE, Evaluation, evaluate
 from raw2md.queue import (
     QueueItem,
@@ -282,12 +282,11 @@ class PreparedFile:
     """A file past its checks, with its result name claimed.
 
     `engine` is None for a route that runs whole in `finish_file`: an md input
-    or LLM OCR. `stages` is the route's stage list, conversion first.
+    or LLM OCR.
     """
 
     item: QueueItem
     target: OutputTarget
-    stages: tuple[str, ...]
     engine: _EngineStart | None = None
 
     def close(self) -> None:
@@ -301,7 +300,8 @@ def process_file(item: QueueItem, ctx: RunContext) -> FileResult:
     prepared = prepare_file(item, ctx)
     if isinstance(prepared, FileResult):
         return prepared
-    return finish_file(prepared, ctx)
+    with RunProgress(1, file=ctx.progress_stream) as progress:
+        return finish_file(prepared, ctx, progress)
 
 
 def prepare_file(item: QueueItem, ctx: RunContext) -> PreparedFile | FileResult:
@@ -322,39 +322,26 @@ def prepare_file(item: QueueItem, ctx: RunContext) -> PreparedFile | FileResult:
 
 
 def finish_file(
-    prepared: PreparedFile, ctx: RunContext, converted: Converted | None = None
+    prepared: PreparedFile,
+    ctx: RunContext,
+    progress: RunProgress,
+    converted: Converted | None = None,
 ) -> FileResult:
-    """Run the rest of a prepared file and write its result.
+    """Run the rest of a prepared file on the main line of `progress`.
 
     `converted` is the ended job of an engine file; None converts it here
     first. The broad catch is the one of `prepare_file`.
     """
     item = prepared.item
-    stages = prepared.stages if converted is None else prepared.stages[1:]
     try:
-        with FileProgress(item.source.name, stages, file=ctx.progress_stream) as bar:
-            return _run_route(prepared, ctx, bar, converted)
+        with progress.main_file(item.source.name) as file_progress:
+            return _run_route(prepared, ctx, file_progress, converted)
     except Exception:
         _logger.exception("failed %s: unexpected error", item.source.name)
         _discard_stub_on_error(prepared.target)
         return FileResult(Outcome.NO_RESULT, None)
     finally:
         prepared.close()
-
-
-@contextmanager
-def conversion_progress(
-    prepared: PreparedFile, ctx: RunContext
-) -> Iterator[Callable[[str], None]]:
-    """The bar of a conversion that runs while the main line holds another file."""
-    with FileProgress(
-        prepared.item.source.name,
-        prepared.stages[:1],
-        file=ctx.progress_stream,
-        row=1,
-    ) as bar:
-        bar.update_stage(STAGE_NAMES[0])  # conversion
-        yield bar.set_phase
 
 
 def _prepare(
@@ -371,28 +358,27 @@ def _prepare(
         done = _completed_status(source, target)
         if done is not None:
             return FileResult(Outcome.OK, done)
-    stages = _route_stage_names(source, ctx)
     suffix = source.suffix.lower()
     if suffix == _MD_EXTENSION or (ctx.ocr is not None and suffix in _OCR_EXTENSIONS):
-        return PreparedFile(item, target, stages)
-    return _prepare_engine(item, target, ctx, stages)
+        return PreparedFile(item, target)
+    return _prepare_engine(item, target, ctx)
 
 
 def _run_route(
     prepared: PreparedFile,
     ctx: RunContext,
-    bar: FileProgress,
+    progress: FileProgress,
     converted: Converted | None,
 ) -> FileResult:
     item, target, start = prepared.item, prepared.target, prepared.engine
     if start is None:
         if item.source.suffix.lower() == _MD_EXTENSION:
-            return _process_md(item, target, ctx, bar)
-        return _process_ocr(item, target, ctx, bar)
+            return _process_md(item, target, ctx, progress)
+        return _process_ocr(item, target, ctx, progress)
     if converted is None:
-        bar.update_stage(STAGE_NAMES[0])  # conversion
-        converted = _convert_here(start.job, ctx.conversion_pool(), bar.set_phase)
-    return _finish_engine(item, target, ctx, bar, start, converted)
+        progress.update_stage(STAGE_NAMES[0])  # conversion
+        converted = _convert_here(start.job, ctx.conversion_pool(), progress.set_phase)
+    return _finish_engine(item, target, ctx, progress, start, converted)
 
 
 def _convert_here(
@@ -400,20 +386,6 @@ def _convert_here(
 ) -> Converted:
     pool.submit(0, job, lambda: nullcontext(on_phase))
     return pool.wait()
-
-
-def _route_stage_names(source: Path, ctx: RunContext) -> tuple[str, ...]:
-    """The named stages this file's route will run, in order.
-
-    Inspection applies to a pdf or djvu only, as in `_build_inspection_source`;
-    post applies to any source.
-    """
-    stages = list(STAGE_NAMES[:3])
-    if ctx.inspection is not None and source.suffix.lower() in _OCR_EXTENSIONS:
-        stages.append(STAGE_NAMES[3])  # inspection
-    if ctx.post is not None:
-        stages.append(STAGE_NAMES[4])  # post-processing
-    return tuple(stages)
 
 
 def _completed_status(source: Path, target: OutputTarget) -> ResultStatus | None:
@@ -450,7 +422,7 @@ def _clear_targets(
 
 
 def _prepare_engine(
-    item: QueueItem, target: OutputTarget, ctx: RunContext, stages: tuple[str, ...]
+    item: QueueItem, target: OutputTarget, ctx: RunContext
 ) -> PreparedFile | FileResult:
     """Check a pdf/docx/djvu source, claim its result name, and give its job."""
     source = item.source
@@ -500,7 +472,7 @@ def _prepare_engine(
         debug_dir=debug_dir_for(target) if ctx.config.debug else None,
     )
     return PreparedFile(
-        item, target, stages, _EngineStart(engine.method, source_hash, job, scratch)
+        item, target, _EngineStart(engine.method, source_hash, job, scratch)
     )
 
 
@@ -508,7 +480,7 @@ def _finish_engine(
     item: QueueItem,
     target: OutputTarget,
     ctx: RunContext,
-    bar: FileProgress,
+    progress: FileProgress,
     start: _EngineStart,
     converted: Converted,
 ) -> FileResult:
@@ -537,7 +509,7 @@ def _finish_engine(
         source_text=SourceText.from_source(source),
         outline=SourceOutline.from_source(source),
     )
-    return _finish(item, target, ctx, bar, conversion)
+    return _finish(item, target, ctx, progress, conversion)
 
 
 def _settle_media(
@@ -576,7 +548,7 @@ def _scratch_dir(ctx: RunContext) -> Iterator[Path | None]:
 
 
 def _process_md(
-    item: QueueItem, target: OutputTarget, ctx: RunContext, bar: FileProgress
+    item: QueueItem, target: OutputTarget, ctx: RunContext, progress: FileProgress
 ) -> FileResult:
     """Re-clean a md input: strip a raw2md header, then clean and evaluate."""
     source = item.source
@@ -603,7 +575,7 @@ def _process_md(
         source_hash=source_hash,
     )
 
-    bar.update_stage(STAGE_NAMES[0])  # conversion: the header strip
+    progress.update_stage(STAGE_NAMES[0])  # conversion: the header strip
     _, body = strip_own_header(text)
     # With another output dir, no media is copied: links point back at the
     # source folder.
@@ -622,11 +594,11 @@ def _process_md(
         source_text=SourceText.empty(),
         outline=SourceOutline.empty(),
     )
-    return _finish(item, target, ctx, bar, conversion)
+    return _finish(item, target, ctx, progress, conversion)
 
 
 def _process_ocr(
-    item: QueueItem, target: OutputTarget, ctx: RunContext, bar: FileProgress
+    item: QueueItem, target: OutputTarget, ctx: RunContext, progress: FileProgress
 ) -> FileResult:
     """Recognize a pdf/djvu source via the LLM, replacing the native engine.
 
@@ -661,7 +633,7 @@ def _process_ocr(
         source_hash=source_hash,
     )
 
-    bar.update_stage(STAGE_NAMES[0])  # conversion (recognition)
+    progress.update_stage(STAGE_NAMES[0])  # conversion (recognition)
     # Opened here: a failed recognition never reaches `_finish`, and its paid
     # replies are the only record of the run.
     ocr_trace = _open_ocr_trace(ctx, target)
@@ -697,7 +669,7 @@ def _process_ocr(
         source_text=SourceText.from_source(source),
         outline=SourceOutline.from_source(source),
     )
-    return _finish(item, target, ctx, bar, conversion)
+    return _finish(item, target, ctx, progress, conversion)
 
 
 def _open_ocr_trace(ctx: RunContext, target: OutputTarget) -> LlmTrace | None:
@@ -790,7 +762,7 @@ def _finish(
     item: QueueItem,
     target: OutputTarget,
     ctx: RunContext,
-    bar: FileProgress,
+    progress: FileProgress,
     conversion: _Conversion,
 ) -> FileResult:
     """Clean, evaluate, run the LLM stages, then write the result (all routes).
@@ -801,7 +773,7 @@ def _finish(
     debug_dir = _open_debug_dir(ctx, target)
     trace = LlmTrace(debug_dir) if debug_dir is not None else None
     _save_debug_stage(debug_dir, "conversion", conversion.body)
-    bar.update_stage(STAGE_NAMES[1])  # cleaning
+    progress.update_stage(STAGE_NAMES[1])  # cleaning
     clean_options = CleanOptions(
         base_dir=conversion.image_base,
         disable_image_extraction=conversion.disable_image_extraction,
@@ -818,7 +790,7 @@ def _finish(
     cleaned, pages = split_page_marks(cleaning.body)
     findings = _report_cleaning(item.source.name, cleaning.body, cleaning.findings)
     _save_debug_stage(debug_dir, "cleaning", cleaned)
-    bar.update_stage(STAGE_NAMES[2])  # quality evaluation
+    progress.update_stage(STAGE_NAMES[2])  # quality evaluation
     evaluation_context = _EvaluationContext(
         source_pages=conversion.source_pages,
         base_dir=conversion.image_base,
@@ -849,7 +821,7 @@ def _finish(
             cleaned,
             pages,
             ctx,
-            bar,
+            progress,
             item,
             conversion.source_pdf,
             conversion.source_text,
@@ -879,7 +851,7 @@ def _finish(
     # makes no call and still records its model.
     if ctx.post is not None:
         cleaned, evaluation, post_field, p_outcome = _run_post(
-            cleaned, evaluation, evaluation_context, ctx, bar, item, trace
+            cleaned, evaluation, evaluation_context, ctx, progress, item, trace
         )
         outcome = _worse(outcome, p_outcome)
         _save_debug_stage(debug_dir, "post", cleaned)
@@ -1035,7 +1007,7 @@ def _run_inspection(
     cleaned: str,
     pages: tuple[tuple[int, int], ...],
     ctx: RunContext,
-    bar: FileProgress,
+    progress: FileProgress,
     item: QueueItem,
     source_pdf: Path | None,
     source_text: SourceText,
@@ -1052,17 +1024,16 @@ def _run_inspection(
     try:
         source_part = _build_inspection_source(item.source, ctx, source_pdf)
     except _InspectionSourceBuildError as exc:
-        # Counted in the bar for a pdf/djvu, so marked even when it cannot run.
-        bar.update_stage(STAGE_NAMES[3])  # inspection
+        progress.update_stage(STAGE_NAMES[3])  # inspection
         _logger.warning("inspection skipped for %s: %s", item.source.name, exc)
         return _InspectionPass(cleaned, LLM_FIELD_FAILED, Outcome.OK)
     if source_part is None:
         _logger.info("inspection skipped for %s: no image source", item.source.name)
         return _InspectionPass(cleaned, None, Outcome.OK)
-    bar.update_stage(STAGE_NAMES[3])  # inspection
+    progress.update_stage(STAGE_NAMES[3])  # inspection
 
     def on_chunk(number: int, total: int) -> None:
-        bar.set_phase(f"chunk {number}/{total}")
+        progress.set_phase(f"chunk {number}/{total}")
 
     try:
         result = inspect(cleaned, source_part, op, pages, source_text, trace, on_chunk)
@@ -1179,7 +1150,7 @@ def _run_post(
     evaluation: Evaluation,
     evaluation_context: _EvaluationContext,
     ctx: RunContext,
-    bar: FileProgress,
+    progress: FileProgress,
     item: QueueItem,
     trace: LlmTrace | None = None,
 ) -> tuple[str, Evaluation, str | None, Outcome]:
@@ -1192,7 +1163,7 @@ def _run_post(
     """
     op = ctx.post
     assert op is not None  # guarded by the caller
-    bar.update_stage(STAGE_NAMES[4])  # post-processing
+    progress.update_stage(STAGE_NAMES[4])  # post-processing
     try:
         result = post_process(cleaned, op, trace, evaluation_context.keywords)
     except DocumentTooLargeError as exc:

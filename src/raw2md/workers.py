@@ -191,7 +191,7 @@ class ProcessPool:
     The worker starts at the first job. A worker that ends in the middle of a
     job fails that job with a `WorkerError`; the next job starts a new worker.
     `close` lets the job in hand finish for a few seconds, then stops the
-    worker.
+    worker. After Ctrl+C the worker has its own interrupt and ends at once.
     """
 
     def __init__(self, spec: WorkerSpec) -> None:
@@ -201,7 +201,6 @@ class ProcessPool:
         self._lock = threading.Condition()
         self._pending: deque[tuple[int, ConversionJob, Watch]] = deque()
         self._ended: deque[Converted] = deque()
-        self._busy = False
         self._closing = False
         self._driver: threading.Thread | None = None
 
@@ -242,14 +241,14 @@ class ProcessPool:
     def close(self) -> None:
         with self._lock:
             self._closing = True
-            busy = self._busy
             self._lock.notify_all()
         if self._driver is not None:
-            if busy and self._worker is not None:
-                self._worker.jobs.put(None)
             self._driver.join(_STOP_SECONDS)
-            if self._driver.is_alive() and self._worker is not None:
-                self._worker.process.terminate()
+            # The driver may replace the worker meanwhile: read it once.
+            worker = self._worker
+            if self._driver.is_alive() and worker is not None:
+                # The driver then finds the worker dead and ends the job.
+                worker.process.terminate()
             self._driver.join()
             self._driver = None
         if self._worker is not None:
@@ -265,14 +264,12 @@ class ProcessPool:
                 if self._closing:
                     return
                 ticket, job, watch = self._pending.popleft()
-                self._busy = True
             try:
                 ended = self._convert(ticket, job, watch)
             except Exception as exc:  # noqa: BLE001 -- the driver boundary: the caller raises it with its file
                 ended = Converted(ticket, error=exc)
             with self._lock:
                 self._ended.append(ended)
-                self._busy = False
                 self._lock.notify_all()
 
     def _convert(self, ticket: int, job: ConversionJob, watch: Watch) -> Converted:
@@ -472,14 +469,23 @@ def _route_logging(events: Queue[bytes]) -> None:
 def _worker_main(
     spec: WorkerSpec, jobs: Queue[ConversionJob | None], events: Queue[bytes]
 ) -> None:
-    """The worker process: convert each job until the stop request."""
-    _route_logging(events)
-    registry = spec.registry_factory(spec)
-    while True:
-        job = _next_job(jobs)
-        if job is None:
-            return
-        _send(events, _convert(registry, job, events))
+    """The worker process: convert each job until the stop request.
+
+    Ctrl+C reaches the worker too, and the main process reports it: the
+    worker ends without a traceback, and `subprocess.run` kills the tool it
+    waited for. Its unsent messages are dropped, or the exit would wait for a
+    reader that is gone.
+    """
+    try:
+        _route_logging(events)
+        registry = spec.registry_factory(spec)
+        while True:
+            job = _next_job(jobs)
+            if job is None:
+                return
+            _send(events, _convert(registry, job, events))
+    except KeyboardInterrupt:
+        events.cancel_join_thread()
 
 
 def _next_job(jobs: Queue[ConversionJob | None]) -> ConversionJob | None:

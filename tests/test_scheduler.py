@@ -27,6 +27,7 @@ from raw2md.header import ConversionMethod
 from raw2md.orchestrator import _engine_page_count, _process_all, run_resume
 from raw2md.pipeline import FileResult, Outcome, PreparedFile, RunContext
 from raw2md.pipeline import finish_file as _real_finish_file
+from raw2md.progress import RunProgress
 from raw2md.queue import Queue, QueueItem, save_queue
 from raw2md.workers import ConversionJob, Converted, Watch
 
@@ -121,10 +122,13 @@ def _record_finishes(
     taken: list[tuple[str, list[int]]] = []
 
     def recording(
-        prepared: PreparedFile, ctx: RunContext, converted: Converted | None = None
+        prepared: PreparedFile,
+        ctx: RunContext,
+        progress: RunProgress,
+        converted: Converted | None = None,
     ) -> FileResult:
         taken.append((prepared.item.source.name, list(pool.submitted)))
-        return _real_finish_file(prepared, ctx, converted)
+        return _real_finish_file(prepared, ctx, progress, converted)
 
     monkeypatch.setattr("raw2md.orchestrator.finish_file", recording)
     return taken

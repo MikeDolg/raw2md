@@ -28,9 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-import tqdm as _tqdm_mod
-
 from raw2md.paths import logs_dir
+from raw2md.progress import console_write, terminal_size
 
 _LOG_FILENAME = "raw2md.log"
 _OLD_DIRNAME = "old"
@@ -54,8 +53,6 @@ _file_place: ContextVar[tuple[int, int] | None] = ContextVar(
     "raw2md_file_place", default=None
 )
 
-# When neither COLUMNS nor the stream answers (output redirected).
-_FALLBACK_TERMINAL_WIDTH = 80
 _WRAP_INDENT = "  "
 
 # Checked high to low: a level takes the first threshold it clears.
@@ -133,29 +130,15 @@ class _ConsoleFilter(logging.Filter):
 
 
 def _console_width(stream: TextIO) -> int:
-    """Terminal width for `stream`, the one the console handler writes to.
-
-    `shutil.get_terminal_size()` always asks stdout, while this handler writes
-    to stderr, which may be the only terminal.
-    """
-    try:
-        columns = int(os.environ["COLUMNS"])
-        if columns > 0:
-            return columns
-    except (KeyError, ValueError):
-        pass
-    try:
-        columns = os.get_terminal_size(stream.fileno()).columns
-    except (AttributeError, ValueError, OSError):
-        return _FALLBACK_TERMINAL_WIDTH
-    return columns or _FALLBACK_TERMINAL_WIDTH
+    """Terminal width for `stream`, the one the console handler writes to."""
+    return terminal_size(stream)[0]
 
 
 def _wrap_console_message(message: str, width: int) -> list[str]:
     """Word-wrap `message` so every returned line fits in `width` columns.
 
-    Each entry is one physical line: tqdm redraws its bars assuming one
-    `tqdm.write` call takes one terminal row.
+    Each entry is one physical line: the progress block and a tqdm bar redraw
+    assuming that one line takes one terminal row.
     """
     lines: list[str] = []
     for paragraph in message.split("\n"):
@@ -178,20 +161,21 @@ else:
 
 
 class _TqdmStreamHandler(_StreamHandlerBase):
-    """Console handler that writes through `tqdm.write` instead of the raw stream.
+    """Console handler that writes through `console_write`, not the raw stream.
 
-    A direct write races the bar redraw and clips the message (`WARNING`
-    becomes `ARNING`). `tqdm.write` keeps the bars intact only when each call
-    is one terminal row, so records are wrapped to the width first.
+    A direct write races the redraw of the progress block or of a tqdm bar and
+    clips the message (`WARNING` becomes `ARNING`). Both stay intact only when
+    each line is one terminal row, so records are wrapped to the width first.
     """
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
             msg = self.format(record)
             color = self._color_for(record.levelno)
-            for line in _wrap_console_message(msg, _console_width(self.stream)):
-                text = f"{color}{line}{_COLOR_RESET}" if color is not None else line
-                _tqdm_mod.tqdm.write(text, file=self.stream)
+            lines = _wrap_console_message(msg, _console_width(self.stream))
+            if color is not None:
+                lines = [f"{color}{line}{_COLOR_RESET}" for line in lines]
+            console_write(lines, self.stream)
         except RecursionError:
             raise
         except Exception:  # noqa: BLE001 -- Handler.emit must not raise

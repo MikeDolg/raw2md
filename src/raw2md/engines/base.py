@@ -66,7 +66,7 @@ class ConvertOptions:
     """Per-file conversion options passed to every engine.
 
     `extract_media` is False under `--disable-image-extraction`. `on_phase`
-    receives the engine phase for the progress bar. `mark_pages` asks an
+    receives the engine phase for the progress block. `mark_pages` asks an
     engine that knows page boundaries for a `mdtext.pages.page_mark` above each
     page; only inspection sets it, to address an edit by page. `scratch_dir`
     lives as long as the file's processing: an engine that builds its pdf (the

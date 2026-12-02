@@ -1,4 +1,4 @@
-"""Run orchestrator: lock, queue, batch bar, and exit-code aggregation.
+"""Run orchestrator: lock, queue, progress block, and exit-code aggregation.
 
 One run at a time. A worker process converts each file through its engine
 and holds the engine model for the whole run; this process runs the rest of
@@ -47,11 +47,10 @@ from raw2md.pipeline import (
     Outcome,
     PreparedFile,
     RunContext,
-    conversion_progress,
     finish_file,
     prepare_file,
 )
-from raw2md.progress import BatchProgress
+from raw2md.progress import RunProgress
 from raw2md.prompts import Prompts, PromptsError, load_prompts, resolve_prompt
 from raw2md.quality.evaluator import DEFAULT_OK_SCORE
 from raw2md.queue import (
@@ -276,9 +275,16 @@ def _process_all(ctx: RunContext, queue: Queue) -> list[FileResult]:
     )
     results: dict[int, FileResult] = {}
     start = time.monotonic()
+    pool = ctx.conversion_pool()
     try:
-        with BatchProgress(len(queue.items), file=ctx.progress_stream) as bar:
-            _Scheduler(ctx, queue.items, results, bar.advance).run()
+        with RunProgress(
+            len(queue.items),
+            # A pool without workers converts on the main thread, one file at
+            # a time: one engine line.
+            workers=max(pool.workers, 1),
+            file=ctx.progress_stream,
+        ) as progress:
+            _Scheduler(ctx, pool, queue.items, results, progress).run()
     except KeyboardInterrupt:
         # The summary covers what finished before Ctrl+C.
         _report_summary(_in_queue_order(results), start)
@@ -305,22 +311,24 @@ class _Scheduler:
     OCR file is ready once the queue reaches it. Converting and converted
     files not yet taken are at most K + 1, K being the workers of the pool, so
     a free worker waits rather than run far ahead. A pool without workers
-    converts on demand, and the files go strictly one by one.
+    converts on demand, and the files go strictly one by one. An interrupted
+    run stops the workers before it removes the scratch folders they write.
     """
 
     def __init__(
         self,
         ctx: RunContext,
+        pool: ConversionPool,
         items: tuple[QueueItem, ...],
         results: dict[int, FileResult],
-        on_result: Callable[[], None],
+        progress: RunProgress,
     ) -> None:
         self._ctx = ctx
+        self._pool = pool
         self._items = items
         self._results = results
-        self._on_result = on_result
-        self._pool = ctx.conversion_pool()
-        workers = self._pool.workers
+        self._progress = progress
+        workers = pool.workers
         self._slots = workers + 1 if workers else 0
         self._next = 0
         self._converting: dict[int, PreparedFile] = {}
@@ -338,9 +346,14 @@ class _Scheduler:
                 # The slot the main line just freed goes to the next file now.
                 self._fill()
                 with self._place(index):
-                    result = finish_file(self._current, self._ctx, converted)
+                    result = finish_file(
+                        self._current, self._ctx, self._progress, converted
+                    )
                 self._current = None
                 self._record(index, result)
+        except BaseException:
+            self._pool.close()
+            raise
         finally:
             # Only an interrupted run leaves a file here.
             held = [prepared for _, prepared, _ in self._ready]
@@ -398,16 +411,17 @@ class _Scheduler:
     def _watch(
         self, index: int, prepared: PreparedFile
     ) -> Iterator[Callable[[str], None]]:
-        """The place and the bar of a conversion, in the thread that converts."""
-        with self._place(index), conversion_progress(prepared, self._ctx) as on_phase:
-            yield on_phase
+        """The place and the engine line of a conversion, in its thread."""
+        name = prepared.item.source.name
+        with self._place(index), self._progress.engine_file(name) as file_progress:
+            yield file_progress.set_phase
 
     def _place(self, index: int) -> AbstractContextManager[None]:
         return file_place(index + 1, len(self._items))
 
     def _record(self, index: int, result: FileResult) -> None:
         self._results[index] = result
-        self._on_result()
+        self._progress.advance()
 
 
 def _report_summary(results: list[FileResult], start: float) -> None:

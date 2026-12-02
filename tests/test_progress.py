@@ -1,4 +1,4 @@
-"""Tests for the progress reporter: bars, output redirection, progress log."""
+"""Tests for the progress reporter: the block, output redirection, progress log."""
 
 from __future__ import annotations
 
@@ -8,14 +8,18 @@ import sys
 import threading
 
 import pytest
+from terminal_fakes import FakeTerminal, screen
 
 from raw2md.logging_setup import FilePlaceFilter, file_place, setup_logging
 from raw2md.progress import (
+    _HEARTBEAT_INTERVAL,
     STAGE_NAMES,
-    BatchProgress,
     FileProgress,
+    RunProgress,
     _format_elapsed,
     capture_engine_output,
+    console_write,
+    terminal_size,
 )
 
 # ---------------------------------------------------------------------------
@@ -93,178 +97,192 @@ def test_capture_restores_on_exception() -> None:
 
 
 # ---------------------------------------------------------------------------
-# BatchProgress
+# RunProgress: the block
 # ---------------------------------------------------------------------------
 
 
-def test_batch_progress_advance_increments_counter() -> None:
-    buf = io.StringIO()
-    with BatchProgress(total=3, file=buf) as bar:
-        bar.advance()
-        bar.advance()
-    assert bar._bar.n == 2
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """A settable clock for the rate, the redraw throttle, and the elapsed time."""
+    now = [1000.0]
+    monkeypatch.setattr("raw2md.progress._now", lambda: now[0])
+    return now
 
 
-def test_batch_progress_bracket_shows_files_per_minute() -> None:
-    buf = io.StringIO()
-    with BatchProgress(total=2, file=buf) as bar:
-        bar.advance()
-        assert "files/min" in bar._bar.bar_format
-        assert ", " not in bar._bar.bar_format.rsplit("[", 1)[-1]
+@pytest.fixture
+def terminal(monkeypatch: pytest.MonkeyPatch) -> FakeTerminal:
+    monkeypatch.setenv("COLUMNS", "60")
+    monkeypatch.setenv("LINES", "24")
+    return FakeTerminal()
 
 
-def test_batch_progress_rate_keeps_two_decimals(
+def test_the_block_shows_the_batch_each_engine_line_and_the_main_line(
+    terminal: FakeTerminal, clock: list[float]
+) -> None:
+    with RunProgress(3, workers=2, file=terminal) as progress:
+        engine = progress.engine_file("a.pdf")
+        engine.set_phase("OCR 3/9")
+        main = progress.main_file("b.pdf")
+        main.update_stage("inspection")
+        main.set_phase("chunk 1/2")
+        clock[0] = 1060.0
+        progress.advance()
+        assert screen(terminal.getvalue()) == [
+            "batch     [######--------------] 1/3  1.00 files/min",
+            "engine 1  a.pdf  OCR 3/9",
+            "engine 2  idle",
+            "llm       b.pdf  inspection, chunk 1/2",
+        ]
+        engine.close()
+        main.close()
+
+
+def test_an_engine_line_shows_the_stage_before_the_first_phase(
+    terminal: FakeTerminal,
+) -> None:
+    with RunProgress(1, file=terminal) as progress, progress.engine_file("a.pdf"):
+        assert screen(terminal.getvalue())[1] == "engine 1  a.pdf  conversion"
+
+
+def test_a_closed_file_frees_its_line_and_the_next_takes_the_first_free_one(
+    terminal: FakeTerminal,
+) -> None:
+    with RunProgress(2, workers=2, file=terminal) as progress:
+        first = progress.engine_file("a.pdf")
+        second = progress.engine_file("b.pdf")
+        first.close()
+        third = progress.engine_file("c.pdf")
+        assert screen(terminal.getvalue())[1:3] == [
+            "engine 1  c.pdf  conversion",
+            "engine 2  b.pdf  conversion",
+        ]
+        second.close()
+        third.close()
+        assert screen(terminal.getvalue())[1:3] == ["engine 1  idle", "engine 2  idle"]
+
+
+def test_a_conversion_beyond_the_engine_lines_gets_a_line_of_its_own(
+    terminal: FakeTerminal,
+) -> None:
+    with (
+        RunProgress(2, workers=1, file=terminal) as progress,
+        progress.engine_file("a.pdf"),
+        progress.engine_file("b.pdf"),
+    ):
+        assert screen(terminal.getvalue())[2] == "engine 2  b.pdf  conversion"
+
+
+def test_engine_lines_beyond_the_terminal_height_are_counted_on_the_last_line(
+    terminal: FakeTerminal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LINES", "5")
+    with RunProgress(4, workers=3, file=terminal):
+        assert screen(terminal.getvalue()) == [
+            "batch     [--------------------] 0/4  ? files/min",
+            "engine 1  idle",
+            "llm       idle",
+            "... 2 more engine workers",
+        ]
+
+
+def test_a_long_name_gives_way_to_the_status(
+    terminal: FakeTerminal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "40")
+    name = "a-very-long-name-of-a-scanned-book.pdf"
+    with RunProgress(1, file=terminal) as progress, progress.main_file(name) as main:
+        main.update_stage("quality evaluation")
+        line = screen(terminal.getvalue())[2]
+    assert line == "llm       a-very...  quality evaluation"
+    assert len(line) == 39
+
+
+def test_no_block_is_drawn_off_a_terminal() -> None:
+    stream = io.StringIO()
+    with RunProgress(2, file=stream) as progress:
+        with progress.engine_file("a.pdf") as engine:
+            engine.set_phase("OCR 1/9")
+        with progress.main_file("a.pdf") as main:
+            main.update_stage("cleaning")
+        progress.advance()
+    assert stream.getvalue() == ""
+
+
+def test_console_lines_go_above_the_block(terminal: FakeTerminal) -> None:
+    with RunProgress(1, workers=1, file=terminal):
+        console_write(["WARNING: first", "  second"], terminal)
+        assert screen(terminal.getvalue()) == [
+            "WARNING: first",
+            "  second",
+            "batch     [--------------------] 0/1  ? files/min",
+            "engine 1  idle",
+            "llm       idle",
+        ]
+
+
+def test_the_closed_block_leaves_only_the_console_lines(terminal: FakeTerminal) -> None:
+    with RunProgress(1, file=terminal):
+        console_write(["WARNING: kept"], terminal)
+    console_write(["INFO: after the block"], terminal)
+    assert screen(terminal.getvalue()) == [
+        "WARNING: kept",
+        "INFO: after the block",
+        "",
+    ]
+
+
+def test_console_lines_without_a_block_go_through_tqdm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A slow run must not round its throughput away to "0.0"."""
-    buf = io.StringIO()
-    with BatchProgress(total=2, file=buf) as bar:
-        # One file per ~33 minutes; tqdm needs the rest of the dict to render.
-        original = type(bar._bar).format_dict
+    import tqdm
 
-        def slow_rate(self: object) -> dict[str, object]:
-            return {**original.fget(self), "rate": 0.0005}
-
-        monkeypatch.setattr(type(bar._bar), "format_dict", property(slow_rate))
-        bar.advance()
-        assert "0.03 files/min" in bar._bar.bar_format
-
-
-def test_batch_progress_context_manager_closes() -> None:
-    buf = io.StringIO()
-    bar = BatchProgress(total=2, file=buf)
-    with bar:
-        bar.advance()
-    assert bar._bar.disable or bar._bar.n == 1
+    calls: list[str] = []
+    monkeypatch.setattr(
+        tqdm.tqdm, "write", staticmethod(lambda s, file=None, **kw: calls.append(s))
+    )
+    stream = FakeTerminal()
+    with RunProgress(1, file=FakeTerminal()):
+        console_write(["WARNING: elsewhere"], stream)
+    assert calls == ["WARNING: elsewhere"]
+    assert stream.getvalue() == ""
 
 
-# ---------------------------------------------------------------------------
-# FileProgress
-# ---------------------------------------------------------------------------
+def test_a_new_stage_drops_the_phase(terminal: FakeTerminal) -> None:
+    with RunProgress(1, file=terminal) as progress, progress.main_file("a.pdf") as main:
+        main.update_stage("conversion")
+        main.set_phase("tables")
+        main.update_stage("cleaning")
+        assert screen(terminal.getvalue())[2] == "llm       a.pdf  cleaning"
 
 
-_BASE_STAGES = STAGE_NAMES[:3]  # conversion, cleaning, quality evaluation
-_BOTH_LLM_STAGES = STAGE_NAMES  # + inspection, post-processing
+class _BrokenTerminal(FakeTerminal):
+    def write(self, s: str) -> int:
+        raise OSError("the console is gone")
 
 
-def test_file_progress_total_matches_base_route() -> None:
-    buf = io.StringIO()
-    fp = FileProgress("doc.pdf", _BASE_STAGES, file=buf)
-    fp.close()
-    assert fp._bar.total == 3
+def test_a_broken_console_turns_the_block_off() -> None:
+    stream = _BrokenTerminal()
+    with RunProgress(1, file=stream) as progress, progress.main_file("a.pdf") as main:
+        main.update_stage("cleaning")
+        assert not progress.write_lines(["WARNING: lost"])
 
 
-def test_file_progress_total_matches_full_llm_route() -> None:
-    buf = io.StringIO()
-    fp = FileProgress("doc.pdf", _BOTH_LLM_STAGES, file=buf)
-    fp.close()
-    assert fp._bar.total == 5
-
-
-def test_file_progress_update_stage_increments() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage("conversion")
-        fp.update_stage("cleaning")
-    assert fp._bar.n == 2
-
-
-def test_file_progress_update_stage_shows_bracket() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage("quality evaluation")
-    assert "[quality evaluation]" in fp._bar.bar_format
-
-
-def test_file_progress_base_run_completes_at_total() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage(STAGE_NAMES[0])
-        fp.update_stage(STAGE_NAMES[1])
-        fp.update_stage(STAGE_NAMES[2])
-    assert fp._bar.n == fp._bar.total == 3
-
-
-def test_file_progress_full_llm_run_completes_at_total() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BOTH_LLM_STAGES, file=buf) as fp:
-        for name in STAGE_NAMES:
-            fp.update_stage(name)
-    assert fp._bar.n == fp._bar.total == 5
-
-
-def test_file_progress_inspection_and_post_processing_are_distinct_shares() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BOTH_LLM_STAGES, file=buf) as fp:
-        for name in STAGE_NAMES[:3]:
-            fp.update_stage(name)
-        fp.update_stage("inspection")
-        assert fp._bar.n == 4
-        assert "[inspection]" in fp._bar.bar_format
-        fp.update_stage("post-processing")
-        assert fp._bar.n == 5
-        assert "[post-processing]" in fp._bar.bar_format
-
-
-def test_file_progress_stage_absent_from_route_stays_out_of_total() -> None:
-    # An inapplicable stage is left out of the composition.
-    buf = io.StringIO()
-    with FileProgress("doc.docx", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage(STAGE_NAMES[0])
-        fp.update_stage(STAGE_NAMES[1])
-        fp.update_stage(STAGE_NAMES[2])
-        # A requested stage outside this route must not grow the total.
-        fp.update_stage("post-processing")
-    assert fp._bar.n == fp._bar.total == 3
-
-
-def test_file_progress_repeated_stage_name_does_not_double_advance() -> None:
-    # A stage spanning several calls advances the bar once.
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BOTH_LLM_STAGES, file=buf) as fp:
-        for name in STAGE_NAMES:
-            fp.update_stage(name)
-        fp.update_stage(STAGE_NAMES[3])  # repeat: inspection again
-        fp.update_stage(STAGE_NAMES[4])  # repeat: post-processing again
-    assert fp._bar.n == fp._bar.total == 5
-
-
-def test_file_progress_repeated_stage_still_refreshes_label() -> None:
-    # The bracket follows the repeat, since real work runs under it.
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BOTH_LLM_STAGES, file=buf) as fp:
-        fp.update_stage("post-processing")
-        fp.update_stage("inspection")
-        fp.update_stage("post-processing")  # repeat, e.g. the real repair call
-    assert "[post-processing]" in fp._bar.bar_format
-
-
-def test_file_progress_never_exceeds_its_total() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        for stage in (*STAGE_NAMES, *STAGE_NAMES):  # every stage, then repeated
-            fp.update_stage(stage)
-        assert fp._bar.n <= fp._bar.total
-
-
-def test_file_progress_set_phase_relabels_without_advancing() -> None:
-    # A phase moves the bracket, not the stage count.
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage(STAGE_NAMES[0])  # conversion -> count 1
-        fp.set_phase("layout")
-        fp.set_phase("OCR")
-        assert fp._bar.n == 1
-        assert "[OCR]" in fp._bar.bar_format
-
-
-def test_file_progress_next_stage_overwrites_phase() -> None:
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.update_stage(STAGE_NAMES[0])
-        fp.set_phase("tables")
-        fp.update_stage(STAGE_NAMES[1])  # cleaning
-    assert "[cleaning]" in fp._bar.bar_format
+@pytest.mark.parametrize(
+    ("columns", "lines", "size"),
+    [(None, None, (80, 24)), ("42", "9", (42, 9)), ("x", "0", (80, 24))],
+)
+def test_terminal_size_reads_the_environment_first(
+    monkeypatch: pytest.MonkeyPatch,
+    columns: str | None,
+    lines: str | None,
+    size: tuple[int, int],
+) -> None:
+    for name, value in (("COLUMNS", columns), ("LINES", lines)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert terminal_size(io.StringIO()) == size
 
 
 # ---------------------------------------------------------------------------
@@ -345,46 +363,37 @@ def test_engine_phase_progress_ignores_non_progress_line() -> None:
     assert _engine_phase_progress("a warning") is None
 
 
-def test_file_progress_repeated_phase_does_not_redraw(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_repeated_phase_does_not_redraw(
+    terminal: FakeTerminal, clock: list[float]
 ) -> None:
-    monkeypatch.setattr("raw2md.progress._now", lambda: 100.0)
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.set_phase("OCR 1/9")
-        size = len(buf.getvalue())
-        fp.set_phase("OCR 1/9")
-        assert len(buf.getvalue()) == size
+    with RunProgress(1, file=terminal) as progress, progress.main_file("a.pdf") as main:
+        main.set_phase("OCR 1/9")
+        size = len(terminal.getvalue())
+        main.set_phase("OCR 1/9")
+        assert len(terminal.getvalue()) == size
 
 
-def test_file_progress_counter_change_redraws_once_a_second(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_counter_change_redraws_once_a_second(
+    terminal: FakeTerminal, clock: list[float]
 ) -> None:
-    clock = [100.0]
-    monkeypatch.setattr("raw2md.progress._now", lambda: clock[0])
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.set_phase("OCR 1/9")
-        size = len(buf.getvalue())
-        clock[0] = 100.5
-        fp.set_phase("OCR 2/9")
-        assert len(buf.getvalue()) == size
-        assert "[OCR 2/9]" in fp._bar.bar_format
-        clock[0] = 101.2
-        fp.set_phase("OCR 3/9")
-        assert len(buf.getvalue()) > size
+    with RunProgress(1, file=terminal) as progress, progress.main_file("a.pdf") as main:
+        main.set_phase("OCR 1/9")
+        size = len(terminal.getvalue())
+        clock[0] += 0.5
+        main.set_phase("OCR 2/9")
+        assert len(terminal.getvalue()) == size
+        clock[0] += 0.7
+        main.set_phase("OCR 3/9")
+        assert screen(terminal.getvalue())[2] == "llm       a.pdf  OCR 3/9"
 
 
-def test_file_progress_phase_name_change_redraws_at_once(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_phase_name_change_redraws_at_once(
+    terminal: FakeTerminal, clock: list[float]
 ) -> None:
-    monkeypatch.setattr("raw2md.progress._now", lambda: 100.0)
-    buf = io.StringIO()
-    with FileProgress("doc.pdf", _BASE_STAGES, file=buf) as fp:
-        fp.set_phase("OCR 1/9")
-        size = len(buf.getvalue())
-        fp.set_phase("tables 1/4")
-        assert len(buf.getvalue()) > size
+    with RunProgress(1, file=terminal) as progress, progress.main_file("a.pdf") as main:
+        main.set_phase("OCR 1/9")
+        main.set_phase("tables 1/4")
+        assert screen(terminal.getvalue())[2] == "llm       a.pdf  tables 1/4"
 
 
 def test_capture_engine_output_on_phase_reports_phases() -> None:
@@ -413,6 +422,12 @@ _PROGRESS_LOGGER = "raw2md.progress"
 
 def _messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == _PROGRESS_LOGGER]
+
+
+def _file(name: str, heartbeat_interval: float = _HEARTBEAT_INTERVAL) -> FileProgress:
+    """A main-line file of a block that draws nowhere."""
+    progress = RunProgress(1, file=io.StringIO(), heartbeat_interval=heartbeat_interval)
+    return progress.main_file(name)
 
 
 class _RecordWaiter(logging.Handler):
@@ -452,8 +467,7 @@ def test_progress_log_records_stage_and_phase(
     clock = [1000.0]
     monkeypatch.setattr("raw2md.progress._now", lambda: clock[0])
     caplog.set_level(logging.DEBUG, logger=_PROGRESS_LOGGER)
-    buf = io.StringIO()
-    with FileProgress("book.pdf", _BASE_STAGES, file=buf) as fp:
+    with _file("book.pdf") as fp:
         fp.update_stage("conversion")
         clock[0] = 1754.0
         fp.set_phase("OCR 340/1200")
@@ -470,7 +484,7 @@ def test_progress_log_skips_a_counter_change_and_a_repeated_stage(
     clock = [1000.0]
     monkeypatch.setattr("raw2md.progress._now", lambda: clock[0])
     caplog.set_level(logging.DEBUG, logger=_PROGRESS_LOGGER)
-    with FileProgress("book.pdf", _BASE_STAGES, file=io.StringIO()) as fp:
+    with _file("book.pdf") as fp:
         fp.update_stage("conversion")
         fp.set_phase("OCR 1/9")
         clock[0] = 1005.0  # past the redraw throttle: only the log stays silent
@@ -490,18 +504,13 @@ def test_progress_log_heartbeat_repeats_the_current_phase(
     logger = logging.getLogger(_PROGRESS_LOGGER)
     monkeypatch.setattr(logger, "level", logging.DEBUG)
     waiter = _RecordWaiter(count=4)
-    # The heartbeat thread keeps the place of the file that opened the bar.
+    # The heartbeat thread keeps the place of the file that opened the line.
     waiter.addFilter(FilePlaceFilter())
     logger.addHandler(waiter)
     try:
         with (
             file_place(1, 3),
-            FileProgress(
-                "book.pdf",
-                _BASE_STAGES,
-                file=io.StringIO(),
-                heartbeat_interval=0.01,
-            ) as fp,
+            _file("book.pdf", heartbeat_interval=0.01) as fp,
         ):
             fp.update_stage("conversion")
             fp.set_phase("OCR 7/9")
@@ -513,9 +522,7 @@ def test_progress_log_heartbeat_repeats_the_current_phase(
 
 
 def test_progress_heartbeat_stops_at_close() -> None:
-    fp = FileProgress(
-        "book.pdf", _BASE_STAGES, file=io.StringIO(), heartbeat_interval=0.01
-    )
+    fp = _file("book.pdf", heartbeat_interval=0.01)
     assert fp._heartbeat.is_alive()
     fp.close()
     assert not fp._heartbeat.is_alive()
@@ -527,9 +534,7 @@ def test_progress_heartbeat_stops_when_the_body_raises(
 ) -> None:
     with (
         pytest.raises(error),
-        FileProgress(
-            "book.pdf", _BASE_STAGES, file=io.StringIO(), heartbeat_interval=0.01
-        ) as fp,
+        _file("book.pdf", heartbeat_interval=0.01) as fp,
     ):
         raise error
     assert not fp._heartbeat.is_alive()
@@ -553,9 +558,7 @@ def test_progress_log_stays_off_the_console(
     waiter = _RecordWaiter(count=3)
     logger.addHandler(waiter)
     try:
-        with FileProgress(
-            "book.pdf", _BASE_STAGES, file=io.StringIO(), heartbeat_interval=0.01
-        ) as fp:
+        with _file("book.pdf", heartbeat_interval=0.01) as fp:
             fp.update_stage("conversion")
             fp.set_phase("OCR 1/9")
             assert waiter.reached.wait(timeout=10)

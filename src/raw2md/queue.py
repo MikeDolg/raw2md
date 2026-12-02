@@ -1,6 +1,6 @@
 """Global batch queue, persistence, and resume.
 
-The queue is built whole at the start of a run, so the progress bar has an
+The queue is built whole at the start of a run, so the batch line has an
 exact denominator and a resume replays the original parameters. It is saved
 to `queue.json` with the run parameters, never changed per file, and removed
 on success.
@@ -280,7 +280,7 @@ def build_queue(
     """Build the whole queue up front from INPUT, in the order of work.
 
     `page_count` gives the pages of a source, or None when it has no count.
-    `--skip-existing` drops its files here, so the bar total is exact.
+    `--skip-existing` drops its files here, so the batch total is exact.
     """
     sources = _work_order(
         _discover_sources(config.input_path, supported_extensions, config.output_dir),

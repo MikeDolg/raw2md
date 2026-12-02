@@ -14,6 +14,7 @@ import pytest
 from conftest import make_run_config
 from pdf_fixtures import Page, image_pages, text_pages, write_pdf
 from PIL import Image
+from terminal_fakes import FakeTerminal
 
 from raw2md.cleaner import CleanOptions, CleanResult, clean_with_report
 from raw2md.config import RunConfig
@@ -1044,72 +1045,6 @@ def test_md_route_has_no_outline(
     assert options.outline.has_outline is False
 
 
-# --- stage bar routing ---------------------------------------------------------
-
-
-def _route_stage_names(source: Path, ctx: RunContext) -> tuple[str, ...]:
-    from raw2md.pipeline import _route_stage_names as route_stage_names
-
-    return route_stage_names(source, ctx)
-
-
-def test_route_stages_base_run_is_three(tmp_path: Path) -> None:
-    registry = EngineRegistry([StubEngine(extensions=frozenset({"pdf"}))])
-    ctx = make_context(registry, make_run_config(tmp_path / "a.pdf"))
-    stages = _route_stage_names(tmp_path / "a.pdf", ctx)
-    assert stages == ("conversion", "cleaning", "quality evaluation")
-
-
-def test_route_stages_both_llm_steps_on_pdf_is_five(tmp_path: Path) -> None:
-    registry = EngineRegistry([StubEngine(extensions=frozenset({"pdf"}))])
-    config = make_run_config(tmp_path / "a.pdf", llm_inspection="insp", llm_post="post")
-    ctx = RunContext(
-        config=config,
-        registry=registry,
-        inspection=InspectOperation(
-            provider=FakeProvider([]), prompt="I", model_key="insp"
-        ),
-        post=PostOperation(provider=FakeProvider([]), prompt="P", model_key="post"),
-    )
-    stages = _route_stage_names(tmp_path / "a.pdf", ctx)
-    assert stages == (
-        "conversion",
-        "cleaning",
-        "quality evaluation",
-        "inspection",
-        "post-processing",
-    )
-
-
-def test_route_stages_inspection_excluded_for_docx(tmp_path: Path) -> None:
-    # A docx has no scan for inspection; counting the stage would stall the
-    # bar short of 100%.
-    registry = EngineRegistry([StubEngine(extensions=frozenset({"docx"}))])
-    config = make_run_config(tmp_path / "a.docx", llm_inspection="insp")
-    ctx = RunContext(
-        config=config,
-        registry=registry,
-        inspection=InspectOperation(
-            provider=FakeProvider([]), prompt="I", model_key="insp"
-        ),
-    )
-    stages = _route_stage_names(tmp_path / "a.docx", ctx)
-    assert stages == ("conversion", "cleaning", "quality evaluation")
-
-
-def test_route_stages_post_processing_applies_to_any_source(tmp_path: Path) -> None:
-    # Post has no format restriction.
-    registry = EngineRegistry([StubEngine(extensions=frozenset({"docx"}))])
-    config = make_run_config(tmp_path / "a.docx", llm_post="post")
-    ctx = RunContext(
-        config=config,
-        registry=registry,
-        post=PostOperation(provider=FakeProvider([]), prompt="P", model_key="post"),
-    )
-    stages = _route_stage_names(tmp_path / "a.docx", ctx)
-    assert stages == ("conversion", "cleaning", "quality evaluation", "post-processing")
-
-
 # --- LLM post-processing integration -----------------------------------------
 
 _FAKE_MODEL = ModelConfig(
@@ -1327,12 +1262,12 @@ def test_post_requested_without_anchors_records_model(tmp_path: Path) -> None:
     assert header.post == "fake"
 
 
-def test_post_requested_without_anchors_advances_progress_bar(tmp_path: Path) -> None:
+def test_post_requested_without_anchors_shows_its_stage(tmp_path: Path) -> None:
     src = tmp_path / "a.pdf"
     src.write_bytes(b"x")
     registry = EngineRegistry([StubEngine(extensions=frozenset({"pdf"}))])
     provider = FakeProvider([])
-    stream = io.StringIO()
+    stream = FakeTerminal()
 
     result = run_with_post(src, registry, provider, progress_stream=stream)
 
@@ -1998,13 +1933,13 @@ def test_inspection_full_chunked_pass_keeps_the_model_key(tmp_path: Path) -> Non
 def test_inspection_chunked_pass_shows_the_chunk_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The stage bracket names the chunk in flight, so a slow pass moves.
+    # The main line names the chunk in flight, so a slow pass moves.
     ticks = iter(range(0, 1000, 5))
     monkeypatch.setattr("raw2md.progress._now", lambda: float(next(ticks)))
     src = tmp_path / "a.pdf"
     _write_pdf_with_images(src, [None, None])
     provider = FakeProvider([PAGE_ONE_FIX, json.dumps({"edits": []})])
-    stream = io.StringIO()
+    stream = FakeTerminal()
 
     result = run_with_inspection(
         src, _chunked_registry(), provider, pages_per_request=1, progress_stream=stream

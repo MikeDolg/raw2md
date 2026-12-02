@@ -18,18 +18,23 @@ from pathlib import Path
 
 import pytest
 from conftest import make_run_config
+from terminal_fakes import FakeTerminal, screen
 from worker_fakes import ASSEMBLED_PDF, fake_registry, started_marker
 
+from raw2md.cli import main
 from raw2md.config import RunConfig
 from raw2md.exit_codes import ExitCode
+from raw2md.header import ResultStatus, from_yaml_block
 from raw2md.llm import MediaPart
 from raw2md.llm.base import Availability, Part, Provider
 from raw2md.llm.inspection.common import InspectOperation
 from raw2md.orchestrator import _process_all, run
-from raw2md.pipeline import Outcome, RunContext, process_file
+from raw2md.paths import queue_file
+from raw2md.pipeline import FileResult, Outcome, PreparedFile, RunContext, process_file
+from raw2md.progress import RunProgress
 from raw2md.queue import Queue, QueueItem
 from raw2md.settings import ModelConfig
-from raw2md.workers import ProcessPool, WorkerSpec
+from raw2md.workers import ConversionJob, ProcessPool, WorkerSpec, _Worker
 
 _PDF_STUB = b"%PDF-1.4 stub"
 
@@ -256,3 +261,117 @@ def test_the_scratch_folder_outlives_the_conversion_in_the_worker(
     sent = [part.data for part in provider.parts[0] if isinstance(part, MediaPart)]
     assert sent == [ASSEMBLED_PDF]
     assert list(temp_root.iterdir()) == []
+
+
+def test_the_engine_line_shows_the_phases_of_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "24")
+    src = tmp_path / "a.pdf"
+    src.write_bytes(_PDF_STUB)
+    config = make_run_config(src)
+    terminal = FakeTerminal()
+    pool = _worker_pool(config, tmp_path / "tmp")
+    try:
+        results = _process_all(
+            RunContext(
+                config=config,
+                registry=pool.registry,
+                pool=pool,
+                progress_stream=terminal,
+                temp_root=tmp_path / "tmp",
+            ),
+            Queue(
+                params=config, items=(QueueItem(source=src, include_extension=False),)
+            ),
+        )
+    finally:
+        pool.close()
+
+    assert [result.outcome for result in results] == [Outcome.OK]
+    output = terminal.getvalue()
+    assert "engine 1  a.pdf  fake phase 1/2" in output
+    assert "llm       a.pdf  quality evaluation" in output
+    assert "batch     [####################] 1/1" in output
+    # The block is gone once the run ends.
+    assert screen(output) == [""]
+
+
+def _fake_spec(tmp_path: Path) -> WorkerSpec:
+    return WorkerSpec(
+        config=make_run_config(tmp_path),
+        temp_root=tmp_path,
+        recognition_batch_size=None,
+        caption_labels=(),
+        registry_factory=fake_registry,
+    )
+
+
+def test_ctrl_c_in_the_worker_ends_it_without_a_traceback(tmp_path: Path) -> None:
+    src = tmp_path / "interrupt.pdf"
+    src.write_bytes(_PDF_STUB)
+    worker = _Worker.start(_fake_spec(tmp_path))
+    try:
+        worker.jobs.put(
+            ConversionJob(
+                source=src,
+                media_dir=tmp_path / "interrupt",
+                extract_media=False,
+                mark_pages=False,
+                scratch_dir=None,
+                debug_dir=None,
+            )
+        )
+        assert worker.next_reply(lambda _phase: None) is None
+    finally:
+        worker.stop()
+    # A traceback out of the process target would give the code 1.
+    assert worker.exitcode == 0
+
+
+def _status(path: Path) -> ResultStatus | None:
+    header = from_yaml_block(path.read_text(encoding="utf-8"))
+    assert header is not None
+    return header.status
+
+
+def test_ctrl_c_stops_the_worker_and_keeps_the_queue(
+    home: Path, fake_workers: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only the main process gets Ctrl+C here, so the worker must be stopped.
+    monkeypatch.setattr("raw2md.workers._STOP_SECONDS", 0.5)
+    folder = home / "in"
+    folder.mkdir()
+    first, slow = folder / "a.pdf", folder / "slow.pdf"
+    # The larger file goes first: the worker converts the slow one meanwhile.
+    first.write_bytes(_PDF_STUB + b" " * 64)
+    slow.write_bytes(_PDF_STUB)
+
+    def interrupted(
+        prepared: PreparedFile,
+        ctx: RunContext,
+        progress: RunProgress,
+        converted: object = None,
+    ) -> FileResult:
+        marker = started_marker(slow)
+        deadline = time.monotonic() + 30
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("raw2md.orchestrator.finish_file", interrupted)
+    started = time.monotonic()
+
+    code = main([str(folder)])
+
+    assert code == 130
+    assert started_marker(slow).exists()
+    # The worker was stopped, not waited for until the slow file released.
+    assert time.monotonic() - started < 30
+    assert multiprocessing.active_children() == []
+    assert queue_file().exists()
+    assert _status(folder / "a.md") is ResultStatus.IN_PROGRESS
+    assert _status(folder / "slow.md") is ResultStatus.IN_PROGRESS
+    # The run folder goes once the worker that used it is gone.
+    assert list((home / "tmp").iterdir()) == []

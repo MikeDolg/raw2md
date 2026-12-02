@@ -12,7 +12,7 @@ drops lines, so a line-index map would be stale by inspection. Under
 
 The weights download before the first model load, only when the folder lacks
 a file of the pinned revision. The engine and the download print progress to
-stdout/stderr; a call captures it so the progress bars stay intact. The engine
+stdout/stderr; a call captures it so the progress block stays intact. The engine
 breaks on non-ASCII paths, so such a source is copied into the ASCII temp
 folder first.
 """
@@ -161,7 +161,7 @@ class BundledEngine(Engine):
         """Download the missing weights into the log, under their own phase.
 
         The download runs outside the phase sniffer: its progress lines would
-        relabel the bar as an engine phase.
+        read as an engine phase.
         """
         weights_dir = paths.models_dir()
         missing = weights.missing_files(weights_dir)
