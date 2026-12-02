@@ -1,12 +1,13 @@
 """Run orchestrator: lock, queue, progress block, and exit-code aggregation.
 
-One run at a time. A worker process converts each file through its engine
-and holds the engine model for the whole run; this process runs the rest of
-each file, one at a time, while the worker converts the next ones. The queue
-is saved up front and removed only when no file failed; a crash or a failure
-leaves it for `resume`. The engine registry is injectable: it then converts
-in this process, file after file, so tests run without raw2md-engine, a GPU,
-a worker, or a temp path.
+One run at a time. Worker processes convert the files through their engines,
+each holding its engine model for the whole run, and more of them start while
+the resources allow; this process runs the rest of each file, one at a time,
+while the workers convert the next ones. The queue is saved up front and
+removed only when no file failed; a crash or a failure leaves it for
+`resume`. The engine registry is injectable: it then converts in this
+process, file after file, so tests run without raw2md-engine, a GPU, a
+worker, or a temp path.
 """
 
 from __future__ import annotations
@@ -62,6 +63,7 @@ from raw2md.queue import (
     remove_queue,
     save_queue,
 )
+from raw2md.resources import default_probe
 from raw2md.settings import (
     ModelConfig,
     Settings,
@@ -76,6 +78,7 @@ from raw2md.workers import (
     Converted,
     InlinePool,
     ProcessPool,
+    WorkerProbe,
     WorkerSpec,
 )
 
@@ -205,23 +208,26 @@ def _run_locked(
         return _process_and_finish(ctx, queue, single_file=single_file)
 
 
-def run_resume(*, registry: EngineRegistry | None = None) -> int:
+def run_resume(
+    *, registry: EngineRegistry | None = None, threads: int | None = None
+) -> int:
     """Resume the saved queue under the lock, replaying its parameters.
 
     The queue is read under the lock, so a concurrent run cannot replace it
     in between. Logging is console-only until the saved parameters are read.
+    `threads` is the `--threads` of the resume itself; the queue keeps none.
     """
     _init_logging(None, None)
-    return _under_lock(lambda: _resume_locked(registry))
+    return _under_lock(lambda: _resume_locked(registry, threads))
 
 
-def _resume_locked(registry: EngineRegistry | None) -> int:
+def _resume_locked(registry: EngineRegistry | None, threads: int | None) -> int:
     try:
         queue = load_queue()
     except QueueError as exc:
         _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
         return int(ExitCode.ARGUMENT_ERROR)
-    config = queue.params
+    config = replace(queue.params, threads=threads)
     # Before any file, as in `run`.
     single_file = config.input_path.is_file()
     run_settings, log_stream = _open_run(config)
@@ -309,10 +315,11 @@ class _Scheduler:
     The main line runs everything after the conversion, one file at a time,
     and takes a ready file in the order its conversion ended; an md or LLM
     OCR file is ready once the queue reaches it. Converting and converted
-    files not yet taken are at most K + 1, K being the workers of the pool, so
-    a free worker waits rather than run far ahead. A pool without workers
-    converts on demand, and the files go strictly one by one. An interrupted
-    run stops the workers before it removes the scratch folders they write.
+    files not yet taken are at most K + 1, K being the workers of the pool
+    now, so a free worker waits rather than run far ahead. A pool without
+    workers converts on demand, and the files go strictly one by one. An
+    interrupted run stops the workers before it removes the scratch folders
+    they write.
     """
 
     def __init__(
@@ -328,8 +335,6 @@ class _Scheduler:
         self._items = items
         self._results = results
         self._progress = progress
-        workers = pool.workers
-        self._slots = workers + 1 if workers else 0
         self._next = 0
         self._converting: dict[int, PreparedFile] = {}
         self._ready: deque[_ReadyFile] = deque()
@@ -367,10 +372,14 @@ class _Scheduler:
         self._collect()
         while (
             self._next < len(self._items)
-            and len(self._converting) + len(self._ready) < self._slots
+            and len(self._converting) + len(self._ready) < self._slots()
             and not self._shares_result_name(self._items[self._next])
         ):
             self._admit()
+
+    def _slots(self) -> int:
+        workers = self._pool.workers
+        return workers + 1 if workers else 0
 
     def _shares_result_name(self, item: QueueItem) -> bool:
         """Whether a file still in flight holds a result name of `item`.
@@ -642,6 +651,8 @@ def _start_context(
                 recognition_batch_size=settings.engine_recognition_batch_size,
                 caption_labels=run_settings.keywords.caption_labels,
                 registry_factory=_worker_registry,
+                max_threads=settings.engine_max_threads,
+                probe_factory=_worker_probe,
             )
             pool = ProcessPool(spec)
             cleanup.callback(pool.close)
@@ -705,6 +716,11 @@ def _worker_registry(spec: WorkerSpec) -> EngineRegistry:
         recognition_batch_size=spec.recognition_batch_size,
         caption_labels=spec.caption_labels,
     )
+
+
+def _worker_probe(spec: WorkerSpec) -> WorkerProbe:
+    """The probe that measures each worker of a run, in its process."""
+    return default_probe(spec)
 
 
 def _engine_page_count(source: Path) -> int | None:

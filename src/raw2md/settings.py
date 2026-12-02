@@ -43,6 +43,8 @@ _TEMPERATURE_MAX = 2.0
 
 # "No override", written out so the knob shows in the template.
 _ENGINE_BATCH_SIZE_DEFAULT = "default"
+# No ceiling on the engine workers: only the resources limit them.
+_ENGINE_MAX_THREADS_AUTO = "auto"
 LOG_KEEP_DEFAULT = 10
 
 # Below two occurrences a spelling is not the document's own.
@@ -101,6 +103,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     DEFAULT_ENGINE: {
         "recognition_batch_size": _ENGINE_BATCH_SIZE_DEFAULT,
+        "max_threads": _ENGINE_MAX_THREADS_AUTO,
     },
     "cleaning": {
         "witness_min": 20,
@@ -162,6 +165,8 @@ class Settings:
     number of past run logs kept in `logs/old/`. None in
     `engine_recognition_batch_size` or `cleaning_witness_min` leaves the
     built-in default in force; the same holds for `quality_ok_score`.
+    `engine_max_threads` caps the engine workers of `--threads auto`; None
+    leaves them to the resources.
     """
 
     models: Mapping[str, ModelConfig]
@@ -169,6 +174,7 @@ class Settings:
     log_file: bool
     log_keep: int = LOG_KEEP_DEFAULT
     engine_recognition_batch_size: int | None = None
+    engine_max_threads: int | None = None
     cleaning_witness_min: int | None = None
     quality_ok_score: int | None = None
 
@@ -232,12 +238,14 @@ def parse_settings(data: Any) -> Settings:
         raise SettingsError(
             f"the '{RETIRED_ENGINE}' section is now '{DEFAULT_ENGINE}'; rename it"
         )
+    engine = _parse_engine(data.get(DEFAULT_ENGINE))
     return Settings(
         models=_parse_models(data.get("models")),
         operations=_parse_operations(data.get("operations")),
         log_file=_parse_log_file(data.get("log_file")),
         log_keep=_parse_log_keep(data.get("log_keep")),
-        engine_recognition_batch_size=_parse_engine(data.get(DEFAULT_ENGINE)),
+        engine_recognition_batch_size=_parse_batch_size(engine),
+        engine_max_threads=_parse_max_threads(engine),
         cleaning_witness_min=_parse_cleaning(data.get("cleaning")),
         quality_ok_score=_parse_quality(data.get("quality")),
     )
@@ -462,25 +470,34 @@ def _parse_log_keep(raw: Any) -> int:
     return raw
 
 
-def _parse_engine(raw: Any) -> int | None:
-    """Parse the optional engine section into a recognition batch size.
-
-    Absence and `"default"` leave the engine's device default; only a positive
-    integer overrides it.
-    """
+def _parse_engine(raw: Any) -> dict[str, Any]:
+    """The optional engine section; absent, it is empty."""
     if raw is None:
-        return None
+        return {}
     if not isinstance(raw, dict):
         raise SettingsError(f"'{DEFAULT_ENGINE}' must be an object")
-    value = raw.get("recognition_batch_size", _ENGINE_BATCH_SIZE_DEFAULT)
-    if value == _ENGINE_BATCH_SIZE_DEFAULT:
+    return raw
+
+
+def _parse_batch_size(engine: dict[str, Any]) -> int | None:
+    """The recognition batch size; absence and `"default"` leave the device's own."""
+    return _engine_count(engine, "recognition_batch_size", _ENGINE_BATCH_SIZE_DEFAULT)
+
+
+def _parse_max_threads(engine: dict[str, Any]) -> int | None:
+    """The ceiling on engine workers; absence and `"auto"` set none."""
+    return _engine_count(engine, "max_threads", _ENGINE_MAX_THREADS_AUTO)
+
+
+def _engine_count(engine: dict[str, Any], field: str, unset: str) -> int | None:
+    """A positive integer field of the engine section, or None for `unset`."""
+    value = engine.get(field, unset)
+    if value == unset:
         return None
-    field_name = f"'{DEFAULT_ENGINE}.recognition_batch_size'"
+    field_name = f"'{DEFAULT_ENGINE}.{field}'"
     # bool is an int subclass.
     if isinstance(value, bool) or not isinstance(value, int):
-        raise SettingsError(
-            f"{field_name} must be a positive integer or '{_ENGINE_BATCH_SIZE_DEFAULT}'"
-        )
+        raise SettingsError(f"{field_name} must be a positive integer or '{unset}'")
     if value <= 0:
         raise SettingsError(f"{field_name} must be positive")
     return value

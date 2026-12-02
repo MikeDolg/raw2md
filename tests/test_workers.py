@@ -12,14 +12,26 @@ import json
 import multiprocessing
 import os
 import re
+import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
+import psutil
 import pytest
 from conftest import make_run_config
 from terminal_fakes import FakeTerminal, screen
-from worker_fakes import ASSEMBLED_PDF, fake_registry, started_marker
+from worker_fakes import (
+    ASSEMBLED_PDF,
+    REPORT_VARIABLE,
+    OutOfMemoryError,
+    child_marker,
+    fake_probe,
+    fake_registry,
+    fake_report,
+    release_marker,
+    started_marker,
+)
 
 from raw2md.cli import main
 from raw2md.config import RunConfig
@@ -28,13 +40,24 @@ from raw2md.header import ResultStatus, from_yaml_block
 from raw2md.llm import MediaPart
 from raw2md.llm.base import Availability, Part, Provider
 from raw2md.llm.inspection.common import InspectOperation
-from raw2md.orchestrator import _process_all, run
+from raw2md.orchestrator import _process_all, run, run_resume
 from raw2md.paths import queue_file
 from raw2md.pipeline import FileResult, Outcome, PreparedFile, RunContext, process_file
 from raw2md.progress import RunProgress
-from raw2md.queue import Queue, QueueItem
-from raw2md.settings import ModelConfig
-from raw2md.workers import ConversionJob, ProcessPool, WorkerSpec, _Worker
+from raw2md.queue import Queue, QueueItem, save_queue
+from raw2md.resources import WorkerReport
+from raw2md.settings import DEFAULT_SETTINGS, ModelConfig
+from raw2md.workers import (
+    ConversionJob,
+    ProcessPool,
+    WorkerSpec,
+    _out_of_memory,
+    _Report,
+    _Reporter,
+    _set_torch_threads,
+    _Task,
+    _Worker,
+)
 
 _PDF_STUB = b"%PDF-1.4 stub"
 
@@ -43,6 +66,7 @@ _PDF_STUB = b"%PDF-1.4 stub"
 def fake_workers(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Spawn workers with the fake registry; the run folder goes under `home`."""
     monkeypatch.setattr("raw2md.orchestrator._worker_registry", fake_registry)
+    monkeypatch.setattr("raw2md.orchestrator._worker_probe", fake_probe)
     root = home / "tmp"
     root.mkdir()
     monkeypatch.setattr("raw2md.orchestrator.select_temp_root", lambda: root)
@@ -53,9 +77,15 @@ def _log_text(home: Path) -> str:
 
 
 def _worker_pid(log: str, name: str) -> int:
-    match = re.search(rf"fake engine read {re.escape(name)} in process (\d+)", log)
-    assert match is not None
-    return int(match.group(1))
+    pids = _worker_pids(log, name)
+    assert pids
+    return pids[0]
+
+
+def _worker_pids(log: str, name: str) -> list[int]:
+    """The process of each conversion of `name`, in the order of the log."""
+    pattern = rf"fake engine read {re.escape(name)} in process (\d+)"
+    return [int(match) for match in re.findall(pattern, log)]
 
 
 def test_a_worker_process_converts_the_file(home: Path, fake_workers: None) -> None:
@@ -101,7 +131,7 @@ def test_an_unexpected_worker_error_logs_its_traceback_to_the_file_only(
     log = _log_text(home)
     assert "failed crash.pdf: unexpected error" in log
     # The worker's traceback, not only the main process's one.
-    assert 'in convert\n    raise RuntimeError(f"fake crash' in log
+    assert 'in _act\n    raise RuntimeError(f"fake crash' in log
     assert "RuntimeError: fake crash: crash.pdf" in log
     err = capsys.readouterr().err
     assert "failed crash.pdf: unexpected error" in err
@@ -122,8 +152,13 @@ def test_a_worker_that_ends_fails_its_file_and_a_new_one_converts_the_next(
     assert not (folder / "exit.md").exists()
     assert (folder / "next.md").is_file()
     log = _log_text(home)
+    # The lone worker makes way for a new one, which the file ends again.
+    assert (
+        "the conversion worker exited with code 3 on exit.pdf; the file goes "
+        "back to the queue, a new engine worker takes it"
+    ) in log
+    assert len(_worker_pids(log, "exit.pdf")) == 2
     assert "failed exit.pdf: unexpected error" in log
-    assert "the conversion worker exited with code 3" in log
     assert multiprocessing.active_children() == []
 
 
@@ -308,22 +343,24 @@ def _fake_spec(tmp_path: Path) -> WorkerSpec:
     )
 
 
+def _job(src: Path) -> ConversionJob:
+    return ConversionJob(
+        source=src,
+        media_dir=src.with_suffix(""),
+        extract_media=False,
+        mark_pages=False,
+        scratch_dir=None,
+        debug_dir=None,
+    )
+
+
 def test_ctrl_c_in_the_worker_ends_it_without_a_traceback(tmp_path: Path) -> None:
     src = tmp_path / "interrupt.pdf"
     src.write_bytes(_PDF_STUB)
     worker = _Worker.start(_fake_spec(tmp_path))
     try:
-        worker.jobs.put(
-            ConversionJob(
-                source=src,
-                media_dir=tmp_path / "interrupt",
-                extract_media=False,
-                mark_pages=False,
-                scratch_dir=None,
-                debug_dir=None,
-            )
-        )
-        assert worker.next_reply(lambda _phase: None) is None
+        worker.jobs.put(_Task(_job(src)))
+        assert worker.next_reply(lambda _phase: None, lambda _report: None) is None
     finally:
         worker.stop()
     # A traceback out of the process target would give the code 1.
@@ -375,3 +412,308 @@ def test_ctrl_c_stops_the_worker_and_keeps_the_queue(
     assert _status(folder / "slow.md") is ResultStatus.IN_PROGRESS
     # The run folder goes once the worker that used it is gone.
     assert list((home / "tmp").iterdir()) == []
+
+
+# --- more than one worker -----------------------------------------------------
+
+_GIB = 1024**3
+
+
+@pytest.fixture
+def machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A machine of 8 physical cores and 64 GB of available RAM."""
+    monkeypatch.setattr("raw2md.workers.physical_cores", lambda: 8)
+    monkeypatch.setattr("raw2md.workers.available_ram", lambda: 64 * _GIB)
+
+
+def _pdf_folder(home: Path, *names: str) -> Path:
+    """A folder of pdf stubs; the first name is the largest, so it goes first."""
+    folder = home / "in"
+    folder.mkdir()
+    for padding, name in enumerate(reversed(names)):
+        (folder / name).write_bytes(_PDF_STUB + b" " * padding)
+    return folder
+
+
+def test_a_measured_worker_lets_a_second_one_start(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report(resident=2 * _GIB))
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert (
+        "INFO raw2md: engine workers: 2 of auto; device cpu, "
+        "available RAM 64.0 GB, worker memory 2.0 GB"
+    ) in log
+    pids = {_worker_pid(log, name) for name in ("a.pdf", "b.pdf", "c.pdf")}
+    assert len(pids) == 2
+    # The first file ran alone with the torch default; later ones share the
+    # eight cores between two workers.
+    assert "read a.pdf in process" in log
+    assert re.search(r"read a\.pdf in process \d+, threads None", log)
+    assert re.search(r"read b\.pdf in process \d+, threads 4", log)
+    assert multiprocessing.active_children() == []
+
+
+def test_one_asked_worker_measures_nothing(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True, threads=1))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert "fake probe measured" not in log
+    assert "INFO raw2md: engine workers: 1, as -t 1 asks" in log
+    assert len({_worker_pid(log, name) for name in ("a.pdf", "b.pdf")}) == 1
+
+
+def test_a_resume_takes_the_threads_of_its_own_command(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+    items = tuple(
+        QueueItem(source=folder / name, include_extension=False)
+        for name in ("a.pdf", "b.pdf", "c.pdf")
+    )
+    # The interrupted run asked for more workers.
+    config = make_run_config(folder, log_file=True, threads=4)
+    save_queue(Queue(params=config, items=items))
+
+    code = run_resume(threads=1)
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert "engine workers: 1, as -t 1 asks" in log
+    assert "fake probe measured" not in log
+
+
+def test_an_asked_count_above_the_ram_stops_with_the_numbers(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report(resident=60 * _GIB))
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True, threads=6))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert (
+        "WARNING raw2md: engine workers: 1 of -t 6; available RAM 64.0 GB is "
+        "under 1.2 x 60.0 GB, the memory of a worker"
+    ) in log
+    assert len({_worker_pid(log, name) for name in ("a.pdf", "b.pdf")}) == 1
+
+
+def _write_max_threads(home: Path, value: int) -> None:
+    settings = json.loads(json.dumps(DEFAULT_SETTINGS))
+    settings["raw2md-engine"]["max_threads"] = value
+    path = home / ".raw2md" / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_max_threads_caps_auto_but_not_an_asked_count(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    _write_max_threads(home, 1)
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    assert run(make_run_config(folder, log_file=True)) == int(ExitCode.SUCCESS)
+    assert (
+        "WARNING raw2md: engine workers: 1 of auto; settings.json caps "
+        "raw2md-engine.max_threads at 1"
+    ) in _log_text(home)
+
+    for name in ("a", "b", "c"):
+        (folder / f"{name}.md").unlink()
+    assert run(make_run_config(folder, log_file=True, threads=2)) == int(
+        ExitCode.SUCCESS
+    )
+    assert "engine workers: 2 of -t 2" in _log_text(home)
+
+
+def test_apple_mps_keeps_one_worker_with_a_warning(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report(device="mps"))
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True, threads=2))
+
+    assert code == int(ExitCode.SUCCESS)
+    assert (
+        "WARNING raw2md: engine workers: 1 of -t 2; Apple MPS runs one engine worker"
+    ) in _log_text(home)
+
+
+def test_files_that_load_no_engine_model_keep_one_worker(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = home / "in"
+    folder.mkdir()
+    (folder / "a.docx").write_bytes(b"PK\x03\x04 stub of a larger file")
+    (folder / "b.docx").write_bytes(b"PK\x03\x04 stub")
+
+    code = run(make_run_config(folder, log_file=True, threads=2))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert (
+        "WARNING raw2md: engine workers: 1 of -t 2; a.docx did not load the "
+        "engine model, so nothing measured worker 2"
+    ) in log
+    assert log.count("did not load the engine model") == 1
+
+
+def test_out_of_gpu_memory_gives_the_file_to_a_new_worker(
+    home: Path, fake_workers: None
+) -> None:
+    src = home / "oom.pdf"
+    src.write_bytes(_PDF_STUB)
+
+    code = run(make_run_config(src, log_file=True))
+
+    assert code == int(ExitCode.SUCCESS)
+    assert (home / "oom.md").is_file()
+    log = _log_text(home)
+    assert (
+        "[1/1] the conversion worker ran out of GPU memory on oom.pdf; the file "
+        "goes back to the queue, a new engine worker takes it"
+    ) in log
+    first, second = _worker_pids(log, "oom.pdf")
+    assert first != second
+
+
+def test_a_second_out_of_memory_fails_the_file(home: Path, fake_workers: None) -> None:
+    src = home / "oomalways.pdf"
+    src.write_bytes(_PDF_STUB)
+
+    code = run(make_run_config(src, log_file=True))
+
+    assert code == int(ExitCode.CONVERSION_ERROR)
+    log = _log_text(home)
+    assert log.count("ran out of GPU memory on oomalways.pdf") == 1
+    assert (
+        "failed oomalways.pdf: fake conversion failed: oomalways.pdf: "
+        "CUDA out of memory"
+    ) in log
+
+
+def test_a_failed_worker_of_two_leaves_the_run(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "exit.pdf", "next.pdf", "last.pdf")
+
+    code = run(make_run_config(folder, log_file=True))
+
+    assert code == int(ExitCode.PARTIAL_BATCH_ERROR)
+    log = _log_text(home)
+    assert "engine workers: 2 of auto" in log
+    assert (
+        "the conversion worker exited with code 3 on exit.pdf; the file goes "
+        "back to the queue, engine workers: 1 to the end of the run"
+    ) in log
+    assert "failed exit.pdf: unexpected error" in log
+    assert (folder / "next.md").is_file()
+    assert (folder / "last.md").is_file()
+    assert multiprocessing.active_children() == []
+
+
+def test_terminate_stops_the_processes_of_the_worker(tmp_path: Path) -> None:
+    src = tmp_path / "child.pdf"
+    src.write_bytes(_PDF_STUB)
+    worker = _Worker.start(_fake_spec(tmp_path))
+    try:
+        worker.jobs.put(_Task(_job(src)))
+        deadline = time.monotonic() + 30
+        while not child_marker(src).exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        child = psutil.Process(int(child_marker(src).read_text(encoding="utf-8")))
+
+        worker.terminate()
+
+        child.wait(timeout=10)
+        assert not child.is_running()
+    finally:
+        release_marker(src).touch()
+        worker.stop()
+
+
+# --- the worker side, in this process -------------------------------------------
+
+
+class _SentEvents:
+    def __init__(self) -> None:
+        self.sent: list[object] = []
+
+    def send(self, message: object) -> None:
+        self.sent.append(message)
+
+
+class _CountingProbe:
+    def __init__(self) -> None:
+        self.measures = 0
+
+    def before_job(self) -> None:
+        pass
+
+    def measure(self) -> WorkerReport | None:
+        self.measures += 1
+        return WorkerReport("cpu", 1)
+
+
+def test_the_worker_reports_once_after_its_first_ocr_phase() -> None:
+    events = _SentEvents()
+    probe = _CountingProbe()
+    reporter = _Reporter(probe, events)  # type: ignore[arg-type]  # a stand-in for the pipe
+
+    reporter.phase_changed("OCR check 2/2", "OCR 1/9")
+    reporter.phase_changed("OCR 1/9", "OCR 9/9")
+    assert events.sent == []
+    reporter.phase_changed("OCR 9/9", "tables")
+    reporter.report()
+    reporter.phase_changed("OCR 9/9", "tables")
+
+    assert events.sent == [_Report(WorkerReport("cpu", 1))]
+    assert probe.measures == 1
+
+
+def test_a_worker_without_a_probe_reports_nothing() -> None:
+    events = _SentEvents()
+    reporter = _Reporter(None, events)  # type: ignore[arg-type]  # a stand-in for the pipe
+
+    reporter.phase_changed("OCR 9/9", "tables")
+    reporter.report()
+
+    assert events.sent == []
+
+
+def test_out_of_memory_is_found_down_the_chain() -> None:
+    outer = RuntimeError("the engine failed")
+    outer.__cause__ = OutOfMemoryError("CUDA out of memory")
+
+    assert _out_of_memory(outer)
+    assert not _out_of_memory(RuntimeError("CUDA out of memory"))
+
+
+def test_torch_threads_go_through_the_variable_before_torch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+
+    _set_torch_threads(None)
+    assert "OMP_NUM_THREADS" not in os.environ
+    _set_torch_threads(3)
+    assert os.environ["OMP_NUM_THREADS"] == "3"

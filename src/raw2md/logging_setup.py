@@ -21,11 +21,12 @@ import os
 import re
 import sys
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, TextIO
 
 from raw2md.paths import logs_dir
@@ -105,6 +106,10 @@ def file_place(index: int, total: int) -> Iterator[None]:
         yield
     finally:
         _file_place.reset(token)
+
+
+# The `extra` of a record about the whole run, logged while a file is in hand.
+RUN_RECORD: Mapping[str, str] = MappingProxyType({_PLACE_ATTR: ""})
 
 
 class FilePlaceFilter(logging.Filter):

@@ -104,10 +104,14 @@ def test_default_settings_states_no_temperature() -> None:
     assert default_settings().models["gemini_api"].temperature is None
 
 
-def test_default_settings_leaves_engine_batch_size_unset() -> None:
-    # "default" in the template keeps the engine's device-based default.
-    assert DEFAULT_SETTINGS["raw2md-engine"] == {"recognition_batch_size": "default"}
+def test_default_settings_leaves_the_engine_knobs_unset() -> None:
+    # "default" keeps the engine's device-based batch; "auto" sets no ceiling.
+    assert DEFAULT_SETTINGS["raw2md-engine"] == {
+        "recognition_batch_size": "default",
+        "max_threads": "auto",
+    }
     assert default_settings().engine_recognition_batch_size is None
+    assert default_settings().engine_max_threads is None
 
 
 def test_default_text_round_trips() -> None:
@@ -535,6 +539,30 @@ def test_engine_batch_size_invalid_value_rejected(value: object) -> None:
     # Only a positive integer or the literal "default" is read.
     data = _cli_model_data(recognition_batch_size=value)
     with pytest.raises(SettingsError, match="positive integer"):
+        parse_settings(data)
+
+
+def test_engine_max_threads_absent_or_auto_sets_no_ceiling() -> None:
+    assert parse_settings(_cli_model_data()).engine_max_threads is None
+    data = _cli_model_data(max_threads="auto")
+    assert parse_settings(data).engine_max_threads is None
+
+
+def test_engine_max_threads_is_read() -> None:
+    assert parse_settings(_cli_model_data(max_threads=2)).engine_max_threads == 2
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_engine_max_threads_non_positive_rejected(value: int) -> None:
+    data = _cli_model_data(max_threads=value)
+    with pytest.raises(SettingsError, match="max_threads' must be positive"):
+        parse_settings(data)
+
+
+@pytest.mark.parametrize("value", [True, False, 1.5, "default", "2"])
+def test_engine_max_threads_invalid_value_rejected(value: object) -> None:
+    data = _cli_model_data(max_threads=value)
+    with pytest.raises(SettingsError, match="positive integer or 'auto'"):
         parse_settings(data)
 
 

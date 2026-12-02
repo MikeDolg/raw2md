@@ -32,6 +32,24 @@ def parse_config(argv: list[str]) -> RunConfig:
 # --- Parsing into RunConfig ------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("argv", "threads"),
+    [([], None), (["-t", "auto"], None), (["-t", "3"], 3), (["--threads", "1"], 1)],
+)
+def test_threads_take_a_count_or_auto(argv: list[str], threads: int | None) -> None:
+    assert parse_config(["input.pdf", *argv]).threads == threads
+
+
+@pytest.mark.parametrize("value", ["0", "-2", "two", "1.5"])
+def test_threads_refuse_anything_else(
+    value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        parse_config(["input.pdf", "-t", value])
+    assert exc_info.value.code == 2
+    assert "expected a whole number from 1 or 'auto'" in capsys.readouterr().err
+
+
 def test_defaults() -> None:
     config = parse_config(["input.pdf"])
     assert config.input_path == Path("input.pdf")
@@ -496,6 +514,22 @@ def test_bare_resume_dispatches_to_orchestrator(
     _save_empty_queue()
     monkeypatch.setattr("raw2md.orchestrator.run_resume", lambda **_: 5)
     assert run_resume_command([]) == 5
+
+
+def test_resume_takes_its_own_threads(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save_empty_queue()
+    seen: list[int | None] = []
+
+    def resume(*, threads: int | None = None) -> int:
+        seen.append(threads)
+        return 0
+
+    monkeypatch.setattr("raw2md.orchestrator.run_resume", resume)
+    assert run_resume_command(["-t", "3"]) == 0
+    assert run_resume_command([]) == 0
+    assert seen == [3, None]
 
 
 def test_resume_rejects_run_flags(home: Path) -> None:

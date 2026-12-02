@@ -532,6 +532,15 @@ def test_save_load_round_trip(tmp_path: Path) -> None:
     assert loaded.items == queue.items
 
 
+def test_the_queue_keeps_no_threads(tmp_path: Path) -> None:
+    # The engine workers suit the machine of each run, not the queue.
+    path = tmp_path / "queue.json"
+    save_queue(Queue(params=make_run_config(tmp_path, threads=3), items=()), path)
+
+    assert "threads" not in json.loads(path.read_text(encoding="utf-8"))["params"]
+    assert load_queue(path).params.threads is None
+
+
 def test_save_is_atomic_leaves_no_temp(tmp_path: Path) -> None:
     path = tmp_path / "queue.json"
     save_queue(Queue(params=make_run_config(tmp_path / "in"), items=()), path)

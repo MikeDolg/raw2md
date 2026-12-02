@@ -79,6 +79,9 @@ dependencies = [
     # outside the published advisory on a compromised root in the bundle. No
     # upper bound: releases are calendar-dated.
     "certifi>=2026.10.19",
+    # Measures the memory and the cores for the engine workers and stops the
+    # processes a stopped worker leaves. Wheels for every supported platform.
+    "psutil>=7.0,<8",
     # The imports of the engine copy in src/raw2md_engine. A package that its
     # upstream declares keeps that range; one it imports without a declaration
     # takes the range of the package that installs it.
@@ -155,7 +158,16 @@ packages = ["src/raw2md", "src/raw2md_engine"]
 [dependency-groups]
 # pikepdf ships with img2pdf, but the scan generator imports it directly.
 # fpdf2 builds the PDFs of the tests and the smoke generator.
-dev = ["ruff", "mypy", "pytest", "pytest-cov", "types-pyyaml", "pikepdf", "fpdf2"]
+dev = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "pytest-cov",
+    "types-pyyaml",
+    "types-psutil",
+    "pikepdf",
+    "fpdf2",
+]
 
 [tool.ruff]
 target-version = "py311"

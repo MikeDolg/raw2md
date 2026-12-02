@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from raw2md.config import (
+    THREADS_AUTO,
     CliArgumentError,
     build_config,
     engine_argument,
     requests_llm,
+    threads_argument,
     validate_latex_fix,
     validate_models_allowed,
 )
@@ -134,6 +136,7 @@ def build_input_parser() -> argparse.ArgumentParser:
         default="on",
         help=f"CUDA mode in {DEFAULT_ENGINE} (default on)",
     )
+    _add_threads_argument(parser)
     parser.add_argument(
         "--no-log-file",
         action="store_false",
@@ -149,15 +152,28 @@ def build_input_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _parse_resume_action(args: list[str]) -> str | None:
-    """Parse `raw2md resume [show|path]`; bare `resume` resumes the batch.
+def _add_threads_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-t",
+        "--threads",
+        metavar="N",
+        type=threads_argument,
+        default=None,
+        help=f"engine workers: a number, or {THREADS_AUTO} (default) for as many "
+        "as the memory and the cores allow",
+    )
 
-    Run flags are rejected: resume replays the saved parameters.
+
+def _parse_resume_args(args: list[str]) -> argparse.Namespace:
+    """Parse `raw2md resume [show|path] [-t N]`; bare `resume` resumes the batch.
+
+    Other run flags are rejected: resume replays the saved parameters. The
+    engine workers suit the machine, not the queue, so `-t` is its own.
     """
     parser = argparse.ArgumentParser(prog="raw2md resume")
     parser.add_argument("action", nargs="?", choices=("show", "path"), default=None)
-    action = parser.parse_args(args).action
-    return None if action is None else str(action)
+    _add_threads_argument(parser)
+    return parser.parse_args(args)
 
 
 def _run_resume_show(path: Path) -> int:
@@ -174,7 +190,8 @@ def _run_resume_show(path: Path) -> int:
 
 def run_resume_command(args: list[str]) -> int:
     """Handle `raw2md resume [show|path]`."""
-    action = _parse_resume_action(args)
+    namespace = _parse_resume_args(args)
+    action = namespace.action
     path = queue_path()
     if action == "path":
         print(path)
@@ -183,7 +200,7 @@ def run_resume_command(args: list[str]) -> int:
         return _run_resume_show(path)
     from raw2md.orchestrator import run_resume
 
-    return run_resume()
+    return run_resume(threads=namespace.threads)
 
 
 def _dispatch_subcommand(name: str, args: list[str]) -> int:

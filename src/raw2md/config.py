@@ -15,6 +15,9 @@ from raw2md.header import DEFAULT_ENGINE, RETIRED_ENGINE
 # Disabled-operation sentinel for the --llm-* flags; absence means the same.
 _NONE = "none"
 
+# `--threads` without a count: as many engine workers as the resources allow.
+THREADS_AUTO = "auto"
+
 
 class CliArgumentError(Exception):
     """Invalid argument combination; the CLI maps this to exit code 2."""
@@ -29,7 +32,8 @@ class RunConfig:
     built-in engine, a model key when `--engine` names one instead.
     `cuda` is True for `--cuda on` (the default). `llm_latex_fix` opens math
     spans to an inspection edit and means nothing without `llm_inspection`
-    (`validate_latex_fix`).
+    (`validate_latex_fix`). `threads` is the `--threads N` of the engine
+    workers, None for `auto`; a resume takes it from its own command line.
     """
 
     input_path: Path
@@ -44,6 +48,7 @@ class RunConfig:
     cuda: bool
     log_file: bool
     debug: bool
+    threads: int | None = None
 
 
 def _model_or_none(value: str) -> str | None:
@@ -62,6 +67,21 @@ def engine_argument(value: str) -> str:
             f"the engine '{RETIRED_ENGINE}' is now '{DEFAULT_ENGINE}'"
         )
     return value
+
+
+def threads_argument(value: str) -> int | None:
+    """The argparse type of `--threads`: `auto` (None) or a count from 1."""
+    if value == THREADS_AUTO:
+        return None
+    try:
+        count = int(value)
+    except ValueError:
+        count = 0
+    if count < 1:
+        raise argparse.ArgumentTypeError(
+            f"expected a whole number from 1 or '{THREADS_AUTO}', got '{value}'"
+        )
+    return count
 
 
 def requests_llm(config: RunConfig) -> bool:
@@ -87,6 +107,7 @@ def build_config(namespace: argparse.Namespace) -> RunConfig:
         cuda=namespace.cuda == "on",
         log_file=namespace.log_file,
         debug=namespace.debug,
+        threads=namespace.threads,
     )
 
 

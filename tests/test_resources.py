@@ -1,0 +1,260 @@
+"""Tests for the rule that adds an engine worker and for the worker's measures.
+
+The rule is pure: each limit gives its refusal with the numbers behind it.
+The probe runs against a stand-in for torch, so no test needs a GPU.
+"""
+
+from __future__ import annotations
+
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from raw2md import resources
+from raw2md.resources import (
+    CPU,
+    CUDA,
+    MPS,
+    EngineProbe,
+    WorkerLimit,
+    WorkerReport,
+    describe,
+    refusal_before_report,
+    refusal_by_reports,
+    torch_threads,
+    unmeasured,
+)
+
+_GIB = 1024**3
+
+
+def _cuda(peak: float, free: float, resident: float = 2) -> WorkerReport:
+    return WorkerReport(
+        CUDA,
+        int(resident * _GIB),
+        peak_vram=int(peak * _GIB),
+        free_vram=int(free * _GIB),
+    )
+
+
+def test_an_asked_count_stops_the_adding_without_a_warning() -> None:
+    refusal = refusal_before_report(2, WorkerLimit(2), cores=64)
+
+    assert refusal is not None
+    assert refusal.message == "engine workers: 2, as -t 2 asks"
+    assert not refusal.warn
+
+
+def test_max_threads_caps_auto_with_a_warning() -> None:
+    refusal = refusal_before_report(2, WorkerLimit(None, max_threads=2), cores=64)
+
+    assert refusal is not None
+    assert refusal.message == (
+        "engine workers: 2 of auto; settings.json caps raw2md-engine.max_threads at 2"
+    )
+    assert refusal.warn
+
+
+def test_max_threads_does_not_cap_an_asked_count() -> None:
+    assert refusal_before_report(2, WorkerLimit(4, max_threads=1), cores=64) is None
+
+
+def test_each_worker_takes_two_physical_cores() -> None:
+    assert refusal_before_report(1, WorkerLimit(None), cores=4) is None
+    refusal = refusal_before_report(2, WorkerLimit(None), cores=5)
+
+    assert refusal is not None
+    assert refusal.message == (
+        "engine workers: 2 of auto; worker 3 needs 6 physical cores, the machine has 5"
+    )
+    assert refusal.warn
+
+
+def test_the_vram_must_hold_the_largest_peak_with_a_margin() -> None:
+    limit = WorkerLimit(6)
+    # The latest free VRAM already holds the second worker.
+    reports = [_cuda(peak=8.5, free=30), _cuda(peak=8, free=10)]
+
+    refusal = refusal_by_reports(2, limit, reports, available_ram=100 * _GIB)
+
+    assert refusal is not None
+    assert refusal.message == (
+        "engine workers: 2 of -t 6; free VRAM 10.0 GB is under 1.2 x 8.5 GB, "
+        "the peak of a worker"
+    )
+    assert refusal.warn
+    roomy = [_cuda(peak=8.5, free=10.3)]
+    assert refusal_by_reports(1, limit, roomy, available_ram=100 * _GIB) is None
+
+
+def test_the_ram_must_hold_the_largest_worker_with_a_margin() -> None:
+    reports = [_cuda(peak=1, free=20, resident=5)]
+
+    refusal = refusal_by_reports(
+        1, WorkerLimit(None), reports, available_ram=int(5.5 * _GIB)
+    )
+
+    assert refusal is not None
+    assert refusal.message == (
+        "engine workers: 1 of auto; available RAM 5.5 GB is under 1.2 x 5.0 GB, "
+        "the memory of a worker"
+    )
+
+
+def test_a_cpu_worker_is_counted_by_ram_alone() -> None:
+    reports = [WorkerReport(CPU, 3 * _GIB)]
+
+    assert refusal_by_reports(1, WorkerLimit(None), reports, 4 * _GIB) is None
+    assert refusal_by_reports(1, WorkerLimit(None), reports, 3 * _GIB) is not None
+
+
+@pytest.mark.parametrize(("threads", "warn"), [(2, True), (None, False)])
+def test_apple_mps_runs_one_worker(threads: int | None, warn: bool) -> None:
+    reports = [WorkerReport(MPS, _GIB)]
+
+    refusal = refusal_by_reports(1, WorkerLimit(threads), reports, 64 * _GIB)
+
+    assert refusal is not None
+    assert refusal.message.endswith("Apple MPS runs one engine worker")
+    assert refusal.warn is warn
+
+
+def test_a_worker_without_a_measure_names_the_file() -> None:
+    refusal = unmeasured(1, WorkerLimit(2), "a.docx")
+
+    assert refusal.message == (
+        "engine workers: 1 of -t 2; a.docx did not load the engine model, so "
+        "nothing measured worker 2"
+    )
+    assert refusal.warn
+
+
+def test_the_log_line_of_an_added_worker_gives_the_measures() -> None:
+    text = describe([_cuda(peak=8.5, free=30, resident=6)], 100 * _GIB)
+
+    assert text == (
+        "device cuda, free VRAM 30.0 GB, worker peak 8.5 GB, "
+        "available RAM 100.0 GB, worker memory 6.0 GB"
+    )
+
+
+@pytest.mark.parametrize(
+    ("cores", "workers", "threads"), [(16, 1, 16), (16, 3, 5), (8, 4, 2), (2, 2, 2)]
+)
+def test_torch_threads_share_the_cores(cores: int, workers: int, threads: int) -> None:
+    assert torch_threads(cores, workers) == threads
+
+
+# --- the probe ----------------------------------------------------------------
+
+_UUID = "41609ca4-0000-0000-0000-000000000000"
+
+
+def _fake_torch(
+    *, cuda: bool = True, mps: bool = False, free: int = 0
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        cuda=SimpleNamespace(
+            is_available=lambda: cuda,
+            current_device=lambda: 0,
+            max_memory_reserved=lambda index: 3 * _GIB,
+            memory_reserved=lambda index: 2 * _GIB,
+            get_device_properties=lambda index: SimpleNamespace(uuid=_UUID),
+            mem_get_info=lambda index: (free, 4 * free),
+        ),
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: mps)),
+    )
+
+
+def _nvml(monkeypatch: pytest.MonkeyPatch, *frees: int) -> None:
+    """NVML answers with each free VRAM in turn; none means no NVML."""
+    answers = iter(frees)
+
+    def free() -> dict[str, int]:
+        value = next(answers, None)
+        return {} if value is None else {f"GPU-{_UUID}": value}
+
+    monkeypatch.setattr(resources, "_nvml_free", free)
+
+
+def test_the_probe_measures_nothing_before_the_engine_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+
+    assert EngineProbe(cuda=True).measure() is None
+
+
+def test_the_peak_takes_the_vram_outside_the_torch_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    _nvml(monkeypatch, 10 * _GIB, 7 * _GIB)
+    probe = EngineProbe(cuda=True)
+    probe.before_job()
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch())
+
+    report = probe.measure()
+
+    # 10 GB free before torch, 7 GB now, 2 GB in the cache: 1 GB outside it.
+    assert report is not None
+    assert report.device == CUDA
+    assert report.peak_vram == 4 * _GIB
+    assert report.free_vram == 7 * _GIB
+    assert report.resident > 0
+
+
+def test_without_nvml_the_probe_falls_back_to_torch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    _nvml(monkeypatch)
+    probe = EngineProbe(cuda=True)
+    probe.before_job()
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch(free=5 * _GIB))
+
+    report = probe.measure()
+
+    assert report is not None
+    assert report.peak_vram == 3 * _GIB
+    assert report.free_vram == 5 * _GIB
+
+
+@pytest.mark.parametrize(
+    ("cuda_flag", "cuda", "mps", "device"),
+    [(False, True, False, CPU), (True, False, True, MPS), (True, False, False, CPU)],
+)
+def test_the_probe_names_a_device_without_cuda(
+    monkeypatch: pytest.MonkeyPatch,
+    cuda_flag: bool,
+    cuda: bool,
+    mps: bool,
+    device: str,
+) -> None:
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch(cuda=cuda, mps=mps))
+
+    report = EngineProbe(cuda=cuda_flag).measure()
+
+    assert report is not None
+    assert report.device == device
+    assert report.peak_vram is None
+
+
+def test_nvml_absent_reads_as_no_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    assert resources._nvml_free() == {}
+
+
+def test_the_probe_reads_no_vram_before_torch_on_cpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    _nvml(monkeypatch, 10 * _GIB)
+    probe = EngineProbe(cuda=False)
+
+    probe.before_job()
+
+    # The answer stays unread: `--cuda off` never asks the card.
+    assert resources._nvml_free() == {f"GPU-{_UUID}": 10 * _GIB}

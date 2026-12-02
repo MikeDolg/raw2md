@@ -1,12 +1,13 @@
-"""Engine conversion in a worker process.
+"""Engine conversion in worker processes.
 
 A worker runs the whole `Engine.convert` call of a file: raw2md-engine,
 pandoc, or the djvu chain. It builds its own registry once, so its model
 loads once per run. Jobs and replies are plain data; the reply to a job is
-its result or its error. The worker's log records and engine phases travel
-back while the job runs, and the main process logs and draws them itself.
-A pool takes jobs ahead and converts them while its caller works on an
-earlier file; a thread of the main process drives each worker.
+its result or its error. The worker's log records, engine phases, and
+measures travel back while the job runs, and the main process logs and
+draws them itself. A pool takes jobs ahead and converts them while its
+caller works on an earlier file; a thread of the main process drives each
+worker, and the pool adds a worker while the measures allow one.
 
 The worker starts by `spawn` on every platform: a `fork` after CUDA has
 started in the parent breaks CUDA in the child. An injected registry runs
@@ -15,21 +16,27 @@ in the main process instead, behind the same interface.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import multiprocessing
+import os
 import pickle
 import queue
+import sys
 import threading
+import time
 import traceback
 from collections import deque
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from multiprocessing.process import BaseProcess
 from multiprocessing.queues import Queue
 from pathlib import Path
-from typing import Protocol, TextIO
+from typing import Any, Protocol, TextIO
+
+import psutil
 
 from raw2md.config import RunConfig
 from raw2md.engines import (
@@ -39,7 +46,21 @@ from raw2md.engines import (
     Engine,
     EngineRegistry,
 )
-from raw2md.progress import capture_engine_output
+from raw2md.logging_setup import RUN_RECORD
+from raw2md.progress import OCR_PHASE, capture_engine_output, phase_name
+from raw2md.resources import (
+    Refusal,
+    WorkerLimit,
+    WorkerReport,
+    available_ram,
+    default_probe,
+    describe,
+    physical_cores,
+    refusal_before_report,
+    refusal_by_reports,
+    torch_threads,
+    unmeasured,
+)
 
 # How often a wait checks that the other process is still alive, in seconds.
 _POLL_SECONDS = 0.5
@@ -54,13 +75,23 @@ _logger = logging.getLogger("raw2md")
 Watch = Callable[[], AbstractContextManager[Callable[[str], None]]]
 
 
+class WorkerProbe(Protocol):
+    """Measures the worker it runs in; see `resources.EngineProbe`."""
+
+    def before_job(self) -> None: ...
+
+    def measure(self) -> WorkerReport | None: ...
+
+
 @dataclass(frozen=True)
 class WorkerSpec:
     """What a worker needs to build its engines; it crosses the process boundary.
 
-    `registry_factory` must be a module-level function, so that the worker can
-    import it. The main process builds its own registry from it too, for
-    engine selection: both sides then agree on the engine of each format.
+    `registry_factory` and `probe_factory` must be module-level functions, so
+    that the worker can import them. The main process builds its own registry
+    from the factory too, for engine selection: both sides then agree on the
+    engine of each format. `max_threads` is the ceiling of settings.json on
+    the workers of `--threads auto`.
     """
 
     config: RunConfig
@@ -68,6 +99,8 @@ class WorkerSpec:
     recognition_batch_size: int | None
     caption_labels: tuple[str, ...]
     registry_factory: Callable[[WorkerSpec], EngineRegistry]
+    max_threads: int | None = None
+    probe_factory: Callable[[WorkerSpec], WorkerProbe] = default_probe
 
 
 @dataclass(frozen=True)
@@ -118,10 +151,11 @@ class Converted:
 
 
 class ConversionPool(Protocol):
-    """Converts submitted jobs in the order of submission.
+    """Converts submitted jobs, each once a worker is free.
 
     `workers` is the number of jobs it converts while the caller works; 0
-    converts only inside `wait`. `registry` selects the engine of a source.
+    converts only inside `wait`, in the order of submission. `registry`
+    selects the engine of a source.
     """
 
     @property
@@ -185,24 +219,52 @@ class InlinePool:
         pass
 
 
-class ProcessPool:
-    """Converts in one worker process, which a thread of this process drives.
+_Pending = tuple[int, ConversionJob, Watch]
 
-    The worker starts at the first job. A worker that ends in the middle of a
-    job fails that job with a `WorkerError`; the next job starts a new worker.
-    `close` lets the job in hand finish for a few seconds, then stops the
-    worker. After Ctrl+C the worker has its own interrupt and ends at once.
+
+@dataclass(eq=False)
+class _Driver:
+    """One worker slot: the thread of this process that feeds one worker."""
+
+    number: int
+    thread: threading.Thread | None = None
+    worker: _Worker | None = None
+    busy: bool = False
+    reported: bool = False
+    retired: bool = False
+
+
+class ProcessPool:
+    """Converts in worker processes, each driven by a thread of this process.
+
+    The first worker starts at the first job. The pool adds one while a job
+    waits, every worker is busy, and the newest worker's measures leave room
+    for one more under the limit of the spec; the first limit met stops the
+    adding for the run. A worker that runs out of GPU memory or ends in the
+    middle of a job gives its job back to the queue once and leaves the run,
+    or, alone, makes way for a new worker; the second failure of the job
+    fails it. `close` lets the jobs in hand finish for a few seconds, then
+    stops the workers and the processes they started.
     """
 
     def __init__(self, spec: WorkerSpec) -> None:
         self._spec = spec
+        self._limit = WorkerLimit(spec.config.threads, spec.max_threads)
         self._registry = spec.registry_factory(spec)
-        self._worker: _Worker | None = None
+        self._cores = physical_cores()
         self._lock = threading.Condition()
-        self._pending: deque[tuple[int, ConversionJob, Watch]] = deque()
+        self._pending: deque[_Pending] = deque()
         self._ended: deque[Converted] = deque()
+        # The live drivers, oldest first; `_started` keeps the retired ones too.
+        self._drivers: list[_Driver] = []
+        self._started: list[_Driver] = []
+        self._reports: list[WorkerReport] = []
+        self._retried: set[int] = set()
+        self._most_workers = 0
+        self._adding_stopped = False
+        self._awaiting_report = False
+        self._unmeasured_warned = False
         self._closing = False
-        self._driver: threading.Thread | None = None
 
     @property
     def registry(self) -> EngineRegistry:
@@ -210,17 +272,17 @@ class ProcessPool:
 
     @property
     def workers(self) -> int:
-        return 1
+        with self._lock:
+            return max(len(self._drivers), 1)
 
     def submit(self, ticket: int, job: ConversionJob, watch: Watch) -> None:
         with self._lock:
             self._pending.append((ticket, job, watch))
+            if self._drivers:
+                self._consider_adding()
+            else:
+                self._add_driver()
             self._lock.notify_all()
-        if self._driver is None:
-            self._driver = threading.Thread(
-                target=self._drive, name="raw2md-worker-driver", daemon=True
-            )
-            self._driver.start()
 
     def finished(self) -> list[Converted]:
         with self._lock:
@@ -231,8 +293,8 @@ class ProcessPool:
     def wait(self) -> Converted:
         with self._lock:
             while not self._ended:
-                if self._driver is None or not self._driver.is_alive():
-                    raise WorkerError("the conversion driver thread stopped")
+                if not any(_alive(driver) for driver in self._drivers):
+                    raise WorkerError("the conversion driver threads stopped")
                 # A bounded wait: Ctrl+C reaches a thread blocked without a
                 # timeout only once it wakes on Windows.
                 self._lock.wait(_POLL_SECONDS)
@@ -241,62 +303,196 @@ class ProcessPool:
     def close(self) -> None:
         with self._lock:
             self._closing = True
+            drivers = list(self._started)
             self._lock.notify_all()
-        if self._driver is not None:
-            self._driver.join(_STOP_SECONDS)
+        deadline = time.monotonic() + _STOP_SECONDS
+        for driver in drivers:
+            assert driver.thread is not None
+            driver.thread.join(max(deadline - time.monotonic(), 0.0))
+        for driver in drivers:
             # The driver may replace the worker meanwhile: read it once.
-            worker = self._worker
-            if self._driver.is_alive() and worker is not None:
+            worker = driver.worker
+            if _alive(driver) and worker is not None:
                 # The driver then finds the worker dead and ends the job.
-                worker.process.terminate()
-            self._driver.join()
-            self._driver = None
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+                worker.terminate()
+        for driver in drivers:
+            assert driver.thread is not None
+            driver.thread.join()
 
-    def _drive(self) -> None:
-        """Feed the worker one job at a time until `close`."""
-        while True:
-            with self._lock:
-                while not self._pending and not self._closing:
-                    self._lock.wait()
-                if self._closing:
-                    return
-                ticket, job, watch = self._pending.popleft()
-            try:
-                ended = self._convert(ticket, job, watch)
-            except Exception as exc:  # noqa: BLE001 -- the driver boundary: the caller raises it with its file
-                ended = Converted(ticket, error=exc)
-            with self._lock:
-                self._ended.append(ended)
-                self._lock.notify_all()
+    def _add_driver(self) -> None:
+        driver = _Driver(len(self._started) + 1)
+        self._drivers.append(driver)
+        self._started.append(driver)
+        self._most_workers = max(self._most_workers, len(self._drivers))
+        driver.thread = threading.Thread(
+            target=self._drive,
+            args=(driver,),
+            name=f"raw2md-worker-driver-{driver.number}",
+            daemon=True,
+        )
+        driver.thread.start()
 
-    def _convert(self, ticket: int, job: ConversionJob, watch: Watch) -> Converted:
+    def _consider_adding(self) -> None:
+        """Add a worker if a job waits for one and the limits allow it.
+
+        Called under the lock, on each new job and on each measure.
+        """
+        if self._adding_stopped or self._closing:
+            return
+        idle = sum(not driver.busy for driver in self._drivers)
+        if len(self._pending) <= idle:
+            return
+        workers = len(self._drivers)
+        refusal = refusal_before_report(workers, self._limit, self._cores)
+        if refusal is not None:
+            self._stop_adding(refusal)
+            return
+        if not self._drivers[-1].reported:
+            self._awaiting_report = True
+            return
+        ram = available_ram()
+        refusal = refusal_by_reports(workers, self._limit, self._reports, ram)
+        if refusal is not None:
+            self._stop_adding(refusal)
+            return
+        self._awaiting_report = False
+        _logger.info(
+            "engine workers: %d of %s; %s",
+            workers + 1,
+            self._limit.asked,
+            describe(self._reports, ram),
+            extra=RUN_RECORD,
+        )
+        self._add_driver()
+
+    def _stop_adding(self, refusal: Refusal) -> None:
+        self._adding_stopped = True
+        self._awaiting_report = False
+        level = logging.WARNING if refusal.warn else logging.INFO
+        _logger.log(level, "%s", refusal.message, extra=RUN_RECORD)
+
+    def _drive(self, driver: _Driver) -> None:
+        """Feed the worker one job at a time until `close` or its retirement."""
+        try:
+            while True:
+                with self._lock:
+                    while not (self._pending or self._closing or driver.retired):
+                        self._lock.wait()
+                    if self._closing or driver.retired:
+                        return
+                    ticket, job, watch = self._pending.popleft()
+                    driver.busy = True
+                try:
+                    ended = self._convert(driver, ticket, job, watch)
+                except Exception as exc:  # noqa: BLE001 -- the driver boundary: the caller raises it with its file
+                    ended = Converted(ticket, error=exc)
+                with self._lock:
+                    driver.busy = False
+                    if ended is not None:
+                        self._ended.append(ended)
+                    self._lock.notify_all()
+        finally:
+            if driver.worker is not None:
+                driver.worker.stop()
+                driver.worker = None
+
+    def _convert(
+        self, driver: _Driver, ticket: int, job: ConversionJob, watch: Watch
+    ) -> Converted | None:
+        """Convert one job; None when the job went back to the queue."""
         with watch() as on_phase:
             _log_start(self._registry, job)
-            if self._worker is None:
-                self._worker = _Worker.start(self._spec)
-            worker = self._worker
-            worker.jobs.put(job)
-            reply = worker.next_reply(on_phase)
-            if reply is None:
-                self._worker = None
-                worker.stop()
-                return Converted(
-                    ticket,
-                    error=WorkerError(
-                        f"the conversion worker exited with code {worker.exitcode}"
-                    ),
-                )
+            if driver.worker is None:
+                driver.worker = _Worker.start(self._spec)
+            worker = driver.worker
+            worker.jobs.put(_Task(job, self._torch_threads()))
+            reply = worker.next_reply(
+                on_phase, lambda report: self._on_report(driver, report)
+            )
+            self._after_job(driver, job)
             if isinstance(reply, _Done):
                 _logger.info("converted %s", job.source.name)
                 return Converted(ticket, result=reply.result)
+            if reply is None or isinstance(reply, _OutOfMemory):
+                # A fresh worker: the dead one is gone, the other may hold
+                # memory it cannot give back.
+                driver.worker = None
+                worker.stop()
+                if reply is None:
+                    cause = f"the conversion worker exited with code {worker.exitcode}"
+                    error: Exception = WorkerError(cause)
+                else:
+                    cause = "the conversion worker ran out of GPU memory"
+                    error = ConversionError(reply.message)
+                if self._requeue(driver, (ticket, job, watch), cause):
+                    return None
+                return Converted(ticket, error=error)
         if isinstance(reply, _Failed):
             return Converted(ticket, error=ConversionError(reply.message))
-        error = WorkerError(reply.summary)
-        error.__cause__ = _RemoteTracebackError(reply.traceback)
-        return Converted(ticket, error=error)
+        remote = WorkerError(reply.summary)
+        remote.__cause__ = _RemoteTracebackError(reply.traceback)
+        return Converted(ticket, error=remote)
+
+    def _torch_threads(self) -> int | None:
+        """None while the run has had one worker: torch keeps its own default."""
+        with self._lock:
+            if self._most_workers <= 1:
+                return None
+            return torch_threads(self._cores, len(self._drivers))
+
+    def _on_report(self, driver: _Driver, report: WorkerReport) -> None:
+        with self._lock:
+            driver.reported = True
+            self._reports.append(report)
+            self._consider_adding()
+            self._lock.notify_all()
+
+    def _after_job(self, driver: _Driver, job: ConversionJob) -> None:
+        """Warn once if a job waited for a measure the newest worker never took."""
+        with self._lock:
+            if (
+                self._awaiting_report
+                and not self._adding_stopped
+                and not self._unmeasured_warned
+                and not driver.reported
+                and self._drivers
+                and self._drivers[-1] is driver
+            ):
+                self._unmeasured_warned = True
+                refusal = unmeasured(len(self._drivers), self._limit, job.source.name)
+                _logger.warning("%s", refusal.message, extra=RUN_RECORD)
+
+    def _requeue(self, driver: _Driver, pending: _Pending, cause: str) -> bool:
+        """Give a failed job back to the queue once, with one worker fewer.
+
+        A lone worker makes way for a new one. No worker is added afterwards.
+        """
+        ticket, job, _ = pending
+        with self._lock:
+            if self._closing or ticket in self._retried:
+                return False
+            self._retried.add(ticket)
+            self._pending.appendleft(pending)
+            self._adding_stopped = True
+            self._awaiting_report = False
+            if len(self._drivers) > 1:
+                driver.retired = True
+                self._drivers.remove(driver)
+                rest = f"engine workers: {len(self._drivers)} to the end of the run"
+            else:
+                rest = "a new engine worker takes it"
+            self._lock.notify_all()
+        _logger.warning(
+            "%s on %s; the file goes back to the queue, %s",
+            cause,
+            job.source.name,
+            rest,
+        )
+        return True
+
+
+def _alive(driver: _Driver) -> bool:
+    return driver.thread is not None and driver.thread.is_alive()
 
 
 def _log_start(registry: EngineRegistry, job: ConversionJob) -> Engine:
@@ -316,7 +512,15 @@ def _options(job: ConversionJob, on_phase: Callable[[str], None]) -> ConvertOpti
     )
 
 
-# --- messages from the worker ---------------------------------------------
+# --- messages between the processes -----------------------------------------
+
+
+@dataclass(frozen=True)
+class _Task:
+    """A job and the torch threads to run it with; None keeps the current."""
+
+    job: ConversionJob
+    torch_threads: int | None = None
 
 
 @dataclass(frozen=True)
@@ -330,6 +534,11 @@ class _Log:
 
 
 @dataclass(frozen=True)
+class _Report:
+    report: WorkerReport
+
+
+@dataclass(frozen=True)
 class _Done:
     result: ConversionResult
 
@@ -340,13 +549,18 @@ class _Failed:
 
 
 @dataclass(frozen=True)
+class _OutOfMemory:
+    message: str
+
+
+@dataclass(frozen=True)
 class _Crashed:
     summary: str
     traceback: str
 
 
-_Reply = _Done | _Failed | _Crashed
-_Message = _Phase | _Log | _Reply
+_Reply = _Done | _Failed | _OutOfMemory | _Crashed
+_Message = _Phase | _Log | _Report | _Reply
 
 
 class _Pipe(Protocol):
@@ -397,13 +611,14 @@ class _Worker:
     """
 
     process: BaseProcess
-    jobs: Queue[ConversionJob | None]
+    jobs: Queue[_Task | None]
     events: _Pipe
+    children: list[psutil.Process] = field(default_factory=list)
 
     @classmethod
     def start(cls, spec: WorkerSpec) -> _Worker:
         context = multiprocessing.get_context("spawn")
-        jobs: Queue[ConversionJob | None] = context.Queue()
+        jobs: Queue[_Task | None] = context.Queue()
         events, worker_end = context.Pipe(duplex=False)
         # Not a daemon: the engine starts processes of its own for a long pdf.
         process = context.Process(
@@ -420,8 +635,12 @@ class _Worker:
     def exitcode(self) -> int | None:
         return self.process.exitcode
 
-    def next_reply(self, on_phase: Callable[[str], None]) -> _Reply | None:
-        """Handle phases and log records until the reply; None if the worker died.
+    def next_reply(
+        self,
+        on_phase: Callable[[str], None],
+        on_report: Callable[[WorkerReport], None],
+    ) -> _Reply | None:
+        """Handle the events until the reply; None if the worker died.
 
         Liveness is read before the wait: a worker found dead before an empty
         wait has nothing left in the pipe. A worker that died inside a message
@@ -443,22 +662,45 @@ class _Worker:
                 on_phase(message.phase)
             elif isinstance(message, _Log):
                 logging.getLogger(message.record.name).handle(message.record)
+            elif isinstance(message, _Report):
+                on_report(message.report)
             else:
                 return message
 
+    def terminate(self) -> None:
+        """Terminate the worker and every process it started, such as `ddjvu`."""
+        self._note_children()
+        self.process.terminate()
+        self._kill_children()
+
     def stop(self) -> None:
         """Ask the worker to stop, then terminate it if it does not."""
+        self._note_children()
         if self.process.is_alive():
             self.jobs.put(None)
             self.process.join(_STOP_SECONDS)
         if self.process.is_alive():
             self.process.terminate()
             self.process.join()
+        self._kill_children()
         # The stop request may stay unsent to a dead worker; it must not hold
         # the exit of this process.
         self.jobs.cancel_join_thread()
         self.jobs.close()
         self.events.close()
+
+    def _note_children(self) -> None:
+        """List the processes of the worker while it lives to name them."""
+        with contextlib.suppress(psutil.NoSuchProcess):
+            self.children.extend(
+                psutil.Process(self.process.pid).children(recursive=True)
+            )
+
+    def _kill_children(self) -> None:
+        for child in self.children:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.kill()
+        self.children.clear()
 
 
 # --- the worker side --------------------------------------------------------
@@ -490,6 +732,40 @@ class _EventLogHandler(logging.Handler):
             self.handleError(record)
 
 
+class _Reporter:
+    """Sends the measures of the worker once.
+
+    The measure follows the first OCR phase, the peak of the engine, or else
+    the end of the first job that ran the engine model. Without a probe the
+    worker measures nothing.
+    """
+
+    def __init__(self, probe: WorkerProbe | None, events: _Events) -> None:
+        self._probe = probe
+        self._events = events
+        self._sent = probe is None
+
+    def before_job(self) -> None:
+        if not self._sent and self._probe is not None:
+            self._probe.before_job()
+
+    def phase_changed(self, previous: str | None, phase: str) -> None:
+        if (
+            previous is not None
+            and phase_name(previous) == OCR_PHASE
+            and phase_name(phase) != OCR_PHASE
+        ):
+            self.report()
+
+    def report(self) -> None:
+        if self._sent or self._probe is None:
+            return
+        report = self._probe.measure()
+        if report is not None:
+            self._sent = True
+            self._events.send(_Report(report))
+
+
 def _route_logging(events: _Events) -> None:
     logger = logging.getLogger("raw2md")
     for handler in logger.handlers[:]:
@@ -500,30 +776,35 @@ def _route_logging(events: _Events) -> None:
 
 
 def _worker_main(
-    spec: WorkerSpec, jobs: Queue[ConversionJob | None], connection: _Pipe
+    spec: WorkerSpec, jobs: Queue[_Task | None], connection: _Pipe
 ) -> None:
     """The worker process: convert each job until the stop request.
 
     Ctrl+C reaches the worker too, and the main process reports it: the
     worker ends without a traceback, and `subprocess.run` kills the tool it
     waited for. A main process that is gone closes the read end of the event
-    pipe, so a write fails at once and the worker ends with its model.
+    pipe, so a write fails at once and the worker ends with its model. A run
+    of one worker by `-t 1` measures nothing.
     """
     events = _Events(connection)
     try:
         _route_logging(events)
         registry = spec.registry_factory(spec)
+        probe = None if spec.config.threads == 1 else spec.probe_factory(spec)
+        reporter = _Reporter(probe, events)
         while True:
-            job = _next_job(jobs)
-            if job is None:
+            task = _next_task(jobs)
+            if task is None:
                 return
-            events.send(_convert(registry, job, events))
+            _set_torch_threads(task.torch_threads)
+            reporter.before_job()
+            events.send(_convert(registry, task.job, events, reporter))
     except (KeyboardInterrupt, BrokenPipeError):
         return
 
 
-def _next_job(jobs: Queue[ConversionJob | None]) -> ConversionJob | None:
-    """The next job; None on the stop request or once the main process is gone.
+def _next_task(jobs: Queue[_Task | None]) -> _Task | None:
+    """The next task; None on the stop request or once the main process is gone.
 
     The worker holds both ends of its queues, so a dead main process never
     closes them: the worker checks its parent instead.
@@ -537,13 +818,27 @@ def _next_job(jobs: Queue[ConversionJob | None]) -> ConversionJob | None:
                 return None
 
 
-def _convert(registry: EngineRegistry, job: ConversionJob, events: _Events) -> _Reply:
+def _set_torch_threads(threads: int | None) -> None:
+    """Set the torch threads; before torch loads, through the variable it reads."""
+    if threads is None:
+        return
+    torch: Any = sys.modules.get("torch")
+    if torch is None:
+        os.environ["OMP_NUM_THREADS"] = str(threads)
+    else:
+        torch.set_num_threads(threads)
+
+
+def _convert(
+    registry: EngineRegistry, job: ConversionJob, events: _Events, reporter: _Reporter
+) -> _Reply:
     """Convert one job; every failure becomes a reply to the main process."""
     last_phase: str | None = None
 
     def on_phase(phase: str) -> None:
         nonlocal last_phase
         if phase != last_phase:
+            reporter.phase_changed(last_phase, phase)
             last_phase = phase
             events.send(_Phase(phase))
 
@@ -552,7 +847,29 @@ def _convert(registry: EngineRegistry, job: ConversionJob, events: _Events) -> _
         with capture_engine_output(None):
             result = engine.convert(job.source, job.media_dir, _options(job, on_phase))
     except ConversionError as exc:
+        if _out_of_memory(exc):
+            return _OutOfMemory(str(exc))
+        reporter.report()
         return _Failed(str(exc))
     except Exception as exc:  # noqa: BLE001 -- the worker boundary: the main process logs every failure
+        if _out_of_memory(exc):
+            return _OutOfMemory(f"{type(exc).__name__}: {exc}")
         return _Crashed(f"{type(exc).__name__}: {exc}", traceback.format_exc())
+    reporter.report()
     return _Done(result)
+
+
+def _out_of_memory(error: BaseException) -> bool:
+    """Whether torch ran out of device memory anywhere in the chain of `error`.
+
+    Matched by name, so that a worker without torch never imports it.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        kind = type(current)
+        if kind.__name__ == "OutOfMemoryError" and kind.__module__.startswith("torch"):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False

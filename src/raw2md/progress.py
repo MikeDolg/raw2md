@@ -39,13 +39,16 @@ STAGE_NAMES: tuple[str, ...] = (
     "post-processing",
 )
 
+# The label of the text recognition phase of the engine.
+OCR_PHASE = "OCR"
+
 # tqdm descriptions of the engine phases, matched as substrings of a redrawn
 # line, and their labels.
 _ENGINE_PHASES: tuple[tuple[str, str], ...] = (
     ("Detecting bboxes", "detection"),
     ("Recognizing Layout", "layout"),
     ("Running OCR Error Detection", "OCR check"),
-    ("Recognizing Text", "OCR"),
+    ("Recognizing Text", OCR_PHASE),
     ("Recognizing tables", "tables"),
 )
 
@@ -123,6 +126,11 @@ def _engine_phase_progress(line: str) -> str | None:
         return None
     counter = _TQDM_COUNTER.search(line)
     return f"{label} {counter.group(1)}" if counter else label
+
+
+def phase_name(phase: str) -> str:
+    """A phase label without its trailing `n/total` counter."""
+    return _PHASE_COUNTER.sub("", phase)
 
 
 def terminal_size(stream: TextIO) -> tuple[int, int]:
@@ -226,9 +234,9 @@ class FileProgress:
         with self._lock:
             if phase == self._phase:
                 return
-            name_changed = self._phase is None or _PHASE_COUNTER.sub(
-                "", phase
-            ) != _PHASE_COUNTER.sub("", self._phase)
+            name_changed = self._phase is None or phase_name(phase) != phase_name(
+                self._phase
+            )
             self._phase = phase
             now = _now()
             redraw = name_changed or now - self._redrawn_at >= _REDRAW_INTERVAL
