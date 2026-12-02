@@ -3,6 +3,19 @@
 Each section holds the notes of one release, newest first. The GitHub release
 of the version carries the same text.
 
+## v0.4.1 - 2026-12-02
+
+### Bug fixes
+
+- Load the table recognition model with transformers 5.25, which broke every PDF, DjVu, and scan conversion on a fresh install
+
+### Maintenance
+
+- Allow `lxml` 6.2.1 again, now that it ships Python 3.15 wheels
+- Clear stale temp folders, keep past run logs, and set rope_parameters ([#64](https://github.com/MikeDolg/raw2md/pull/64))
+
+Full changelog: <https://github.com/MikeDolg/raw2md/compare/v0.4.0...v0.4.1>
+
 ## v0.4.0 - 2026-11-29
 
 ### Security
