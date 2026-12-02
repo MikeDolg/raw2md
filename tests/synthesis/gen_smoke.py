@@ -1,14 +1,16 @@
-"""Write the two minimal documents the smoke check converts.
+"""Write the minimal documents the smoke check converts.
 
 Not the reference corpus: that renders through xelatex, which costs the smoke
 environment more than the check. The DOCX carries Cyrillic; the PDF stays Latin,
-because the base-14 PDF fonts cannot hold Cyrillic.
+because the base-14 PDF fonts cannot hold Cyrillic. The DjVu page is the PDF
+page rendered to a bitmap and encoded by `c44`.
 """
 
 from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from fpdf import FPDF
@@ -38,6 +40,7 @@ heading, the paragraph, and the list reach the result.
 - second item
 """
 
+_DJVU_RENDER_SCALE = 2.0
 _LEFT_MARGIN = 72.0
 _TITLE_BASELINE = 100.0
 _BODY_BASELINE = 140.0
@@ -60,6 +63,32 @@ def write_pdf(path: Path) -> Path:
     return path
 
 
+def write_djvu(path: Path) -> Path:
+    """Write a one-page DjVu to *path*: the smoke PDF page, encoded by `c44`."""
+    import pypdfium2  # only the djvu kind needs it, and the other kinds run without it
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pdf_path = write_pdf(path.with_suffix(".pdf"))
+    ppm_path = path.with_suffix(".ppm")
+    pdf = pypdfium2.PdfDocument(str(pdf_path))
+    try:
+        image = pdf[0].render(scale=_DJVU_RENDER_SCALE).to_pil().convert("RGB")
+    finally:
+        pdf.close()
+    image.save(ppm_path, format="PPM")
+    result = subprocess.run(
+        ["c44", str(ppm_path), str(path)],
+        capture_output=True,
+        text=True,
+        check=False,  # returncode checked below
+    )
+    pdf_path.unlink()
+    ppm_path.unlink()
+    if result.returncode != 0:
+        raise RuntimeError(f"c44 failed for {path.name}:\n{result.stderr}")
+    return path
+
+
 def write_docx(path: Path) -> Path:
     """Write a one-page DOCX to *path* through pandoc."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,14 +106,21 @@ def write_docx(path: Path) -> Path:
     return path
 
 
+_WRITERS: dict[str, Callable[[Path], Path]] = {
+    "pdf": write_pdf,
+    "docx": write_docx,
+    "djvu": write_djvu,
+}
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Write one smoke input: ``gen_smoke.py pdf|docx OUTPUT``."""
+    """Write one smoke input: ``gen_smoke.py pdf|docx|djvu OUTPUT``."""
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2 or args[0] not in ("pdf", "docx"):
-        print("usage: gen_smoke.py pdf|docx OUTPUT", file=sys.stderr)
+    if len(args) != 2 or args[0] not in _WRITERS:
+        print("usage: gen_smoke.py pdf|docx|djvu OUTPUT", file=sys.stderr)
         return 2
     target = Path(args[1])
-    written = write_pdf(target) if args[0] == "pdf" else write_docx(target)
+    written = _WRITERS[args[0]](target)
     print(written)
     return 0
 

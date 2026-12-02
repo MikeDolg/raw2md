@@ -112,13 +112,23 @@ jobs:
             exit "$code"
           fi
 
-      - name: Convert a DOCX end to end
+      - name: Convert a folder of DOCX and Markdown with two workers
+        # Two DOCX files make the second one wait for a worker. A DOCX never
+        # loads the engine model, so nothing measures a second worker and the
+        # run stays on one, with a warning that names the reason.
         run: |
-          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke.docx
-          raw2md smoke.docx --output-dir out
+          mkdir smoke-in
+          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/first.docx
+          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/second.docx
+          printf '# Note\n\nThe Markdown file passes through the main line of the run, so the check sees a body that is long enough to count as a real result.\n' > smoke-in/note.md
+          raw2md smoke-in -t 2 --output-dir out
 
-      - name: Check the result
-        run: bash .github/scripts/check-smoke-result.sh out/smoke.md
+      - name: Check the results
+        run: |
+          for name in first second note; do
+            bash .github/scripts/check-smoke-result.sh "out/$name.md"
+          done
+          grep -F "did not load the engine model" ~/.raw2md/logs/raw2md.log
 
   pdf:
     # raw2md-engine on a CPU runner, one platform only: gigabytes of models and
@@ -163,13 +173,29 @@ jobs:
           fi
           echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
 
-      - name: Convert a one-page PDF without a GPU
+      - name: Install the DjVu tools
         run: |
-          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py pdf smoke.pdf
-          raw2md smoke.pdf --cuda off --output-dir out
+          sudo apt-get update -qq
+          sudo apt-get install -y djvulibre-bin
 
-      - name: Check the result
-        run: bash .github/scripts/check-smoke-result.sh out/smoke.md
+      - name: Convert a mixed folder without a GPU
+        # The run asks for two workers. The log shows a second one when the
+        # runner has the memory for it, and a warning with the numbers when
+        # not; the check takes either.
+        run: |
+          mkdir smoke-in
+          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py pdf smoke-in/first.pdf
+          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py pdf smoke-in/second.pdf
+          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/note.docx
+          uv run --no-project --with fpdf2 --with pypdfium2 python tests/synthesis/gen_smoke.py djvu smoke-in/scan.djvu
+          raw2md smoke-in -t 2 --cuda off --output-dir out
+
+      - name: Check the results
+        run: |
+          for name in first second note scan; do
+            bash .github/scripts/check-smoke-result.sh "out/$name.md"
+          done
+          grep -F "engine workers:" ~/.raw2md/logs/raw2md.log
 
       # The stage counters live only in the run log.
       - if: always()
