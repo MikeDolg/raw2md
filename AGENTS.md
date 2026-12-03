@@ -9,8 +9,9 @@ every command, flag, result file, and exit code is
 
 raw2md is a command-line tool. It accepts PDF, DjVu, DOCX, and Markdown
 sources. It converts a PDF, DjVu, or DOCX source into Markdown and then cleans
-the Markdown. A Markdown source goes to cleaning directly. The tool processes
-one file at a time, in these stages:
+the Markdown. A Markdown source goes to cleaning directly. Each file goes
+through these stages. Engine workers convert the next files in separate
+processes while the main process runs the later stages of a file:
 
 | Stage | When it runs | What it does |
 |---|---|---|
@@ -29,6 +30,7 @@ The guide to each stage is in `docs/`.
 | `src/raw2md/cli.py` | the arguments and the subcommands |
 | `src/raw2md/orchestrator.py`, `queue.py`, `lock.py` | the run: the lock, the queue, resume, and the exit code |
 | `src/raw2md/pipeline.py` | the stages of one file |
+| `src/raw2md/workers.py`, `resources.py` | the engine workers: the processes that convert, and the rule that adds a worker |
 | `src/raw2md/engines/` | the conversion engines; `base.py` holds their interface, `bundled.py` is the adapter of `raw2md-engine`, and `weights.py` downloads its weights |
 | `src/raw2md_engine/` | `raw2md-engine`: a modified copy of `marker`, `surya`, and `pdftext`, with the upstream layout and names; `NOTICE` describes the changes |
 | `src/raw2md/cleaner.py` | the entry points of cleaning and the order of its passes |
@@ -96,8 +98,8 @@ Both layers skip a test when its tool or its key is absent.
 ## Long conversions
 
 A conversion with `raw2md-engine` can take minutes for each file. The
-progress bars on stderr can stay the same for minutes during a long phase, and
-in a pipe they come out as cursor movement sequences. To see that the run
+progress block on stderr can stay the same for minutes during a long phase,
+and the tool draws no block when stderr is not a terminal. To see that the run
 continues, read `~/.raw2md/logs/raw2md.log` during the run. The log gets a
 record at each new stage, at each new phase, and every 30 seconds. Do not pass
 `--no-log-file`, because it turns these records off.

@@ -214,6 +214,7 @@ These are the flags you will reach for most often:
 | `-p <model>` | turns on post-processing |
 | `-s` | keeps a finished result and does not convert the file again |
 | `-d` | saves the text after each stage into the `<name>.debug` folder |
+| `-t N` | converts with `N` engine workers at most; the default `auto` adds workers while the VRAM, the RAM, and the cores allow |
 | `-h` | prints the list of all flags |
 | `--disable-image-extraction` | skips the images but keeps their captions |
 

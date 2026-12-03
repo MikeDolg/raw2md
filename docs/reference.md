@@ -31,9 +31,11 @@ subcommand, give it as a path: `./resume`.
 | `md` | none: the file goes to cleaning without conversion | `md` |
 
 The tool does not go into the subfolders of a folder. It takes the files from
-the top of the folder in alphabetical order. It skips the files of other
-formats without a message. It processes the files one at a time, because
-`raw2md-engine` takes the whole GPU.
+the top of the folder and skips the files of other formats without a message.
+The queue puts the largest work first. The files whose pages the tool can
+count, `pdf` and `djvu`, come first, with the most pages first. The other
+files follow, the largest first: `docx`, `md`, and a source whose pages the
+tool cannot count. Files with the same count or size go in alphabetical order.
 
 The tool always cleans an `md` file that you give explicitly. In a folder, the
 tool treats an `md` file with a raw2md header as an earlier result. It skips
@@ -50,6 +52,7 @@ set another folder with `-o`.
 | `-p` | `--llm-post <model>` | turns on post-processing | `none` |
 | `-s` | `--skip-existing` | keeps a finished result and does not convert the file again | replaces the result |
 | `-d` | `--debug` | saves the text after each stage next to the result | off |
+| `-t` | `--threads N` | the number of [engine workers](#engine-workers): a number from 1, or `auto` | `auto` |
 | `-v` | `--version` | prints the version and exits | – |
 | `-h` | `--help` | prints the list of flags and exits | – |
 | – | `--llm-latex-fix` | lets inspection rewrite any formula; rejected without `-i` | off |
@@ -77,6 +80,60 @@ The `-e` and `-i` flags have no effect on `docx` and `md`. A `docx` file always
 goes through `pandoc`, and an `md` file skips conversion. Inspection
 compares the text with the pages of the source, and these formats have no
 pages. Therefore the header keeps `inspection: none`.
+
+## Engine workers
+
+An engine worker is a separate process that converts files. A worker runs
+`raw2md-engine`, `pandoc`, and the `djvu` chain. It loads the engine model
+once for the run. The main process does the other stages: cleaning, quality
+evaluation, inspection, post-processing, and the write of the result. It also
+converts the files of LLM-OCR mode (`-e <model>`) and takes the `md` inputs.
+
+While the main process works on a file, the workers convert the next files.
+The converted files that wait for the main process, together with the files
+in conversion, are K + 1 at most, where K is the number of workers. The main
+process takes the converted files in the order in which their conversion ends.
+It sends one LLM request at a time, whatever the number of workers.
+
+| Value of `-t` | Workers |
+|---|---|
+| `auto` | as many as the measurements allow, up to `raw2md-engine.max_threads` from `settings.json` |
+| `N` | at most `N`, as many as the measurements allow; `max_threads` has no effect |
+
+The run starts one worker at the first file that a worker converts. The worker
+measures itself after the `OCR` phase of its first `pdf` or `djvu`, or at the
+end of that file if it has no `OCR` phase. It measures its peak VRAM, the free
+VRAM of the card, and its memory. When a file waits and every worker is busy,
+the tool starts one more worker if all these conditions hold:
+
+- the number of workers stays within `-t N`, or within `max_threads` under
+  `auto`;
+- the machine has two physical cores for each worker, the new one included;
+- on CUDA, the free VRAM is at least 1.2 times the largest peak of a worker;
+- the available RAM is at least 1.2 times the largest memory of a worker; in a
+  Linux container, the memory limit of the container counts too.
+
+The next worker measures itself in the same way before the tool considers one
+more. The first condition that fails stops the start of workers for the rest
+of the run. The console shows it as a warning with its numbers:
+
+```text
+WARNING: engine workers: 1 of auto; free VRAM 7.9 GB is under 1.2 x 8.5 GB, the peak of a worker
+```
+
+The limit of `-t N` goes to the log only, because you set it. Each new worker
+writes the measurements behind it to the log. Without CUDA, the conditions
+are the same, except for VRAM. Apple MPS runs one worker, with a warning under
+`-t N` above 1. A worker whose files never load the engine model, such as a
+worker with `docx` files only, measures nothing, so the run keeps one worker
+and writes a warning. With more than one worker, each worker uses
+`max(2, physical cores / K)` CPU threads.
+
+If a worker runs out of VRAM or ends unexpectedly, the tool writes a warning.
+The failed worker leaves the run, and the run has one worker fewer to its end.
+A single worker gets a replacement instead. The file of the failed worker goes
+back to the start of the queue once. A second failure of the same file is an
+error of the file. After a failure, the run starts no more workers.
 
 ## Result files
 
@@ -211,7 +268,7 @@ flags in `~/.raw2md/state/queue.json`. The whole system has one queue.
 
 | Command | What it does |
 |---|---|
-| `raw2md resume` | continues the queue with the same flags; the tool rejects flags given now |
+| `raw2md resume [-t N]` | continues the queue in its saved order with the same flags; the tool rejects other flags given now |
 | `raw2md resume show` | prints the queue |
 | `raw2md resume path` | prints the path to `queue.json` |
 
@@ -221,12 +278,19 @@ with an `in_progress` stub included. It skips the sources that disappeared. The
 tool deletes the queue when all files are done or skipped. If at least one file
 ended with an error, the queue stays for `resume`.
 
+The queue does not save `-t`, because the number of workers depends on the
+machine, not on the queue. `raw2md resume` takes `-t` as a run does, with
+`auto` as the default.
+
 A new run with `INPUT` replaces the queue. Two runs cannot go at the same time:
 the second one ends with the code `3`. The subcommands `doctor`, `init`,
 `settings`, `prompts`, `keywords`, `resume show`, and `resume path` also work
 during a run.
 
-`Ctrl+C` stops the run with the code `130`. The tool prints the summary line,
+`Ctrl+C` stops the run with the code `130`. The tool waits up to 5 seconds for
+the engine workers to stop. Then it stops them and the processes that they
+started, such as `ddjvu` and `pandoc`. A file that did not finish keeps its
+`in_progress` stub. The tool prints the summary line for the finished files,
 and the queue stays for `resume`.
 
 `resume` does not continue a queue that an older raw2md version saved, such as
@@ -315,7 +379,7 @@ priority over a built-in value. This is the template that `init` writes:
     "inspection": {"allowed": ["gemini_api", "codex_cli", "openrouter_api"]},
     "post": {"allowed": ["claude_cli", "gemini_api", "codex_cli", "openrouter_api"]}
   },
-  "raw2md-engine": {"recognition_batch_size": "default"},
+  "raw2md-engine": {"recognition_batch_size": "default", "max_threads": "auto"},
   "cleaning": {"witness_min": 20},
   "quality": {"ok_score": 50},
   "log_file": true,
@@ -431,6 +495,7 @@ request several times with a growing pause.
 | Section | Field | What it sets | Default |
 |---|---|---|---|
 | `raw2md-engine` | `recognition_batch_size` | the recognition batch size of the engine; a smaller number uses less video memory | `"default"`: the engine value for the video memory |
+| `raw2md-engine` | `max_threads` | the most [engine workers](#engine-workers) that `-t auto` starts, an integer from 1; use it to leave video memory to other work on the machine; `-t N` ignores it | `"auto"`: no limit, only the measurements |
 | `cleaning` | `witness_min` | how many times a spelling must occur in the document before cleaning repairs a damaged word with it; only when `raw2md-engine` converts a `pdf` or a `djvu`; 2 at least | 20 |
 | `quality` | `ok_score` | the total score that a result needs for `status: ok`, an integer from 0 to 100; a [veto](quality.md#how-the-evaluation-works) gives `bad` at any value | 50 |
 | – | `log_file` | whether to write the detailed log; `--no-log-file` turns the log off, but it cannot turn the log on | `true` |
@@ -528,7 +593,7 @@ folder:
 | no `revision` file, or another revision | the tool checks every file against the release revision and downloads the changed ones |
 
 `raw2md init` does the same download with a progress bar. During a
-conversion, the progress bar of the file shows the `weights` stage while the
+conversion, the progress line of the file shows the `weights` phase while the
 download goes on. If the download fails, the file gets no result. The tool
 writes the `revision` file only after all the files arrived, so the next run
 continues an interrupted download.
@@ -590,19 +655,38 @@ The console always shows:
   from the quality evaluation guide;
 - the errors;
 - with `-s`, a line about each result that the tool kept;
+- the warnings about the [engine workers](#engine-workers);
 - the summary line: the number of files, the time, the speed in files per
   minute, the number of errors, and the number of `bad` results.
 
-During a run, two progress bars show: one for the current file and one for
-the whole run. The bar of the file names the stage. When the stage reports a
-phase, the bar names the phase, with its counter if the phase has one:
-`OCR 340/1200`, `djvu pages 32/120`, `chunk 3/10`. A new counter of the same
-phase redraws the bar at most once a second.
+Each record about a file starts with the place of the file in the queue, in
+the console and in the log file: `WARNING: [2/14] book.pdf: ...`. A record of a
+worker has the place of the file that the worker converts. A record about the
+whole run, such as the start line or the summary line, has no place.
+
+During a run in a terminal, a progress block shows under the records:
+
+```text
+batch     [######--------------] 3/10  0.42 files/min
+engine 1  book.pdf  OCR 340/1200
+engine 2  notes.docx  conversion
+llm       report.pdf  inspection, chunk 3/10
+```
+
+The `batch` line shows the finished files and the average speed. Each
+`engine` line shows the file of a worker and its phase, or `idle`. The `llm`
+line shows the file of the main process, its stage, and its phase. If the
+block is higher than the terminal, its last line counts the engine lines that
+it hides. When the output does not go to a terminal, the tool draws no block.
+
+A phase comes with its counter if the phase has one: `OCR 340/1200`,
+`djvu pages 32/120`, `chunk 3/10`. A new counter of the same phase redraws the
+line at most once a second.
 
 These are the phases of a `pdf` or `djvu` conversion:
 
 - `weights`, while the tool downloads the engine weights;
-- `loading models`, at the first conversion of the run;
+- `loading models`, at the first conversion of each engine worker;
 - `djvu pages k/N`, while DjVuLibre renders the pages of a `djvu` source;
 - `pages`, `structure`, `processors i/N`, and `rendering`, the steps of
   `raw2md-engine`;
@@ -629,9 +713,10 @@ previous run and deletes all logs in `logs/old/`. If a move or a deletion
 fails, the tool writes a warning with the path and overwrites the log. Without
 the log file, the tool moves and deletes nothing.
 
-The log also records the progress of each file. The bars can stay the same
-for minutes during a long phase, and the log shows that the run continues. A
-record comes at each new stage, at each new phase, and every 30 seconds:
+The log also records the progress of each file. The block can stay the same
+for minutes during a long phase, and the log shows that the run continues. For
+each file in work, a record comes at each new stage, at each new phase, and
+every 30 seconds:
 
 ```text
 2026-11-01 12:34:56,789 DEBUG raw2md.progress: [2/14] book.pdf: conversion, OCR 340/1200, 12:34
@@ -657,7 +742,8 @@ UTF-8 without a byte order mark.
 | `ddjvu` (DjVuLibre) | only for `djvu` |
 
 The raw2md install includes `raw2md-engine`, and the tool downloads its
-[weights](#weights) separately. You install `pandoc` and `ddjvu` separately.
+[weights](#weights) separately. The install also includes `psutil`, which reads
+the memory and the cores for the [engine workers](#engine-workers). You install `pandoc` and `ddjvu` separately.
 If one of them is missing, only its format does not work. The `raw2md doctor`
 command checks the engines, the torch build, the GPU visibility, the weights,
 `settings.json`, and the access to each permitted model. If CUDA is not
