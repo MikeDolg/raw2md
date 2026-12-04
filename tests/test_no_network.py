@@ -17,6 +17,7 @@ from raw2md.engines import BundledEngine, ConvertOptions, EngineRegistry, Pandoc
 from raw2md.pipeline import FileResult, Outcome, RunContext, process_file
 from raw2md.queue import QueueItem
 from raw2md.settings import default_settings_text
+from raw2md.workers import InlinePool
 
 
 class NetworkAttemptError(AssertionError):
@@ -95,6 +96,11 @@ def test_a_cli_run_without_llm_options_starts_no_provider(
 
     monkeypatch.setattr("raw2md.orchestrator.build_provider", refuse)
     monkeypatch.setattr("raw2md.llm.process.spawn", refuse)
+    # A worker process would load the real engine, not the fake one.
+    monkeypatch.setattr(
+        "raw2md.orchestrator.ProcessPool",
+        lambda spec: InlinePool(spec.registry_factory(spec)),
+    )
     source = tmp_path / "doc.pdf"
     _make_pdf(source, pages=1, text="A plain paragraph of invented text.")
     fake = _make_fake_engine(body="A plain paragraph of invented text.\n")
