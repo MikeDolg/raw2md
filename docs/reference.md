@@ -593,7 +593,7 @@ folder:
 | no `revision` file, or another revision | the tool checks every file against the release revision and downloads the changed ones |
 
 `raw2md init` does the same download with a progress bar. During a
-conversion, the progress line of the file shows the `weights` phase while the
+conversion, the bar of the engine worker shows the `weights` phase while the
 download goes on. If the download fails, the file gets no result. The tool
 writes the `revision` file only after all the files arrived, so the next run
 continues an interrupted download.
@@ -664,24 +664,41 @@ the console and in the log file: `WARNING: [2/14] book.pdf: ...`. A record of a
 worker has the place of the file that the worker converts. A record about the
 whole run, such as the start line or the summary line, has no place.
 
-During a run in a terminal, a progress block shows under the records:
+During a run in a terminal, a progress block shows under the records. The
+block holds a pair of lines, a label over a bar, for the batch, for each engine
+worker, and for the main process:
 
 ```text
-batch     [######--------------] 3/10  0.42 files/min
-engine 1  book.pdf  OCR 340/1200
-engine 2  notes.docx  conversion
-llm       report.pdf  inspection, chunk 3/10
+batch:
+ 30%|██████████▌                        | 3/10 [0.42 files/min]
+engine 1 · book.pdf:
+ 28%|███████████▉                              | 340/1200 [OCR]
+engine 2 · notes.docx:
+  0%|                                        | 0/1 [conversion]
+engine 3: idle
+llm · report.pdf:
+ 75%|█████████████████████       | 3/4 [inspection, chunk 3/10]
 ```
 
-The `batch` line shows the finished files and the average speed. Each
-`engine` line shows the file of a worker and its phase, or `idle`. The `llm`
-line shows the file of the main process, its stage, and its phase. If the
-block is higher than the terminal, its last line counts the engine lines that
-it hides. When the output does not go to a terminal, the tool draws no block.
+| Pair | The label names | The bar counts | The brackets show |
+|---|---|---|---|
+| `batch` | no file | the finished files | the average speed |
+| `engine K` | the file of the worker | the counter of the phase, or `0/1` for a phase without one | the phase, or the stage before the first phase |
+| `llm` | the file of the main process | the stages of the file after the conversion | the stage and its phase |
 
-A phase comes with its counter if the phase has one: `OCR 340/1200`,
-`djvu pages 32/120`, `chunk 3/10`. A new counter of the same phase redraws the
-line at most once a second.
+A pair without a file shows its label with `idle` and no bar. A phase can have a counter:
+`OCR 340/1200`, `djvu pages 32/120`, `chunk 3/10`. A new counter of the same
+phase redraws the bar at most once a second. If the encoding of the terminal
+has no block characters, the bars use `#`.
+
+If the block is higher than the terminal, its last line counts the engine
+workers that it hides: `... 2 more engine workers`. The tool draws no block
+when the terminal is too low for the `batch` and `llm` pairs, or when the
+output does not go to a terminal.
+
+The records of raw2md go above the block, and so do the warnings of Python and
+the `WARNING` records of other libraries, such as the client of an LLM
+provider. These warnings go to the console only, not to the log file.
 
 These are the phases of a `pdf` or `djvu` conversion:
 
@@ -695,8 +712,12 @@ These are the phases of a `pdf` or `djvu` conversion:
 
 The tool writes the detailed log to `~/.raw2md/logs/raw2md.log`. The log holds
 the same lines as the console, plus the details of each stage. The output of
-the engine, its weight download included, does not go into the log. To turn
-the log off, use the `--no-log-file` flag or the `log_file: false` field.
+the engine, its weight download included, does not go into the log. An engine
+worker writes this output to the file `engine-K.out` in the
+[`run-*` folder](#environment) of the run, where K is the number of the worker.
+If a worker ends unexpectedly, the log keeps the last 20 lines of its file at
+the `DEBUG` level. To turn the log off, use the `--no-log-file` flag or the
+`log_file: false` field.
 
 The tool opens the log file only after it makes sure that no other run goes
 on. Until then, it keeps the records in memory, and then it writes them to the
