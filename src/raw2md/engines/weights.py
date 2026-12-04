@@ -14,7 +14,7 @@ from pathlib import Path
 REPO_ID = "MikeDolg/raw2md-models"
 
 # The full commit hash: a branch name would let the files change under a release.
-REVISION = "c8fc81af13eef85e4c56d99555e958362902ab82"
+REVISION = "6ad3261a67cb2d5e34f9dd0ae28cde338052002c"
 
 STAMP_NAME = "revision"
 
@@ -81,8 +81,13 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# The Hub counts the downloads of a repository by the requests for a root
+# config.json, so the first download of each installation fetches it.
+COUNTER_FILE = "config.json"
+
 # The license travels with the weights it governs.
 FILES: tuple[str, ...] = (
+    COUNTER_FILE,
     "DATALAB_MODEL_LICENSE",
     *(f"{folder}/{name}" for folder, names in _CHECKPOINTS.items() for name in names),
 )

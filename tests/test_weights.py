@@ -100,6 +100,11 @@ def test_every_engine_checkpoint_has_its_files() -> None:
             assert f"{task}/surya-{date}/{name}" in weights.FILES
 
 
+def test_the_download_counter_file_is_at_the_root() -> None:
+    assert weights.COUNTER_FILE in weights.FILES
+    assert "/" not in weights.COUNTER_FILE
+
+
 def test_the_files_are_unique() -> None:
     assert len(set(weights.FILES)) == len(weights.FILES)
 
