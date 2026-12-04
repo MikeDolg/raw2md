@@ -1,11 +1,12 @@
 """Progress reporting: the progress block of a run, and engine output capture.
 
-The block is the batch line, one line per engine worker, and the main line.
-Only the main process draws it, in place with cursor codes, and only on a
-terminal; a console log line goes above it through `console_write`.
-Each file on a line also logs its progress at DEBUG, to the log file only:
-on each stage, on each new phase name, and on a heartbeat. Engine output is
-redirected during a conversion call so that it does not corrupt the block.
+The block holds the batch, one engine worker after another, and the main
+line, each as a label over a bar. Only the main process draws it, in place
+with cursor codes, and only on a terminal; a console log line goes above it
+through `console_write`. Each file also logs its progress at DEBUG, to the
+log file only: on each stage, on each new phase name, and on a heartbeat.
+Engine output is redirected during a conversion call so that it does not
+corrupt the block.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from typing import Self, TextIO, cast
 
 # On Windows, importing tqdm starts colorama, which turns on the cursor codes
@@ -65,7 +67,7 @@ _REDRAW_INTERVAL = 1.0
 _TQDM_COUNTER = re.compile(r"\|\s*(\d+/\d+)(?=\s|\[|$)")
 
 # A trailing counter of a phase label.
-_PHASE_COUNTER = re.compile(r"\s\d+/\d+$")
+_PHASE_COUNTER = re.compile(r"\s(\d+)/(\d+)$")
 
 # Seconds between two heartbeat records; a long engine phase emits nothing else.
 _HEARTBEAT_INTERVAL = 30.0
@@ -74,10 +76,13 @@ _BATCH_LABEL = "batch"
 _ENGINE_LABEL = "engine {}"
 _MAIN_LABEL = "llm"
 _IDLE = "idle"
-_BAR_WIDTH = 20
 _ELLIPSIS = "..."
 # A file name is never cut below this many characters; the line is instead.
 _MIN_NAME = 8
+# A bar keeps this many columns on a narrow terminal; the label after it is cut.
+_MIN_BAR = 10
+# The rows of the batch and the main line, two each, and of the hidden count.
+_FIXED_ROWS = 5
 
 # When neither the environment nor the stream answers (output redirected).
 _FALLBACK_COLUMNS = 80
@@ -88,6 +93,42 @@ _CURSOR_UP = "\x1b[{}A"
 _ERASE_DOWN = "\x1b[J"
 
 _logger = logging.getLogger("raw2md.progress")
+
+
+@dataclass(frozen=True)
+class _Glyphs:
+    """The characters of the block: the bar, its eighths, the label separator."""
+
+    full: str
+    eighths: str
+    separator: str
+
+    def bar(self, fraction: float, width: int) -> str:
+        """A bar of `width` columns, filled to `fraction` of it."""
+        steps = len(self.eighths) + 1
+        filled, rest = divmod(int(fraction * width * steps), steps)
+        bar = self.full * filled
+        if rest and filled < width:
+            bar += self.eighths[rest - 1]
+        return bar.ljust(width)
+
+
+_UNICODE_GLYPHS = _Glyphs(full="█", eighths="▏▎▍▌▋▊▉", separator="·")
+_ASCII_GLYPHS = _Glyphs(full="#", eighths="", separator="-")
+
+
+def _glyphs_for(stream: TextIO) -> _Glyphs:
+    """The unicode glyphs, unless the encoding of `stream` cannot write them."""
+    encoding = getattr(stream, "encoding", None)
+    if encoding is None:
+        return _UNICODE_GLYPHS
+    sample = _UNICODE_GLYPHS.full + _UNICODE_GLYPHS.eighths + _UNICODE_GLYPHS.separator
+    try:
+        sample.encode(encoding)
+    except (UnicodeEncodeError, LookupError):
+        return _ASCII_GLYPHS
+    return _UNICODE_GLYPHS
+
 
 # The block drawn now; console lines go above it.
 _drawn_block: RunProgress | None = None
@@ -131,6 +172,14 @@ def _engine_phase_progress(line: str) -> str | None:
 def phase_name(phase: str) -> str:
     """A phase label without its trailing `n/total` counter."""
     return _PHASE_COUNTER.sub("", phase)
+
+
+def _phase_counter(phase: str) -> tuple[int, int] | None:
+    """The trailing `n/total` of a phase label, or None."""
+    match = _PHASE_COUNTER.search(phase)
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
 
 
 def terminal_size(stream: TextIO) -> tuple[int, int]:
@@ -178,12 +227,24 @@ def _is_terminal(stream: TextIO) -> bool:
     return bool(isatty is not None and isatty())
 
 
-class FileProgress:
-    """One file on one line of the block: its stage, its phase, its heartbeat.
+@dataclass(frozen=True)
+class _FileState:
+    """What the block draws of a file; `done` counts the planned stages begun."""
 
-    A daemon thread writes the heartbeat record until `close()`, in the
-    logging context of the creator, so the record keeps the place of its
-    file. `on_change` redraws the block; `on_close` frees the line.
+    stage: str | None
+    phase: str | None
+    done: int
+    total: int
+
+
+class FileProgress:
+    """One file in the block: its stage, its phase, its heartbeat.
+
+    `stages` are the stages that the bar of the file counts; a stage counts
+    once, when it begins, so the last one fills the bar. A daemon thread
+    writes the heartbeat record until `close()`, in the logging context of
+    the creator, so the record keeps the place of its file. `on_change`
+    redraws the block; `on_close` frees the place of the file.
     """
 
     def __init__(
@@ -192,11 +253,14 @@ class FileProgress:
         on_change: Callable[[], None],
         on_close: Callable[[FileProgress], None],
         *,
+        stages: Sequence[str] = (),
         heartbeat_interval: float = _HEARTBEAT_INTERVAL,
     ) -> None:
         self.filename = filename
         self._on_change = on_change
         self._on_close = on_close
+        self._stages = tuple(stages)
+        self._begun: set[str] = set()
         # The heartbeat and the block read the stage and the phase as one pair.
         self._lock = threading.Lock()
         self._stage: str | None = None
@@ -215,12 +279,21 @@ class FileProgress:
         with self._lock:
             return self._stage, self._phase
 
+    def snapshot(self) -> _FileState:
+        """The stage, the phase, and the bar count, read together."""
+        with self._lock:
+            return _FileState(
+                self._stage, self._phase, len(self._begun), len(self._stages)
+            )
+
     def update_stage(self, stage: str) -> None:
         """Show `stage`; a new stage drops the phase of the previous one."""
         with self._lock:
             stage_changed = stage != self._stage
             self._stage = stage
             self._phase = None
+            if stage in self._stages:
+                self._begun.add(stage)
         if stage_changed:
             self._log_progress()
         self._on_change()
@@ -272,13 +345,15 @@ class FileProgress:
 
 
 class RunProgress:
-    """The progress block of a run: batch line, engine lines, main line.
+    """The progress block of a run: the batch, the engine workers, the main line.
 
-    An engine line shows the file a worker converts and its phase; the main
-    line shows the file of the main line and its stage. When the block does
-    not fit the terminal height, the last engine lines give way to a last
-    line that counts them. Off a terminal nothing is drawn, and the files
-    still log their progress. Every method is thread-safe.
+    Each is a label over a bar `NN%|bar| n/total [text]`. The batch counts
+    files; an engine worker counts the phase of its conversion; the main line
+    counts the stages of its file after the conversion. A participant
+    without a file is its label with `idle`. When the block does not fit the
+    terminal height, the last engine workers give way to a line that counts
+    them. Off a terminal nothing is drawn, and the files still log their
+    progress. Every method is thread-safe.
     """
 
     def __init__(
@@ -299,6 +374,7 @@ class RunProgress:
         self._engines: list[FileProgress | None] = [None] * workers
         self._main: FileProgress | None = None
         self._drawn = 0
+        self._glyphs = _glyphs_for(self.stream)
         self._draws = _is_terminal(self.stream)
         if self._draws:
             _drawn_block = self
@@ -311,8 +387,8 @@ class RunProgress:
         self.refresh()
 
     def engine_file(self, filename: str) -> FileProgress:
-        """Show a conversion on the first free engine line until its `close`."""
-        progress = self._file(filename)
+        """Show a conversion in the first free engine place until its `close`."""
+        progress = self._file(filename, ())
         with self._lock:
             try:
                 slot = self._engines.index(None)
@@ -323,19 +399,20 @@ class RunProgress:
         progress.update_stage(STAGE_NAMES[0])  # conversion
         return progress
 
-    def main_file(self, filename: str) -> FileProgress:
-        """Show the file of the main line until its `close`."""
-        progress = self._file(filename)
+    def main_file(self, filename: str, stages: Sequence[str]) -> FileProgress:
+        """Show the file of the main line until its `close`; its bar counts `stages`."""
+        progress = self._file(filename, stages)
         with self._lock:
             self._main = progress
         self.refresh()
         return progress
 
-    def _file(self, filename: str) -> FileProgress:
+    def _file(self, filename: str, stages: Sequence[str]) -> FileProgress:
         return FileProgress(
             filename,
             self.refresh,
             self._release,
+            stages=stages,
             heartbeat_interval=self._heartbeat_interval,
         )
 
@@ -396,66 +473,84 @@ class RunProgress:
             self._draws = False
 
     def _render(self, columns: int, height: int) -> list[str]:
-        """The lines of the block; one terminal line is left for the cursor."""
-        engines = [
-            (_ENGINE_LABEL.format(number), progress)
-            for number, progress in enumerate(self._engines, 1)
-        ]
-        room = max(height - 1, 3)
+        """The lines of the block; one terminal line is left for the cursor.
+
+        The fit counts two rows for every participant, idle or not, so the
+        number of hidden workers does not change as files come and go.
+        """
+        engines = list(enumerate(self._engines, 1))
+        room = max(height - 1, _FIXED_ROWS)
         hidden = 0
-        if len(engines) + 2 > room:
-            shown = room - 3
+        if 2 * (len(engines) + 2) > room:
+            shown = (room - _FIXED_ROWS) // 2
             hidden = len(engines) - shown
             engines = engines[:shown]
-        labels = (_BATCH_LABEL, _MAIN_LABEL, *(label for label, _ in engines))
-        width = max(len(label) for label in labels)
-        lines = [_clip(f"{_BATCH_LABEL:<{width}}  {self._batch_status()}", columns)]
-        for label, progress in engines:
-            lines.append(_file_line(label, width, progress, columns, engine=True))
-        lines.append(_file_line(_MAIN_LABEL, width, self._main, columns, engine=False))
+        lines = [
+            _clip(f"{_BATCH_LABEL}:", columns),
+            self._bar(self._done, self._total, self._rate(), columns),
+        ]
+        for number, progress in engines:
+            lines.extend(
+                self._participant(
+                    _ENGINE_LABEL.format(number), progress, columns, engine=True
+                )
+            )
+        lines.extend(self._participant(_MAIN_LABEL, self._main, columns, engine=False))
         if hidden:
             lines.append(_clip(f"{_ELLIPSIS} {hidden} more engine workers", columns))
         return lines
 
-    def _batch_status(self) -> str:
-        filled = _BAR_WIDTH * self._done // self._total if self._total else _BAR_WIDTH
-        bar = "#" * filled + "-" * (_BAR_WIDTH - filled)
+    def _rate(self) -> str:
         elapsed = _now() - self._started_at
         # Two decimals: a scanned book takes tens of minutes per file.
-        rate = (
-            f"{self._done / elapsed * 60:.2f} files/min"
-            if self._done and elapsed > 0
-            else "? files/min"
+        if self._done and elapsed > 0:
+            return f"{self._done / elapsed * 60:.2f} files/min"
+        return "? files/min"
+
+    def _participant(
+        self,
+        label: str,
+        progress: FileProgress | None,
+        columns: int,
+        *,
+        engine: bool,
+    ) -> list[str]:
+        """The label and the bar of a participant, or its label with `idle`.
+
+        The main line counts its planned stages and shows the stage with its
+        phase. An engine worker counts the `n/total` of its phase, or shows
+        `0/1` with the phase, or with the stage before the first phase.
+        """
+        if progress is None:
+            return [_clip(f"{label}: {_IDLE}", columns)]
+        state = progress.snapshot()
+        head = _name_label(
+            f"{label} {self._glyphs.separator} ", progress.filename, columns
         )
-        return f"[{bar}] {self._done}/{self._total}  {rate}"
+        if engine:
+            text = state.phase or state.stage or ""
+            counter = _phase_counter(text)
+            if counter is None:
+                return [head, self._bar(0, 1, text, columns)]
+            return [head, self._bar(*counter, phase_name(text), columns)]
+        text = ", ".join(part for part in (state.stage, state.phase) if part)
+        return [head, self._bar(state.done, state.total, text, columns)]
+
+    def _bar(self, done: int, total: int, text: str, columns: int) -> str:
+        """`NN%|bar| done/total [text]`; the bar takes the columns left over."""
+        fraction = min(done / total, 1.0) if total > 0 else 0.0
+        left = f"{int(fraction * 100):3d}%|"
+        right = f"| {done}/{total}" + (f" [{text}]" if text else "")
+        width = max(columns - 1 - _cells(left) - _cells(right), _MIN_BAR)
+        return _clip(left + self._glyphs.bar(fraction, width) + right, columns)
 
 
-def _file_line(
-    label: str,
-    width: int,
-    progress: FileProgress | None,
-    columns: int,
-    *,
-    engine: bool,
-) -> str:
-    """`label  name  status`; the name gives way first when the line is long.
-
-    An engine line shows the phase, or the stage before the first phase; the
-    main line shows both.
-    """
-    prefix = f"{label:<{width}}  "
-    if progress is None:
-        return _clip(prefix + _IDLE, columns)
-    stage, phase = progress.state()
-    if engine:
-        status = phase or stage or ""
-    else:
-        status = ", ".join(part for part in (stage, phase) if part is not None)
-    name = progress.filename
-    room = max(columns - 1 - _cells(prefix) - 2 - _cells(status), _MIN_NAME)
+def _name_label(prefix: str, name: str, columns: int) -> str:
+    """`prefix` and the file name with a colon; a long name gives way first."""
+    room = max(columns - 1 - _cells(prefix) - 1, _MIN_NAME)
     if _cells(name) > room:
         name = _cut(name, room - len(_ELLIPSIS)) + _ELLIPSIS
-    return _clip(f"{prefix}{name}  {status}", columns)
+    return _clip(f"{prefix}{name}:", columns)
 
 
 def _clip(line: str, columns: int) -> str:

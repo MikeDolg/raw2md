@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import sys
 from collections.abc import Iterator
@@ -98,6 +99,25 @@ def _offline_sdk_clients(
         return
     monkeypatch.setattr("google.genai.Client", _OfflineGenaiClient)
     monkeypatch.setattr("openrouter.OpenRouter", _OfflineOpenRouter)
+
+
+@pytest.fixture(autouse=True)
+def _restore_root_logging() -> Iterator[None]:
+    """Undo what a run does to the root logger and to the warnings of Python.
+
+    A handler left on the root logger would write the warnings of later tests
+    to the closed capture stream of this one.
+    """
+    root = logging.getLogger()
+    handlers = root.handlers[:]
+    level = root.level
+    yield
+    logging.captureWarnings(False)
+    root.setLevel(level)
+    for handler in root.handlers[:]:
+        if handler not in handlers and type(handler).__module__.startswith("raw2md"):
+            handler.close()
+            root.removeHandler(handler)
 
 
 def pytest_collection_modifyitems(

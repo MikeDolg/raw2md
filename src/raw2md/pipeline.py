@@ -334,7 +334,9 @@ def finish_file(
     """
     item = prepared.item
     try:
-        with progress.main_file(item.source.name) as file_progress:
+        with progress.main_file(
+            item.source.name, _main_line_stages(item.source, ctx)
+        ) as file_progress:
             return _run_route(prepared, ctx, file_progress, converted)
     except Exception:
         _logger.exception("failed %s: unexpected error", item.source.name)
@@ -342,6 +344,20 @@ def finish_file(
         return FileResult(Outcome.NO_RESULT, None)
     finally:
         prepared.close()
+
+
+def _main_line_stages(source: Path, ctx: RunContext) -> tuple[str, ...]:
+    """The stages after the conversion that the route of `source` runs, in order.
+
+    Inspection applies to a pdf or djvu only, as in `_build_inspection_source`;
+    post applies to any source.
+    """
+    stages = list(STAGE_NAMES[1:3])  # cleaning, quality evaluation
+    if ctx.inspection is not None and source.suffix.lower() in _OCR_EXTENSIONS:
+        stages.append(STAGE_NAMES[3])  # inspection
+    if ctx.post is not None:
+        stages.append(STAGE_NAMES[4])  # post-processing
+    return tuple(stages)
 
 
 def _prepare(

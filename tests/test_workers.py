@@ -25,12 +25,16 @@ from conftest import make_run_config
 from terminal_fakes import FakeTerminal, screen
 from worker_fakes import (
     ASSEMBLED_PDF,
+    NOISY_DESCRIPTOR,
+    NOISY_PRINT,
+    NOISY_WARNING,
     REPORT_VARIABLE,
     OutOfMemoryError,
     child_marker,
     fake_probe,
     fake_registry,
     fake_report,
+    noisy_registry,
     release_marker,
     started_marker,
 )
@@ -53,6 +57,7 @@ from raw2md.workers import (
     ConversionJob,
     ProcessPool,
     WorkerSpec,
+    _Done,
     _Driver,
     _out_of_memory,
     _Report,
@@ -165,6 +170,34 @@ def test_a_worker_that_ends_fails_its_file_and_a_new_one_converts_the_next(
     assert multiprocessing.active_children() == []
 
 
+def test_the_output_of_a_worker_stays_off_the_console_until_its_end_reaches_the_log(
+    home: Path,
+    fake_workers: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    # Wide enough that the warning on the console does not wrap.
+    monkeypatch.setenv("COLUMNS", "400")
+    monkeypatch.setattr("raw2md.orchestrator._worker_registry", noisy_registry)
+    src = home / "noisy.pdf"
+    src.write_bytes(_PDF_STUB)
+
+    code = run(make_run_config(src, log_file=True))
+
+    assert code == int(ExitCode.CONVERSION_ERROR)
+    console = "".join(capfd.readouterr())
+    assert NOISY_PRINT not in console
+    assert NOISY_DESCRIPTOR not in console
+    # A warning of the worker reaches the console through the main process.
+    assert f"UserWarning: {NOISY_WARNING}" in console
+    log = _log_text(home)
+    tail = log.split(
+        "DEBUG raw2md: [1/1] the last output of the conversion worker in "
+        "engine-1.out:\n"
+    )[1]
+    assert f"{NOISY_PRINT}\n{NOISY_PRINT}\n{NOISY_DESCRIPTOR}\n" in tail
+
+
 def test_worker_records_carry_the_place_of_their_file(
     home: Path, fake_workers: None
 ) -> None:
@@ -218,6 +251,8 @@ class _RecordingProvider(Provider):
 
 
 def _worker_pool(config: RunConfig, temp_root: Path) -> ProcessPool:
+    """A pool of the fake registry; `temp_root` is the run folder, as in a run."""
+    temp_root.mkdir(exist_ok=True)
     return ProcessPool(
         WorkerSpec(
             config=config,
@@ -298,7 +333,8 @@ def test_the_scratch_folder_outlives_the_conversion_in_the_worker(
     assert result.outcome is Outcome.OK
     sent = [part.data for part in provider.parts[0] if isinstance(part, MediaPart)]
     assert sent == [ASSEMBLED_PDF]
-    assert list(temp_root.iterdir()) == []
+    # Only the output file of the worker stays; the run folder holds it.
+    assert [path.name for path in temp_root.iterdir()] == ["engine-1.out"]
 
 
 def test_the_engine_line_shows_the_phases_of_the_worker(
@@ -329,9 +365,11 @@ def test_the_engine_line_shows_the_phases_of_the_worker(
 
     assert [result.outcome for result in results] == [Outcome.OK]
     output = terminal.getvalue()
-    assert "engine 1  a.pdf  fake phase 1/2" in output
-    assert "llm       a.pdf  quality evaluation" in output
-    assert "batch     [####################] 1/1" in output
+    assert "engine 1 · a.pdf:" in output
+    assert "| 1/2 [fake phase]" in output
+    assert "llm · a.pdf:" in output
+    assert "| 2/2 [quality evaluation]" in output
+    assert "| 1/1 [" in output
     # The block is gone once the run ends.
     assert screen(output) == [""]
 
@@ -357,10 +395,39 @@ def _job(src: Path) -> ConversionJob:
     )
 
 
+class _ListHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+def test_a_worker_without_its_output_file_warns_and_converts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handler = _ListHandler()
+    monkeypatch.setattr(logging.getLogger("raw2md"), "handlers", [handler])
+    src = tmp_path / "a.pdf"
+    src.write_bytes(_PDF_STUB)
+    worker = _Worker.start(_fake_spec(tmp_path), tmp_path / "missing" / "engine-1.out")
+    try:
+        worker.jobs.put(_Task(_job(src)))
+        reply = worker.next_reply(lambda _phase: None, lambda _report: None)
+    finally:
+        worker.stop()
+    assert isinstance(reply, _Done)
+    assert any(
+        message.startswith("the output of the conversion worker stays on the console")
+        for message in handler.messages
+    )
+
+
 def test_ctrl_c_in_the_worker_ends_it_without_a_traceback(tmp_path: Path) -> None:
     src = tmp_path / "interrupt.pdf"
     src.write_bytes(_PDF_STUB)
-    worker = _Worker.start(_fake_spec(tmp_path))
+    worker = _Worker.start(_fake_spec(tmp_path), tmp_path / "engine-1.out")
     try:
         worker.jobs.put(_Task(_job(src)))
         assert worker.next_reply(lambda _phase: None, lambda _report: None) is None
@@ -659,7 +726,7 @@ def test_a_file_that_fails_again_still_lowers_the_worker_count(
 def test_terminate_stops_the_processes_of_the_worker(tmp_path: Path) -> None:
     src = tmp_path / "child.pdf"
     src.write_bytes(_PDF_STUB)
-    worker = _Worker.start(_fake_spec(tmp_path))
+    worker = _Worker.start(_fake_spec(tmp_path), tmp_path / "engine-1.out")
     try:
         worker.jobs.put(_Task(_job(src)))
         deadline = time.monotonic() + 30

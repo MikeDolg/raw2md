@@ -10,8 +10,10 @@ caller works on an earlier file; a thread of the main process drives each
 worker, and the pool adds a worker while the measures allow one.
 
 The worker starts by `spawn` on every platform: a `fork` after CUDA has
-started in the parent breaks CUDA in the child. An injected registry runs
-in the main process instead, behind the same interface.
+started in the parent breaks CUDA in the child. Its standard output and
+error go to `engine-K.out` in the run folder, away from the progress block.
+An injected registry runs in the main process instead, behind the same
+interface.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ _POLL_SECONDS = 0.5
 
 # How long a worker may take to finish its job and stop, in seconds.
 _STOP_SECONDS = 5.0
+
+# The end of the output of a worker that the log keeps when the worker dies.
+_TAIL_LINES = 20
+_TAIL_BYTES = 64 * 1024
 
 _logger = logging.getLogger("raw2md")
 
@@ -405,7 +411,7 @@ class ProcessPool:
         with watch() as on_phase:
             _log_start(self._registry, job)
             if driver.worker is None:
-                driver.worker = _Worker.start(self._spec)
+                driver.worker = _Worker.start(self._spec, self._output(driver))
             worker = driver.worker
             worker.jobs.put(_Task(job, self._torch_threads()))
             reply = worker.next_reply(
@@ -421,6 +427,7 @@ class ProcessPool:
                 driver.worker = None
                 worker.stop()
                 if reply is None:
+                    self._log_tail(worker)
                     cause = f"the conversion worker exited with code {worker.exitcode}"
                     error: Exception = WorkerError(cause)
                 else:
@@ -434,6 +441,27 @@ class ProcessPool:
         remote = WorkerError(reply.summary)
         remote.__cause__ = _RemoteTracebackError(reply.traceback)
         return Converted(ticket, error=remote)
+
+    def _output(self, driver: _Driver) -> Path:
+        """The file of the output of the worker of `driver`, its replacements too."""
+        return self._spec.temp_root / f"engine-{driver.number}.out"
+
+    def _log_tail(self, worker: _Worker) -> None:
+        """Log the end of the output of a dead worker, unless `close` ended it."""
+        with self._lock:
+            if self._closing:
+                return
+        try:
+            tail = _tail(worker.output)
+        except OSError as exc:
+            _logger.debug("could not read the output of the conversion worker: %s", exc)
+            return
+        if tail:
+            _logger.debug(
+                "the last output of the conversion worker in %s:\n%s",
+                worker.output.name,
+                "\n".join(tail),
+            )
 
     def _torch_threads(self) -> int | None:
         """None while the run has had one worker: torch keeps its own default."""
@@ -496,6 +524,16 @@ class ProcessPool:
 
 def _alive(driver: _Driver) -> bool:
     return driver.thread is not None and driver.thread.is_alive()
+
+
+def _tail(path: Path) -> list[str]:
+    """The last non-blank lines of `path`; a progress redraw counts as a line."""
+    with path.open("rb") as file:
+        size = file.seek(0, os.SEEK_END)
+        file.seek(max(size - _TAIL_BYTES, 0))
+        text = file.read().decode("utf-8", errors="replace")
+    lines = [line for line in text.splitlines() if line.strip()]
+    return lines[-_TAIL_LINES:]
 
 
 def _log_start(registry: EngineRegistry, job: ConversionJob) -> Engine:
@@ -616,23 +654,25 @@ class _Worker:
     process: BaseProcess
     jobs: Queue[_Task | None]
     events: _Pipe
+    output: Path
     children: list[psutil.Process] = field(default_factory=list)
 
     @classmethod
-    def start(cls, spec: WorkerSpec) -> _Worker:
+    def start(cls, spec: WorkerSpec, output: Path) -> _Worker:
+        """Start a worker whose standard output and error append to `output`."""
         context = multiprocessing.get_context("spawn")
         jobs: Queue[_Task | None] = context.Queue()
         events, worker_end = context.Pipe(duplex=False)
         # Not a daemon: the engine starts processes of its own for a long pdf.
         process = context.Process(
             target=_worker_main,
-            args=(spec, jobs, worker_end),
+            args=(spec, jobs, worker_end, output),
             name="raw2md-worker",
         )
         process.start()
         # The worker holds the only writer from here on.
         worker_end.close()
-        return cls(process, jobs, events)
+        return cls(process, jobs, events, output)
 
     @property
     def exitcode(self) -> int | None:
@@ -716,8 +756,8 @@ class _EventLogHandler(logging.Handler):
     formats it as its own: in the log file, not on the console.
     """
 
-    def __init__(self, events: _Events) -> None:
-        super().__init__(logging.DEBUG)
+    def __init__(self, events: _Events, level: int) -> None:
+        super().__init__(level)
         self._events = events
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -770,16 +810,65 @@ class _Reporter:
 
 
 def _route_logging(events: _Events) -> None:
+    """Send the records of raw2md and the warnings of the rest to the main process.
+
+    The warnings of Python and the records of other libraries reach the root
+    logger, and the main process shows them above the progress block.
+    """
     logger = logging.getLogger("raw2md")
     for handler in logger.handlers[:]:
         logger.removeHandler(handler)
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
-    logger.addHandler(_EventLogHandler(events))
+    logger.addHandler(_EventLogHandler(events, logging.DEBUG))
+    root = logging.getLogger()
+    for handler in root.handlers[:]:
+        root.removeHandler(handler)
+    root.setLevel(logging.WARNING)
+    root.addHandler(_EventLogHandler(events, logging.WARNING))
+    logging.captureWarnings(True)
+
+
+def _redirect_output(path: Path) -> None:
+    """Point the descriptors 1 and 2 of this process at `path`, and Python's streams.
+
+    The worker shares the console of the run, and imports, native code, and
+    the tools it starts write to it directly. A console stream of Windows
+    writes to the console whatever its descriptor, so the streams are new.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        _logger.warning(
+            "the output of the conversion worker stays on the console: %s", exc
+        )
+        return
+    try:
+        os.dup2(descriptor, 1)
+        os.dup2(descriptor, 2)
+    finally:
+        os.close(descriptor)
+    sys.stdout = _line_stream(1)
+    sys.stderr = _line_stream(2)
+
+
+def _line_stream(descriptor: int) -> TextIO:
+    return open(
+        descriptor,
+        "w",
+        encoding="utf-8",
+        errors="backslashreplace",
+        buffering=1,
+        closefd=False,
+    )
 
 
 def _worker_main(
-    spec: WorkerSpec, jobs: Queue[_Task | None], connection: _Pipe
+    spec: WorkerSpec, jobs: Queue[_Task | None], connection: _Pipe, output: Path
 ) -> None:
     """The worker process: convert each job until the stop request.
 
@@ -792,6 +881,7 @@ def _worker_main(
     events = _Events(connection)
     try:
         _route_logging(events)
+        _redirect_output(output)
         registry = spec.registry_factory(spec)
         probe = None if spec.config.threads == 1 else spec.probe_factory(spec)
         reporter = _Reporter(probe, events)

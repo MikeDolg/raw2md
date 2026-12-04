@@ -3,13 +3,16 @@
 The console shows WARNING and above plus the INFO records flagged by
 `screen_info` (the run start and the summary); other INFO stays in the file.
 The file handler logs DEBUG to ~/.raw2md/logs/raw2md.log. It opens after the
-run lock; the previous log moves to logs/old/ first. Raw engine output never
-reaches the log: it would bury the records.
+run lock; the previous log moves to logs/old/ first. Raw engine output stays
+out of the log, where it would bury the records; only the last lines of a
+worker that died reach it.
 
 The console wraps each record to the terminal width, colors it on a tty
-(honoring NO_COLOR), and drops tracebacks, which go to the file only. All
-records go through the "raw2md" logger, not the root logger. A record about
-a queued file starts with its place in the queue, `[i/N]`, whichever thread
+(honoring NO_COLOR), and drops tracebacks, which go to the file only. The
+records of raw2md go through the "raw2md" logger. The warnings of Python
+and the WARNING records of other libraries reach the root logger, whose
+console handler shows them above the progress block too. A record about a
+queued file starts with its place in the queue, `[i/N]`, whichever thread
 or process wrote it.
 """
 
@@ -194,6 +197,14 @@ class _TqdmStreamHandler(_StreamHandlerBase):
         return _level_color(levelno)
 
 
+class _LibraryConsoleHandler(_TqdmStreamHandler):
+    """The console handler of the root logger: warnings and other libraries.
+
+    Without a handler of its own, the root logger prints through
+    `logging.lastResort` straight to stderr, across the progress block.
+    """
+
+
 class _LogBuffer(logging.handlers.MemoryHandler):
     """Holds records until the run lock is taken and the log file exists."""
 
@@ -232,7 +243,23 @@ def setup_logging(log_file: bool) -> TextIO | None:
         buffer = _LogBuffer()
         buffer.addFilter(FilePlaceFilter())
         logger.addHandler(buffer)
+    _show_library_warnings()
     return None
+
+
+def _show_library_warnings() -> None:
+    """Route the warnings of Python and of other libraries to the console."""
+    root = logging.getLogger()
+    for handler in root.handlers[:]:
+        if isinstance(handler, _LibraryConsoleHandler):
+            handler.close()
+            root.removeHandler(handler)
+    console = _LibraryConsoleHandler(sys.stderr)
+    console.setLevel(logging.WARNING)
+    console.addFilter(FilePlaceFilter())
+    console.setFormatter(_ConsoleFormatter(_CONSOLE_FORMAT))
+    root.addHandler(console)
+    logging.captureWarnings(True)
 
 
 def _log_buffer(logger: logging.Logger) -> _LogBuffer | None:

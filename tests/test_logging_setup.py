@@ -7,10 +7,12 @@ import logging
 import os
 import sys
 import time
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from terminal_fakes import FakeTerminal, screen
 
 from raw2md import logging_setup
 from raw2md.logging_setup import (
@@ -21,6 +23,7 @@ from raw2md.logging_setup import (
     screen_info,
     setup_logging,
 )
+from raw2md.progress import RunProgress
 
 
 def _start_file_logging() -> None:
@@ -464,6 +467,38 @@ def test_setup_logging_is_idempotent(
     _start_file_logging()
     logger = logging.getLogger("raw2md")
     assert len(logger.handlers) == 2
+    library = [
+        handler
+        for handler in logging.getLogger().handlers
+        if isinstance(handler, logging_setup._LibraryConsoleHandler)
+    ]
+    assert len(library) == 1
+
+
+def test_python_warnings_and_other_libraries_go_above_the_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Wide enough that the path in the warning text does not wrap.
+    monkeypatch.setenv("COLUMNS", "400")
+    monkeypatch.setenv("LINES", "24")
+    terminal = FakeTerminal()
+    monkeypatch.setattr(sys, "stderr", terminal)
+    setup_logging(log_file=False)
+    library = logging.getLogger("some.library")
+    with RunProgress(1, workers=1, file=terminal):
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn("a library warns", UserWarning, stacklevel=1)
+        library.warning("a library logs")
+        library.info("a library chats")
+        drawn = screen(terminal.getvalue())
+    above, block = drawn[:-4], drawn[-4:]
+    assert block[0] == "batch:"
+    assert block[3] == "llm: idle"
+    assert above[0].startswith("WARNING: ")
+    assert above[0].endswith("UserWarning: a library warns")
+    assert "WARNING: a library logs" in above
+    assert not any("a library chats" in line for line in drawn)
 
 
 # ---------------------------------------------------------------------------

@@ -3,22 +3,26 @@
 A spawned worker imports its factories by name, so the fakes live in a
 module of their own. The fake engine acts by the stem of the source: `fail`
 raises `ConversionError`, `crash` another error, `exit` ends the worker,
-`interrupt` gets Ctrl+C, `slow` waits up to a minute for `<source>.release`,
-`child` does too after it starts a process and leaves its pid in
+`noisy` writes to the descriptor 2 and ends it, `interrupt` gets Ctrl+C,
+`slow` waits up to a minute for `<source>.release`, `child` does too after
+it starts a process and leaves its pid in
 `<source>.child`, `oom` runs out of GPU memory on its first attempt and
 `oomalways` on each; any other stem converts. Each conversion first leaves
 `<source>.started`. The fake probe measures what `RAW2MD_FAKE_REPORT` holds
-once a pdf or a djvu ran in the worker; a docx loads no engine model.
+once a pdf or a djvu ran in the worker; a docx loads no engine model. The
+noisy registry prints and warns in a worker, as an engine import does.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import multiprocessing
 import os
 import subprocess
 import sys
 import time
+import warnings
 from pathlib import Path
 
 from raw2md.engines import (
@@ -38,6 +42,11 @@ OK_BODY = "\n".join(["# Heading", "", "This is plain text for the check.", ""])
 ASSEMBLED_PDF = b"%PDF-assembled-by-the-worker"
 
 REPORT_VARIABLE = "RAW2MD_FAKE_REPORT"
+
+# What a noisy worker writes outside the logging of raw2md.
+NOISY_PRINT = "noisy registry prints"
+NOISY_DESCRIPTOR = "noisy engine writes to descriptor 2"
+NOISY_WARNING = "noisy registry warns"
 
 _logger = logging.getLogger("raw2md")
 
@@ -107,6 +116,9 @@ def _act(source: Path) -> None:
         raise RuntimeError(f"fake crash: {source.name}")
     if stem == "exit":
         os._exit(3)
+    if stem == "noisy":
+        os.write(2, f"{NOISY_DESCRIPTOR}\n".encode())
+        os._exit(3)
     if stem == "interrupt":
         raise KeyboardInterrupt
     if stem == "oomalways" or (stem == "oom" and not _attempted_before(source)):
@@ -154,6 +166,15 @@ def fake_registry(spec: WorkerSpec) -> EngineRegistry:
             FakeEngine(frozenset({"docx"}), ConversionMethod.PANDOC, model=False),
         ]
     )
+
+
+def noisy_registry(spec: WorkerSpec) -> EngineRegistry:
+    """The fake registry; in a worker it first prints and warns."""
+    if multiprocessing.parent_process() is not None:
+        print(NOISY_PRINT)  # noqa: T201 -- the output of an engine import
+        print(NOISY_PRINT, file=sys.stderr)  # noqa: T201 -- as above
+        warnings.warn(NOISY_WARNING, UserWarning, stacklevel=1)
+    return fake_registry(spec)
 
 
 class FakeProbe:
