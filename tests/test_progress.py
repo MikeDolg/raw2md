@@ -212,7 +212,7 @@ def test_a_conversion_beyond_the_engine_workers_gets_a_place_of_its_own(
 
 @pytest.mark.parametrize(
     ("lines", "shown", "hidden"),
-    [("11", 3, 0), ("10", 2, 1), ("5", 0, 3)],
+    [("11", 3, 0), ("10", 2, 1), ("6", 0, 3)],
 )
 def test_engine_workers_beyond_the_terminal_height_are_counted_on_the_last_line(
     terminal: FakeTerminal,
@@ -233,6 +233,25 @@ def test_engine_workers_beyond_the_terminal_height_are_counted_on_the_last_line(
         assert drawn[-1] == f"... {hidden} more engine workers"
     else:
         assert len(drawn) == 3 + shown
+
+
+def test_a_terminal_too_short_for_the_fixed_rows_gets_no_block(
+    terminal: FakeTerminal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LINES", "5")
+    with RunProgress(4, workers=3, file=terminal):
+        assert terminal.getvalue() == ""
+
+
+def test_the_percent_agrees_with_the_counter_for_an_exact_share(
+    terminal: FakeTerminal,
+) -> None:
+    with RunProgress(100, file=terminal) as progress:
+        for _ in range(29):
+            progress.advance()
+        line = screen(terminal.getvalue())[1]
+    assert line.startswith(" 29%|")
+    assert "| 29/100" in line
 
 
 def test_a_long_name_gives_way_in_the_label(terminal: FakeTerminal) -> None:

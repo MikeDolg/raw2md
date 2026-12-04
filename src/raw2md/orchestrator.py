@@ -13,6 +13,8 @@ worker, or a temp path.
 from __future__ import annotations
 
 import logging
+import multiprocessing
+import sys
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -39,6 +41,7 @@ from raw2md.logging_setup import (
     close_log_file,
     drop_log_buffer,
     file_place,
+    release_library_warnings,
     screen_info,
     setup_logging,
 )
@@ -249,11 +252,13 @@ def _under_lock(body: Callable[[], int]) -> int:
     except LockHeldError as exc:
         drop_log_buffer()
         _logger.error("%s", exc)  # noqa: TRY400 -- expected error; no traceback wanted here
+        release_library_warnings()
         return int(ExitCode.MISSING_DEPENDENCY)
     try:
         return body()
     finally:
         close_log_file()
+        release_library_warnings()
         lock.release()
 
 
@@ -708,11 +713,16 @@ def build_default_registry(
 
 
 def _worker_registry(spec: WorkerSpec) -> EngineRegistry:
-    """The default registry of a run, built from its worker spec in each process."""
+    """The default registry of a run, built from its worker spec in each process.
+
+    In a worker the engine writes to the stream of the process, which is the
+    output file of the worker; the main process discards it.
+    """
+    in_worker = multiprocessing.parent_process() is not None
     return build_default_registry(
         spec.config,
         spec.temp_root,
-        None,
+        sys.stderr if in_worker else None,
         recognition_batch_size=spec.recognition_batch_size,
         caption_labels=spec.caption_labels,
     )

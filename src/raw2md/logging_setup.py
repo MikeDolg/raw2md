@@ -247,13 +247,20 @@ def setup_logging(log_file: bool) -> TextIO | None:
     return None
 
 
-def _show_library_warnings() -> None:
-    """Route the warnings of Python and of other libraries to the console."""
+def release_library_warnings() -> None:
+    """Undo `setup_logging` for the warnings: a caller of `run` keeps its own."""
     root = logging.getLogger()
     for handler in root.handlers[:]:
         if isinstance(handler, _LibraryConsoleHandler):
             handler.close()
             root.removeHandler(handler)
+    logging.captureWarnings(False)
+
+
+def _show_library_warnings() -> None:
+    """Route the warnings of Python and of other libraries to the console."""
+    release_library_warnings()
+    root = logging.getLogger()
     console = _LibraryConsoleHandler(sys.stderr)
     console.setLevel(logging.WARNING)
     console.addFilter(FilePlaceFilter())

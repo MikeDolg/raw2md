@@ -937,7 +937,8 @@ def _convert(
 
     try:
         engine = registry.select(job.source)
-        with capture_engine_output(None):
+        # The streams of the worker are the file the crash tail reads.
+        with capture_engine_output(sys.stderr):
             result = engine.convert(job.source, job.media_dir, _options(job, on_phase))
     except ConversionError as exc:
         if _out_of_memory(exc):

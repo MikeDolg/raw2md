@@ -25,6 +25,7 @@ from conftest import make_run_config
 from terminal_fakes import FakeTerminal, screen
 from worker_fakes import (
     ASSEMBLED_PDF,
+    NOISY_CONVERT,
     NOISY_DESCRIPTOR,
     NOISY_PRINT,
     NOISY_WARNING,
@@ -188,6 +189,7 @@ def test_the_output_of_a_worker_stays_off_the_console_until_its_end_reaches_the_
     console = "".join(capfd.readouterr())
     assert NOISY_PRINT not in console
     assert NOISY_DESCRIPTOR not in console
+    assert NOISY_CONVERT not in console
     # A warning of the worker reaches the console through the main process.
     assert f"UserWarning: {NOISY_WARNING}" in console
     log = _log_text(home)
@@ -195,7 +197,9 @@ def test_the_output_of_a_worker_stays_off_the_console_until_its_end_reaches_the_
         "DEBUG raw2md: [1/1] the last output of the conversion worker in "
         "engine-1.out:\n"
     )[1]
-    assert f"{NOISY_PRINT}\n{NOISY_PRINT}\n{NOISY_DESCRIPTOR}\n" in tail
+    assert (
+        f"{NOISY_PRINT}\n{NOISY_PRINT}\n{NOISY_CONVERT}\n{NOISY_DESCRIPTOR}\n" in tail
+    )
 
 
 def test_worker_records_carry_the_place_of_their_file(

@@ -475,6 +475,17 @@ def test_setup_logging_is_idempotent(
     assert len(library) == 1
 
 
+def test_a_finished_run_leaves_no_library_handler_on_the_root_logger() -> None:
+    setup_logging(log_file=False)
+
+    logging_setup.release_library_warnings()
+
+    assert not any(
+        isinstance(handler, logging_setup._LibraryConsoleHandler)
+        for handler in logging.getLogger().handlers
+    )
+
+
 def test_python_warnings_and_other_libraries_go_above_the_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

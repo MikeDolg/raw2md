@@ -3,7 +3,7 @@
 A spawned worker imports its factories by name, so the fakes live in a
 module of their own. The fake engine acts by the stem of the source: `fail`
 raises `ConversionError`, `crash` another error, `exit` ends the worker,
-`noisy` writes to the descriptor 2 and ends it, `interrupt` gets Ctrl+C,
+`noisy` prints, writes to the descriptor 2 and ends it, `interrupt` gets Ctrl+C,
 `slow` waits up to a minute for `<source>.release`, `child` does too after
 it starts a process and leaves its pid in
 `<source>.child`, `oom` runs out of GPU memory on its first attempt and
@@ -45,6 +45,7 @@ REPORT_VARIABLE = "RAW2MD_FAKE_REPORT"
 
 # What a noisy worker writes outside the logging of raw2md.
 NOISY_PRINT = "noisy registry prints"
+NOISY_CONVERT = "noisy engine prints inside convert"
 NOISY_DESCRIPTOR = "noisy engine writes to descriptor 2"
 NOISY_WARNING = "noisy registry warns"
 
@@ -117,6 +118,7 @@ def _act(source: Path) -> None:
     if stem == "exit":
         os._exit(3)
     if stem == "noisy":
+        print(NOISY_CONVERT)  # noqa: T201 -- the output of an engine call
         os.write(2, f"{NOISY_DESCRIPTOR}\n".encode())
         os._exit(3)
     if stem == "interrupt":

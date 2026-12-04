@@ -475,14 +475,19 @@ class RunProgress:
     def _render(self, columns: int, height: int) -> list[str]:
         """The lines of the block; one terminal line is left for the cursor.
 
+        No lines when even the fixed rows do not fit the height.
         The fit counts two rows for every participant, idle or not, so the
         number of hidden workers does not change as files come and go.
         """
         engines = list(enumerate(self._engines, 1))
-        room = max(height - 1, _FIXED_ROWS)
+        room = height - 1
         hidden = 0
         if 2 * (len(engines) + 2) > room:
             shown = (room - _FIXED_ROWS) // 2
+            if shown < 0:
+                # A block taller than the terminal scrolls its top row away,
+                # and the next redraw could not erase it.
+                return []
             hidden = len(engines) - shown
             engines = engines[:shown]
         lines = [
@@ -539,7 +544,8 @@ class RunProgress:
     def _bar(self, done: int, total: int, text: str, columns: int) -> str:
         """`NN%|bar| done/total [text]`; the bar takes the columns left over."""
         fraction = min(done / total, 1.0) if total > 0 else 0.0
-        left = f"{int(fraction * 100):3d}%|"
+        percent = min(done * 100 // total, 100) if total > 0 else 0
+        left = f"{percent:3d}%|"
         right = f"| {done}/{total}" + (f" [{text}]" if text else "")
         width = max(columns - 1 - _cells(left) - _cells(right), _MIN_BAR)
         return _clip(left + self._glyphs.bar(fraction, width) + right, columns)
