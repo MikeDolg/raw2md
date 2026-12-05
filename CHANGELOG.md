@@ -3,6 +3,22 @@
 Each section holds the notes of one release, newest first. The GitHub release
 of the version carries the same text.
 
+## v0.5.0 - 2026-12-05
+
+### Bug fixes
+
+- Count the cores of the process, and start the second worker sooner ([#68](https://github.com/MikeDolg/raw2md/pull/68))
+
+### Features
+
+- Convert files in worker processes while the LLM stages run ([#66](https://github.com/MikeDolg/raw2md/pull/66))
+
+### Maintenance
+
+- Pin a new revision of the model weights with a root `config.json`, so that the Hub counts the downloads
+
+Full changelog: <https://github.com/MikeDolg/raw2md/compare/v0.4.1...v0.5.0>
+
 ## v0.4.1 - 2026-12-02
 
 ### Bug fixes
