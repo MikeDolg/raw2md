@@ -226,8 +226,8 @@ def describe_report(report: WorkerReport) -> str:
 
 
 def torch_threads(cores: int, workers: int) -> int:
-    """The torch threads of each of `workers` workers."""
-    return max(2, cores // workers)
+    """The torch threads of each of `workers` workers: two, or fewer cores."""
+    return max(min(2, cores), cores // workers)
 
 
 def physical_cores() -> int:
@@ -327,10 +327,11 @@ def _ratio(quota: str, period: str) -> float | None:
 
 
 # The CPU quota in the same two layouts; `cpu` names the v1 hierarchy even
-# where it is mounted as `cpu,cpuacct`.
+# where it is mounted as `cpu,cpuacct`, with or without the `cpu` alias.
 _CPU_LAYOUTS = (
     _CpuLayout("/sys/fs/cgroup", "", _quota_v2),
     _CpuLayout("/sys/fs/cgroup/cpu", "cpu", _quota_v1),
+    _CpuLayout("/sys/fs/cgroup/cpu,cpuacct", "cpu", _quota_v1),
 )
 
 
@@ -434,6 +435,9 @@ class EngineProbe:
     def __init__(self, cuda: bool) -> None:
         self._cuda = cuda
         self._free_before: dict[str, int] = {}
+        # Taken at the first measure: a later one would count the workers
+        # that started since as this worker's context.
+        self._outside: int | None = None
 
     def before_job(self) -> None:
         """Take the free VRAM while torch, and so its context, is not loaded."""
@@ -460,7 +464,11 @@ class EngineProbe:
             return WorkerReport(
                 CUDA, resident, peak_vram=peak, free_vram=free, card=uuid
             )
-        outside = max(before - free - int(torch.cuda.memory_reserved(index)), 0)
+        if self._outside is None:
+            self._outside = max(
+                before - free - int(torch.cuda.memory_reserved(index)), 0
+            )
+        outside = self._outside
         return WorkerReport(
             CUDA, resident, peak_vram=peak + outside, free_vram=free, card=uuid
         )

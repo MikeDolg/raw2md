@@ -245,6 +245,8 @@ class _Driver:
     worker: _Worker | None = None
     busy: bool = False
     reported: bool = False
+    # The newest measure is the early one; the late one has not come.
+    early_only: bool = False
     retired: bool = False
 
 
@@ -368,6 +370,11 @@ class ProcessPool:
         reports = refreshed(self._reports)
         refusal = refusal_by_reports(workers, self._limit, reports, ram)
         if refusal is not None:
+            if self._drivers[-1].early_only:
+                # The cache of the pass may still hold the card: the late
+                # measure of the worker decides.
+                self._awaiting_report = True
+                return
             self._stop_adding(refusal)
             return
         self._awaiting_report = False
@@ -497,13 +504,20 @@ class ProcessPool:
         )
         with self._lock:
             driver.reported = True
+            driver.early_only = message.moment == _AT_OCR_PROGRESS
             self._reports.append(message.report)
             self._consider_adding()
             self._lock.notify_all()
 
     def _after_job(self, driver: _Driver, job: ConversionJob) -> None:
-        """Warn once if a job waited for a measure the newest worker never took."""
+        """Warn once if a job waited for a measure the newest worker never took.
+
+        A job that ended after its early measure only leaves that measure final.
+        """
         with self._lock:
+            if driver.early_only:
+                driver.early_only = False
+                self._consider_adding()
             if (
                 self._awaiting_report
                 and not self._adding_stopped
@@ -970,12 +984,16 @@ def _next_task(jobs: Queue[_Task | None]) -> _Task | None:
 
 
 def _set_torch_threads(threads: int | None) -> None:
-    """Set the torch threads; before torch loads, through the variable it reads."""
+    """Set the torch threads; before torch loads, through the variables it reads.
+
+    An inherited `MKL_NUM_THREADS` outranks `OMP_NUM_THREADS` in an MKL build.
+    """
     if threads is None:
         return
     torch: Any = sys.modules.get("torch")
     if torch is None:
         os.environ["OMP_NUM_THREADS"] = str(threads)
+        os.environ["MKL_NUM_THREADS"] = str(threads)
     else:
         torch.set_num_threads(threads)
 

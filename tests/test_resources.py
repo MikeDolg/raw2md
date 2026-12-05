@@ -146,7 +146,8 @@ def test_the_log_line_of_an_added_worker_gives_the_measures() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cores", "workers", "threads"), [(16, 1, 16), (16, 3, 5), (8, 4, 2), (2, 2, 2)]
+    ("cores", "workers", "threads"),
+    [(16, 1, 16), (16, 3, 5), (8, 4, 2), (2, 2, 2), (1, 1, 1)],
 )
 def test_torch_threads_share_the_cores(cores: int, workers: int, threads: int) -> None:
     assert torch_threads(cores, workers) == threads
@@ -209,6 +210,24 @@ def test_the_peak_takes_the_vram_outside_the_torch_cache(
     assert report.peak_vram == 4 * _GIB
     assert report.free_vram == 7 * _GIB
     assert report.resident > 0
+
+
+def test_a_later_measure_keeps_the_vram_outside_the_cache_of_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    # Another worker takes 3 GB between the two measures.
+    _nvml(monkeypatch, 10 * _GIB, 7 * _GIB, 4 * _GIB)
+    probe = EngineProbe(cuda=True)
+    probe.before_job()
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch())
+
+    probe.measure()
+    report = probe.measure()
+
+    assert report is not None
+    assert report.peak_vram == 4 * _GIB
+    assert report.free_vram == 4 * _GIB
 
 
 def test_without_nvml_the_probe_falls_back_to_torch(
@@ -477,6 +496,27 @@ def test_a_v1_quota_rounds_down(
     )
 
     assert resources.process_cores() == resources.ProcessCores(7, "cgroup quota")
+
+
+def test_a_combined_v1_mount_without_the_cpu_alias_gives_its_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount = tmp_path / "cpu,cpuacct"
+    mount.mkdir()
+    (mount / "cpu.cfs_quota_us").write_text("400000", encoding="ascii")
+    (mount / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
+    proc = tmp_path / "proc_cpu"
+    proc.write_text("4:cpu,cpuacct:/\n", encoding="utf-8")
+    layouts = (
+        resources._CpuLayout(str(tmp_path / "cpu"), "cpu", resources._quota_v1),
+        resources._CpuLayout(str(mount), "cpu", resources._quota_v1),
+    )
+    monkeypatch.setattr(resources, "_CPU_LAYOUTS", layouts)
+    monkeypatch.setattr(resources, "_PROC_CGROUP", str(proc))
+    monkeypatch.setattr(resources, "physical_cores", lambda: 16)
+    monkeypatch.setattr(resources, "_affinity_cores", lambda: 0)
+
+    assert resources.process_cores() == resources.ProcessCores(4, "cgroup quota")
 
 
 def test_a_quota_under_one_cpu_counts_one_core(

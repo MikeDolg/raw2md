@@ -55,6 +55,7 @@ from raw2md.queue import Queue, QueueItem, save_queue
 from raw2md.resources import ProcessCores, WorkerReport
 from raw2md.settings import DEFAULT_SETTINGS, ModelConfig
 from raw2md.workers import (
+    _AT_OCR_PROGRESS,
     ConversionJob,
     ProcessPool,
     WorkerSpec,
@@ -616,6 +617,49 @@ def test_the_late_measure_raises_the_peak_for_the_next_worker(
     ) in caplog.text
 
 
+def test_an_early_refusal_waits_for_the_late_measure(
+    tmp_path: Path, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = ProcessPool(_fake_spec(tmp_path))
+    first = _Driver(1, busy=True)
+    pool._drivers = [first]
+    added: list[_Driver] = []
+
+    def add_driver() -> None:
+        driver = _Driver(len(pool._drivers) + 1, busy=True)
+        pool._drivers.append(driver)
+        added.append(driver)
+
+    monkeypatch.setattr(pool, "_add_driver", add_driver)
+    job = _job(tmp_path / "a.pdf")
+    pool._pending.append((1, job, lambda: contextlib.nullcontext(lambda phase: None)))
+    early = _gib_report(peak=2, free=1)
+    pool._on_report(first, _Report(early.report, _AT_OCR_PROGRESS))
+
+    assert added == []
+    assert not pool._adding_stopped
+
+    pool._on_report(first, _gib_report(peak=2, free=6))
+
+    assert len(added) == 1
+
+
+def test_a_job_that_ends_after_its_early_measure_makes_the_refusal_final(
+    tmp_path: Path, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = ProcessPool(_fake_spec(tmp_path))
+    first = _Driver(1, busy=True)
+    pool._drivers = [first]
+    job = _job(tmp_path / "a.pdf")
+    pool._pending.append((1, job, lambda: contextlib.nullcontext(lambda phase: None)))
+    early = _gib_report(peak=2, free=1)
+    pool._on_report(first, _Report(early.report, _AT_OCR_PROGRESS))
+
+    pool._after_job(first, job)
+
+    assert pool._adding_stopped
+
+
 def test_a_quota_refuses_a_worker_the_cores_do_not_cover(
     home: Path, fake_workers: None, quota_machine: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -992,8 +1036,10 @@ def test_torch_threads_go_through_the_variable_before_torch(
 ) -> None:
     monkeypatch.delitem(sys.modules, "torch", raising=False)
     monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setenv("MKL_NUM_THREADS", "16")
 
     _set_torch_threads(None)
     assert "OMP_NUM_THREADS" not in os.environ
     _set_torch_threads(3)
     assert os.environ["OMP_NUM_THREADS"] == "3"
+    assert os.environ["MKL_NUM_THREADS"] == "3"
