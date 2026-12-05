@@ -410,3 +410,160 @@ def test_a_machine_without_cgroups_leaves_the_host_ram(
     )
 
     assert resources.available_ram() == 64 * _GIB
+
+
+def _cpu_mount(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    version: int = 2,
+    membership: str = "0::/",
+    files: dict[str, dict[str, str]],
+    physical: int = 16,
+    affinity: int | None = None,
+) -> None:
+    """A CPU cgroup mount; `files` maps a folder under it to its files."""
+    mount = tmp_path / "cpu_cgroup"
+    mount.mkdir()
+    for folder, content in files.items():
+        directory = mount / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, text in content.items():
+            (directory / name).write_text(text, encoding="ascii")
+    proc = tmp_path / "proc_cpu"
+    proc.write_text(f"{membership}\n", encoding="utf-8")
+    quota = resources._quota_v2 if version == 2 else resources._quota_v1
+    controllers = "" if version == 2 else "cpu"
+    layout = resources._CpuLayout(str(mount), controllers, quota)
+    monkeypatch.setattr(resources, "_CPU_LAYOUTS", (layout,))
+    monkeypatch.setattr(resources, "_PROC_CGROUP", str(proc))
+    monkeypatch.setattr(resources, "physical_cores", lambda: physical)
+    monkeypatch.setattr(
+        resources,
+        "_affinity_cores",
+        lambda: 0 if affinity is None else affinity,
+    )
+
+
+def test_a_machine_without_limits_has_its_physical_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": {}})
+
+    assert resources.process_cores() == resources.ProcessCores(16, "physical cores")
+
+
+def test_a_v2_quota_rounds_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": {"cpu.max": "765000 100000"}})
+
+    assert resources.process_cores() == resources.ProcessCores(7, "cgroup quota")
+
+
+def test_a_v1_quota_rounds_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(
+        tmp_path,
+        monkeypatch,
+        version=1,
+        membership="4:cpu,cpuacct:/",
+        files={"": {"cpu.cfs_quota_us": "765000", "cpu.cfs_period_us": "100000"}},
+    )
+
+    assert resources.process_cores() == resources.ProcessCores(7, "cgroup quota")
+
+
+def test_a_quota_under_one_cpu_counts_one_core(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": {"cpu.max": "50000 100000"}})
+
+    assert resources.process_cores() == resources.ProcessCores(1, "cgroup quota")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"cpu.max": "max 100000"},
+        {"cpu.max": "garbage"},
+        {"cpu.max": "100000 0"},
+        {},
+    ],
+)
+def test_no_readable_v2_quota_leaves_the_physical_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": files})
+
+    assert resources.process_cores() == resources.ProcessCores(16, "physical cores")
+
+
+def test_a_v1_quota_of_minus_one_leaves_the_physical_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(
+        tmp_path,
+        monkeypatch,
+        version=1,
+        membership="4:cpu,cpuacct:/",
+        files={"": {"cpu.cfs_quota_us": "-1", "cpu.cfs_period_us": "100000"}},
+    )
+
+    assert resources.process_cores() == resources.ProcessCores(16, "physical cores")
+
+
+def test_the_affinity_bounds_the_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": {}}, affinity=4)
+
+    assert resources.process_cores() == resources.ProcessCores(4, "affinity")
+
+
+def test_the_smaller_of_affinity_and_quota_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(
+        tmp_path,
+        monkeypatch,
+        files={"": {"cpu.max": "300000 100000"}},
+        affinity=4,
+    )
+
+    assert resources.process_cores() == resources.ProcessCores(3, "cgroup quota")
+
+
+def test_a_tie_names_the_physical_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(tmp_path, monkeypatch, files={"": {}}, affinity=16)
+
+    assert resources.process_cores() == resources.ProcessCores(16, "physical cores")
+
+
+def test_a_nested_cgroup_tighter_than_its_parent_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(
+        tmp_path,
+        monkeypatch,
+        membership="0::/job",
+        files={"": {"cpu.max": "800000 100000"}, "job": {"cpu.max": "200000 100000"}},
+    )
+
+    assert resources.process_cores() == resources.ProcessCores(2, "cgroup quota")
+
+
+def test_a_parent_quota_binds_a_nested_cgroup_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cpu_mount(
+        tmp_path,
+        monkeypatch,
+        membership="0::/job",
+        files={"": {"cpu.max": "600000 100000"}, "job": {"cpu.max": "max 100000"}},
+    )
+
+    assert resources.process_cores() == resources.ProcessCores(6, "cgroup quota")

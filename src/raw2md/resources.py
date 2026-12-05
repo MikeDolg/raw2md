@@ -11,7 +11,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -66,6 +66,14 @@ _CGROUP_LAYOUTS = (
         "memory",
     ),
 )
+
+
+@dataclass(frozen=True)
+class _CpuLayout:
+    mount: str
+    controllers: str
+    read: Callable[[Path], float | None]
+
 
 # The NVML of the driver answers for the whole card and needs no CUDA context.
 _NVML_LIBRARY = {"win32": "nvml.dll", "linux": "libnvidia-ml.so.1"}
@@ -212,6 +220,101 @@ def physical_cores() -> int:
     return psutil.cpu_count(logical=False) or os.cpu_count() or 1
 
 
+@dataclass(frozen=True)
+class ProcessCores:
+    """The cores the process can use, and which limit set the count."""
+
+    count: int
+    source: str
+
+
+def process_cores() -> ProcessCores:
+    """The smallest of the physical cores, the affinity, and the CPU quota.
+
+    The quota rounds down to whole cores, with a minimum of 1: a thread count
+    above the quota spends it before the period ends. A tie names the
+    physical cores.
+    """
+    best = ProcessCores(physical_cores(), "physical cores")
+    candidates = (
+        ProcessCores(_affinity_cores(), "affinity"),
+        ProcessCores(_quota_cores(), "cgroup quota"),
+    )
+    for candidate in candidates:
+        if candidate.count > 0 and candidate.count < best.count:
+            best = candidate
+    return best
+
+
+def _affinity_cores() -> int:
+    """The cores the scheduler allows; 0 where the platform has no affinity."""
+    getter = getattr(os, "sched_getaffinity", None)
+    return 0 if getter is None else len(getter(0))
+
+
+def _quota_cores() -> int:
+    """The CPU quota of the tightest cgroup, rounded down; 0 without a quota."""
+    for layout in _CPU_LAYOUTS:
+        if not _cgroup_dir(layout.mount, layout.controllers).is_dir():
+            continue
+        quota = _layout_quota(layout)
+        if quota is not None:
+            return max(int(quota), 1)
+    return 0
+
+
+def _layout_quota(layout: _CpuLayout) -> float | None:
+    """The smallest quota in CPUs from the cgroup of the process up to the mount."""
+    mount = Path(layout.mount)
+    directory = _cgroup_dir(layout.mount, layout.controllers)
+    quota: float | None = None
+    while True:
+        found = layout.read(directory)
+        if found is not None:
+            quota = found if quota is None else min(quota, found)
+        if directory == mount or mount not in directory.parents:
+            return quota
+        directory = directory.parent
+
+
+def _read_ascii(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+
+
+def _quota_v2(directory: Path) -> float | None:
+    text = _read_ascii(directory / "cpu.max")
+    if text is None:
+        return None
+    quota, _, period = text.partition(" ")
+    return _ratio(quota, period)
+
+
+def _quota_v1(directory: Path) -> float | None:
+    quota = _read_ascii(directory / "cpu.cfs_quota_us")
+    period = _read_ascii(directory / "cpu.cfs_period_us")
+    if quota is None or period is None:
+        return None
+    return _ratio(quota, period)
+
+
+def _ratio(quota: str, period: str) -> float | None:
+    """The CPUs of a quota and a period; None for `max`, `-1`, or garbage."""
+    if not quota.isdigit() or not period.isdigit() or int(period) == 0:
+        return None
+    return int(quota) / int(period)
+
+
+# The CPU quota in the same two layouts; `cpu` names the v1 hierarchy even
+# where it is mounted as `cpu,cpuacct`.
+_CPU_LAYOUTS = (
+    _CpuLayout("/sys/fs/cgroup", "", _quota_v2),
+    _CpuLayout("/sys/fs/cgroup/cpu", "cpu", _quota_v1),
+)
+
+
 def available_ram() -> int:
     """The free RAM, bounded by the headroom of a Linux container's cgroup."""
     host = int(psutil.virtual_memory().available)
@@ -222,7 +325,7 @@ def available_ram() -> int:
 def _cgroup_headroom() -> int | None:
     """The room left in the tightest memory cgroup of the process; None if unlimited."""
     for layout in _CGROUP_LAYOUTS:
-        if not _cgroup_dir(layout).is_dir():
+        if not _cgroup_dir(layout.mount, layout.controllers).is_dir():
             continue
         room = _layout_headroom(layout)
         if room is not None:
@@ -233,7 +336,7 @@ def _cgroup_headroom() -> int | None:
 def _layout_headroom(layout: _CgroupLayout) -> int | None:
     """The smallest headroom from the cgroup of the process up to the mount."""
     mount = Path(layout.mount)
-    directory = _cgroup_dir(layout)
+    directory = _cgroup_dir(layout.mount, layout.controllers)
     room: int | None = None
     while True:
         found = _directory_headroom(directory, layout)
@@ -244,9 +347,9 @@ def _layout_headroom(layout: _CgroupLayout) -> int | None:
         directory = directory.parent
 
 
-def _cgroup_dir(layout: _CgroupLayout) -> Path:
+def _cgroup_dir(mount_path: str, wanted: str) -> Path:
     """The directory of the process's cgroup; the mount when `/proc` names none."""
-    mount = Path(layout.mount)
+    mount = Path(mount_path)
     try:
         lines = Path(_PROC_CGROUP).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -254,7 +357,6 @@ def _cgroup_dir(layout: _CgroupLayout) -> Path:
     for line in lines:
         _, _, rest = line.partition(":")
         controllers, _, path = rest.partition(":")
-        wanted = layout.controllers
         if controllers == wanted or wanted in controllers.split(","):
             candidate = mount / path.lstrip("/")
             return candidate if candidate.is_dir() else mount
