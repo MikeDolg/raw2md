@@ -57,7 +57,8 @@ from raw2md.resources import (
     available_ram,
     default_probe,
     describe,
-    physical_cores,
+    describe_cores,
+    process_cores,
     refreshed,
     refusal_before_report,
     refusal_by_reports,
@@ -258,7 +259,7 @@ class ProcessPool:
         self._spec = spec
         self._limit = WorkerLimit(spec.config.threads, spec.max_threads)
         self._registry = spec.registry_factory(spec)
-        self._cores = physical_cores()
+        self._cores = process_cores()
         self._lock = threading.Condition()
         self._pending: deque[_Pending] = deque()
         self._ended: deque[Converted] = deque()
@@ -350,7 +351,7 @@ class ProcessPool:
         if len(self._pending) <= idle:
             return
         workers = len(self._drivers)
-        refusal = refusal_before_report(workers, self._limit, self._cores)
+        refusal = refusal_before_report(workers, self._limit, self._cores.count)
         if refusal is not None:
             self._stop_adding(refusal)
             return
@@ -365,10 +366,11 @@ class ProcessPool:
             return
         self._awaiting_report = False
         _logger.info(
-            "engine workers: %d of %s; %s",
+            "engine workers: %d of %s; %s; %s",
             workers + 1,
             self._limit.asked,
             describe(reports, ram),
+            describe_cores(self._cores),
             extra=RUN_RECORD,
         )
         self._add_driver()
@@ -377,7 +379,13 @@ class ProcessPool:
         self._adding_stopped = True
         self._awaiting_report = False
         level = logging.WARNING if refusal.warn else logging.INFO
-        _logger.log(level, "%s", refusal.message, extra=RUN_RECORD)
+        _logger.log(
+            level,
+            "%s; %s",
+            refusal.message,
+            describe_cores(self._cores),
+            extra=RUN_RECORD,
+        )
 
     def _drive(self, driver: _Driver) -> None:
         """Feed the worker one job at a time until `close` or its retirement."""
@@ -464,11 +472,15 @@ class ProcessPool:
             )
 
     def _torch_threads(self) -> int | None:
-        """None while the run has had one worker: torch keeps its own default."""
+        """The torch threads of a job; None keeps the torch default.
+
+        A run that has had one worker keeps the default unless the process has
+        fewer cores than the machine: torch would count the machine's cores.
+        """
         with self._lock:
-            if self._most_workers <= 1:
+            if self._most_workers <= 1 and self._cores.source == "physical cores":
                 return None
-            return torch_threads(self._cores, len(self._drivers))
+            return torch_threads(self._cores.count, len(self._drivers))
 
     def _on_report(self, driver: _Driver, report: WorkerReport) -> None:
         with self._lock:
@@ -490,7 +502,12 @@ class ProcessPool:
             ):
                 self._unmeasured_warned = True
                 refusal = unmeasured(len(self._drivers), self._limit, job.source.name)
-                _logger.warning("%s", refusal.message, extra=RUN_RECORD)
+                _logger.warning(
+                    "%s; %s",
+                    refusal.message,
+                    describe_cores(self._cores),
+                    extra=RUN_RECORD,
+                )
 
     def _requeue(self, driver: _Driver, pending: _Pending, cause: str) -> bool:
         """Give a failed job back to the queue once, with one worker fewer.

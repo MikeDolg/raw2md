@@ -52,7 +52,7 @@ from raw2md.paths import queue_file
 from raw2md.pipeline import FileResult, Outcome, PreparedFile, RunContext, process_file
 from raw2md.progress import RunProgress
 from raw2md.queue import Queue, QueueItem, save_queue
-from raw2md.resources import WorkerReport
+from raw2md.resources import ProcessCores, WorkerReport
 from raw2md.settings import DEFAULT_SETTINGS, ModelConfig
 from raw2md.workers import (
     ConversionJob,
@@ -496,7 +496,18 @@ _GIB = 1024**3
 @pytest.fixture
 def machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """A machine of 8 physical cores and 64 GB of available RAM."""
-    monkeypatch.setattr("raw2md.workers.physical_cores", lambda: 8)
+    monkeypatch.setattr(
+        "raw2md.workers.process_cores", lambda: ProcessCores(8, "physical cores")
+    )
+    monkeypatch.setattr("raw2md.workers.available_ram", lambda: 64 * _GIB)
+
+
+@pytest.fixture
+def quota_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A container whose CPU quota gives 4 cores; the machine has more."""
+    monkeypatch.setattr(
+        "raw2md.workers.process_cores", lambda: ProcessCores(4, "cgroup quota")
+    )
     monkeypatch.setattr("raw2md.workers.available_ram", lambda: 64 * _GIB)
 
 
@@ -521,7 +532,7 @@ def test_a_measured_worker_lets_a_second_one_start(
     log = _log_text(home)
     assert (
         "INFO raw2md: engine workers: 2 of auto; device cpu, "
-        "available RAM 64.0 GB, worker memory 2.0 GB"
+        "available RAM 64.0 GB, worker memory 2.0 GB; cores 8 (physical cores)"
     ) in log
     pids = {_worker_pid(log, name) for name in ("a.pdf", "b.pdf", "c.pdf")}
     assert len(pids) == 2
@@ -531,6 +542,50 @@ def test_a_measured_worker_lets_a_second_one_start(
     assert re.search(r"read a\.pdf in process \d+, threads None", log)
     assert re.search(r"read b\.pdf in process \d+, threads 4", log)
     assert multiprocessing.active_children() == []
+
+
+def test_a_quota_refuses_a_worker_the_cores_do_not_cover(
+    home: Path, fake_workers: None, quota_machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "raw2md.workers.process_cores", lambda: ProcessCores(3, "cgroup quota")
+    )
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True))
+
+    assert code == int(ExitCode.SUCCESS)
+    assert (
+        "WARNING raw2md: engine workers: 1 of auto; worker 2 needs 4 cores; "
+        "cores 3 (cgroup quota)"
+    ) in _log_text(home)
+
+
+def test_threads_follow_the_quota_with_one_worker(
+    home: Path, fake_workers: None, quota_machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "b.pdf")
+
+    code = run(make_run_config(folder, log_file=True, threads=1))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert re.search(r"read a\.pdf in process \d+, threads 4", log)
+    assert re.search(r"read b\.pdf in process \d+, threads 4", log)
+
+
+def test_one_worker_keeps_the_torch_default_without_a_limit(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report())
+    folder = _pdf_folder(home, "a.pdf", "b.pdf")
+
+    code = run(make_run_config(folder, log_file=True, threads=1))
+
+    assert code == int(ExitCode.SUCCESS)
+    assert re.search(r"read a\.pdf in process \d+, threads None", _log_text(home))
 
 
 def test_one_asked_worker_measures_nothing(

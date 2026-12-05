@@ -62,15 +62,19 @@ def test_max_threads_does_not_cap_an_asked_count() -> None:
     assert refusal_before_report(2, WorkerLimit(4, max_threads=1), cores=64) is None
 
 
-def test_each_worker_takes_two_physical_cores() -> None:
+def test_each_worker_takes_two_cores() -> None:
     assert refusal_before_report(1, WorkerLimit(None), cores=4) is None
     refusal = refusal_before_report(2, WorkerLimit(None), cores=5)
 
     assert refusal is not None
-    assert refusal.message == (
-        "engine workers: 2 of auto; worker 3 needs 6 physical cores, the machine has 5"
-    )
+    assert refusal.message == "engine workers: 2 of auto; worker 3 needs 6 cores"
     assert refusal.warn
+
+
+def test_the_cores_are_described_with_their_source() -> None:
+    cores = resources.ProcessCores(7, "cgroup quota")
+
+    assert resources.describe_cores(cores) == "cores 7 (cgroup quota)"
 
 
 def test_the_vram_must_hold_the_largest_peak_with_a_margin() -> None:

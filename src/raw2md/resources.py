@@ -3,7 +3,8 @@
 A worker measures itself once its engine model has run: the device, its peak
 VRAM, the free VRAM of the card, and its resident memory. The main process
 adds the next worker only while the measures leave a margin of 1.2 and half
-the physical cores cover one more worker. Each refusal carries its numbers.
+the cores of the process cover one more worker. Each refusal carries its
+numbers.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ CPU = "cpu"
 # above the first one.
 _MARGIN = 1.2
 
-# A worker counts two physical cores: the engine also renders pages and
+# A worker counts two cores: the engine also renders pages and
 # parses layout in one thread of its own.
 _CORES_PER_WORKER = 2
 
@@ -118,7 +119,10 @@ class Refusal:
 def refusal_before_report(
     workers: int, limit: WorkerLimit, cores: int
 ) -> Refusal | None:
-    """A limit on worker `workers + 1` that needs no measure, or None."""
+    """A limit on worker `workers + 1` that needs no measure, or None.
+
+    `cores` is the core count of the process; the caller names its source.
+    """
     if limit.threads is not None and workers >= limit.threads:
         return Refusal(f"engine workers: {workers}, as {limit.asked} asks", warn=False)
     if (
@@ -133,8 +137,7 @@ def refusal_before_report(
     needed = (workers + 1) * _CORES_PER_WORKER
     if needed > cores:
         return Refusal(
-            f"{_head(workers, limit)}; worker {workers + 1} needs {needed} physical "
-            f"cores, the machine has {cores}"
+            f"{_head(workers, limit)}; worker {workers + 1} needs {needed} cores"
         )
     return None
 
@@ -226,6 +229,11 @@ class ProcessCores:
 
     count: int
     source: str
+
+
+def describe_cores(cores: ProcessCores) -> str:
+    """The cores of the process and their source, for the log."""
+    return f"cores {cores.count} ({cores.source})"
 
 
 def process_cores() -> ProcessCores:
