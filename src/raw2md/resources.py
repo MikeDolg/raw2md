@@ -3,8 +3,8 @@
 A worker measures itself once its engine model has run: the device, its peak
 VRAM, the free VRAM of the card, and its resident memory. The main process
 adds the next worker only while the measures leave a margin of 1.2 and half
-the cores of the process cover one more worker. Each refusal carries its
-numbers.
+the cores of the process cover one more worker; a worker that measured twice
+counts its larger peak. Each refusal carries its numbers.
 """
 
 from __future__ import annotations
@@ -211,6 +211,17 @@ def describe(reports: Sequence[WorkerReport], available: int) -> str:
     parts.append(f"available RAM {_gib(available)}")
     resident = max(report.resident for report in reports)
     parts.append(f"worker memory {_gib(resident)}")
+    return ", ".join(parts)
+
+
+def describe_report(report: WorkerReport) -> str:
+    """The measures of one report, for the log."""
+    parts = [f"device {report.device}"]
+    if report.peak_vram is not None:
+        parts.append(f"peak VRAM {_gib(report.peak_vram)}")
+    if report.free_vram is not None:
+        parts.append(f"free VRAM {_gib(report.free_vram)}")
+    parts.append(f"memory {_gib(report.resident)}")
     return ", ".join(parts)
 
 

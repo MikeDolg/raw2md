@@ -544,6 +544,78 @@ def test_a_measured_worker_lets_a_second_one_start(
     assert multiprocessing.active_children() == []
 
 
+def test_a_second_worker_starts_at_the_first_ocr_progress(
+    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_VARIABLE, fake_report(resident=2 * _GIB))
+    # The OCR phase of the first file goes on until another file starts.
+    folder = _pdf_folder(home, "ocr.pdf", "b.pdf", "c.pdf")
+
+    code = run(make_run_config(folder, log_file=True))
+
+    assert code == int(ExitCode.SUCCESS)
+    log = _log_text(home)
+    assert "fake engine saw another file start" in log
+    early = log.index(
+        "DEBUG raw2md: [1/3] engine worker 1 measured at the first OCR progress: "
+        "device cpu, memory 2.0 GB"
+    )
+    added = log.index("INFO raw2md: engine workers: 2 of auto")
+    late = log.index("engine worker 1 measured at the end of the first OCR phase")
+    assert early < added < late
+    assert log.count("engine worker 1 measured") == 2
+    pids = {_worker_pid(log, name) for name in ("ocr.pdf", "b.pdf", "c.pdf")}
+    assert len(pids) == 2
+
+
+def _gib_report(peak: int, free: int) -> _Report:
+    return _Report(
+        WorkerReport("cuda", _GIB, peak_vram=peak * _GIB, free_vram=free * _GIB),
+        "a moment",
+    )
+
+
+def test_the_late_measure_raises_the_peak_for_the_next_worker(
+    tmp_path: Path,
+    machine: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pool = ProcessPool(_fake_spec(tmp_path))
+    first = _Driver(1, busy=True)
+    pool._drivers = [first]
+    added: list[_Driver] = []
+
+    def add_driver() -> None:
+        driver = _Driver(len(pool._drivers) + 1, busy=True)
+        pool._drivers.append(driver)
+        added.append(driver)
+
+    monkeypatch.setattr(pool, "_add_driver", add_driver)
+    job = _job(tmp_path / "a.pdf")
+    for ticket in (1, 2):
+        pool._pending.append(
+            (ticket, job, lambda: contextlib.nullcontext(lambda phase: None))
+        )
+
+    with caplog.at_level(logging.DEBUG, logger="raw2md"):
+        # The early peak of 2 GB leaves room in 3 GB of free VRAM.
+        pool._on_report(first, _gib_report(peak=2, free=3))
+        assert len(added) == 1
+        pool._on_report(first, _gib_report(peak=3, free=3))
+        pool._on_report(added[0], _gib_report(peak=2, free=3))
+
+    assert len(added) == 1
+    assert (
+        "engine workers: 2 of auto; free VRAM 3.0 GB is under 1.2 x 3.0 GB, "
+        "the peak of a worker; cores 8 (physical cores)"
+    ) in caplog.text
+    assert (
+        "engine worker 1 measured at a moment: device cuda, peak VRAM 3.0 GB, "
+        "free VRAM 3.0 GB, memory 1.0 GB"
+    ) in caplog.text
+
+
 def test_a_quota_refuses_a_worker_the_cores_do_not_cover(
     home: Path, fake_workers: None, quota_machine: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -825,28 +897,84 @@ class _CountingProbe:
         return WorkerReport("cpu", 1)
 
 
-def test_the_worker_reports_once_after_its_first_ocr_phase() -> None:
+def _moments(events: _SentEvents) -> list[str]:
+    return [message.moment for message in events.sent if isinstance(message, _Report)]
+
+
+def _reporter(probe: _CountingProbe | None, events: _SentEvents) -> _Reporter:
+    return _Reporter(probe, events)  # type: ignore[arg-type]  # a stand-in for the pipe
+
+
+def test_the_worker_measures_at_the_first_ocr_progress_and_at_the_phase_end() -> None:
     events = _SentEvents()
     probe = _CountingProbe()
-    reporter = _Reporter(probe, events)  # type: ignore[arg-type]  # a stand-in for the pipe
+    reporter = _reporter(probe, events)
+
+    reporter.phase_changed("layout 3/3", "OCR check 2/2")
+    reporter.phase_changed("OCR check 2/2", "OCR 0/9")
+    assert events.sent == []
+    reporter.phase_changed("OCR 0/9", "OCR 1/9")
+    assert _moments(events) == ["the first OCR progress"]
+    reporter.phase_changed("OCR 1/9", "OCR 9/9")
+    reporter.phase_changed("OCR 9/9", "tables")
+    reporter.job_ended()
+    # A later OCR phase and a later job measure nothing.
+    reporter.phase_changed("tables", "OCR 1/4")
+    reporter.phase_changed("OCR 4/4", "tables")
+    reporter.job_ended()
+
+    assert _moments(events) == [
+        "the first OCR progress",
+        "the end of the first OCR phase",
+    ]
+    assert probe.measures == 2
+
+
+def test_a_job_that_ends_in_its_ocr_phase_takes_the_late_measure() -> None:
+    events = _SentEvents()
+    reporter = _reporter(_CountingProbe(), events)
 
     reporter.phase_changed("OCR check 2/2", "OCR 1/9")
-    reporter.phase_changed("OCR 1/9", "OCR 9/9")
-    assert events.sent == []
-    reporter.phase_changed("OCR 9/9", "tables")
-    reporter.report()
-    reporter.phase_changed("OCR 9/9", "tables")
+    reporter.job_ended()
+    reporter.job_ended()
 
-    assert events.sent == [_Report(WorkerReport("cpu", 1))]
-    assert probe.measures == 1
+    assert _moments(events) == [
+        "the first OCR progress",
+        "the end of the first OCR phase",
+    ]
+
+
+def test_an_ocr_phase_without_a_counter_is_measured_once_at_its_end() -> None:
+    events = _SentEvents()
+    reporter = _reporter(_CountingProbe(), events)
+
+    reporter.phase_changed("layout 3/3", "OCR")
+    assert events.sent == []
+    reporter.phase_changed("OCR", "tables")
+    reporter.job_ended()
+
+    assert _moments(events) == ["the end of the first OCR phase"]
+
+
+def test_a_job_without_ocr_is_measured_once_at_its_end() -> None:
+    events = _SentEvents()
+    reporter = _reporter(_CountingProbe(), events)
+
+    reporter.phase_changed("detection 1/1", "layout 3/3")
+    reporter.job_ended()
+    reporter.phase_changed("layout 3/3", "OCR 1/9")
+    reporter.job_ended()
+
+    assert _moments(events) == ["the end of the job"]
 
 
 def test_a_worker_without_a_probe_reports_nothing() -> None:
     events = _SentEvents()
-    reporter = _Reporter(None, events)  # type: ignore[arg-type]  # a stand-in for the pipe
+    reporter = _reporter(None, events)
 
+    reporter.phase_changed("OCR 0/9", "OCR 1/9")
     reporter.phase_changed("OCR 9/9", "tables")
-    reporter.report()
+    reporter.job_ended()
 
     assert events.sent == []
 

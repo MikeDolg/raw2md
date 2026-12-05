@@ -49,7 +49,12 @@ from raw2md.engines import (
     EngineRegistry,
 )
 from raw2md.logging_setup import RUN_RECORD
-from raw2md.progress import OCR_PHASE, capture_engine_output, phase_name
+from raw2md.progress import (
+    OCR_PHASE,
+    capture_engine_output,
+    phase_counter,
+    phase_name,
+)
 from raw2md.resources import (
     Refusal,
     WorkerLimit,
@@ -58,6 +63,7 @@ from raw2md.resources import (
     default_probe,
     describe,
     describe_cores,
+    describe_report,
     process_cores,
     refreshed,
     refusal_before_report,
@@ -482,10 +488,16 @@ class ProcessPool:
                 return None
             return torch_threads(self._cores.count, len(self._drivers))
 
-    def _on_report(self, driver: _Driver, report: WorkerReport) -> None:
+    def _on_report(self, driver: _Driver, message: _Report) -> None:
+        _logger.debug(
+            "engine worker %d measured at %s: %s",
+            driver.number,
+            message.moment,
+            describe_report(message.report),
+        )
         with self._lock:
             driver.reported = True
-            self._reports.append(report)
+            self._reports.append(message.report)
             self._consider_adding()
             self._lock.notify_all()
 
@@ -594,6 +606,8 @@ class _Log:
 @dataclass(frozen=True)
 class _Report:
     report: WorkerReport
+    # When the worker measured: one of the `_AT_*` moments, for the log.
+    moment: str
 
 
 @dataclass(frozen=True)
@@ -698,7 +712,7 @@ class _Worker:
     def next_reply(
         self,
         on_phase: Callable[[str], None],
-        on_report: Callable[[WorkerReport], None],
+        on_report: Callable[[_Report], None],
     ) -> _Reply | None:
         """Handle the events until the reply; None if the worker died.
 
@@ -723,7 +737,7 @@ class _Worker:
             elif isinstance(message, _Log):
                 logging.getLogger(message.record.name).handle(message.record)
             elif isinstance(message, _Report):
-                on_report(message.report)
+                on_report(message)
             else:
                 return message
 
@@ -792,38 +806,65 @@ class _EventLogHandler(logging.Handler):
             self.handleError(record)
 
 
-class _Reporter:
-    """Sends the measures of the worker once.
+_AT_OCR_PROGRESS = "the first OCR progress"
+_AT_OCR_END = "the end of the first OCR phase"
+_AT_JOB_END = "the end of the job"
 
-    The measure follows the first OCR phase, the peak of the engine, or else
-    the end of the first job that ran the engine model. Without a probe the
-    worker measures nothing.
+
+class _Reporter:
+    """Sends the measures of the worker: an early one, then a late one.
+
+    The early measure follows the first advance of the counter of the first
+    OCR phase: the engine reserves the cache of that pass for the full batch
+    at its start, so the pool can add a worker long before the phase ends.
+    The late one follows the end of the phase, the peak of the engine. An OCR
+    phase without a counter is measured once at its end, and a first job
+    that ran the engine model without one at the end of the job. Without a
+    probe the worker measures nothing.
     """
 
     def __init__(self, probe: WorkerProbe | None, events: _Events) -> None:
         self._probe = probe
         self._events = events
-        self._sent = probe is None
+        self._early_sent = False
+        self._done = probe is None
 
     def before_job(self) -> None:
-        if not self._sent and self._probe is not None:
+        if not self._done and self._probe is not None:
             self._probe.before_job()
 
     def phase_changed(self, previous: str | None, phase: str) -> None:
-        if (
-            previous is not None
-            and phase_name(previous) == OCR_PHASE
-            and phase_name(phase) != OCR_PHASE
-        ):
-            self.report()
-
-    def report(self) -> None:
-        if self._sent or self._probe is None:
+        if self._done:
             return
+        if phase_name(phase) == OCR_PHASE:
+            counter = phase_counter(phase)
+            if not self._early_sent and counter is not None and counter[0] > 0:
+                self._send(_AT_OCR_PROGRESS, final=False)
+        elif previous is not None and phase_name(previous) == OCR_PHASE:
+            self._send(_AT_OCR_END, final=True)
+
+    def job_ended(self) -> None:
+        """Measure a job that ended inside or without its first OCR phase.
+
+        The late measure belongs to the job of the early one, so a job that
+        sent the early measure ends the measuring either way.
+        """
+        if self._done:
+            return
+        self._send(_AT_OCR_END if self._early_sent else _AT_JOB_END, final=True)
+        if self._early_sent:
+            self._done = True
+
+    def _send(self, moment: str, *, final: bool) -> None:
+        assert self._probe is not None
         report = self._probe.measure()
-        if report is not None:
-            self._sent = True
-            self._events.send(_Report(report))
+        if report is None:
+            return
+        self._events.send(_Report(report, moment))
+        if final:
+            self._done = True
+        else:
+            self._early_sent = True
 
 
 def _route_logging(events: _Events) -> None:
@@ -960,13 +1001,13 @@ def _convert(
     except ConversionError as exc:
         if _out_of_memory(exc):
             return _OutOfMemory(str(exc))
-        reporter.report()
+        reporter.job_ended()
         return _Failed(str(exc))
     except Exception as exc:  # noqa: BLE001 -- the worker boundary: the main process logs every failure
         if _out_of_memory(exc):
             return _OutOfMemory(f"{type(exc).__name__}: {exc}")
         return _Crashed(f"{type(exc).__name__}: {exc}", traceback.format_exc())
-    reporter.report()
+    reporter.job_ended()
     return _Done(result)
 
 

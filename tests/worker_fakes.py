@@ -3,14 +3,14 @@
 A spawned worker imports its factories by name, so the fakes live in a
 module of their own. The fake engine acts by the stem of the source: `fail`
 raises `ConversionError`, `crash` another error, `exit` ends the worker,
-`noisy` prints, writes to the descriptor 2 and ends it, `interrupt` gets Ctrl+C,
-`slow` waits up to a minute for `<source>.release`, `child` does too after
-it starts a process and leaves its pid in
-`<source>.child`, `oom` runs out of GPU memory on its first attempt and
-`oomalways` on each; any other stem converts. Each conversion first leaves
-`<source>.started`. The fake probe measures what `RAW2MD_FAKE_REPORT` holds
-once a pdf or a djvu ran in the worker; a docx loads no engine model. The
-noisy registry prints and warns in a worker, as an engine import does.
+`noisy` prints, writes to the descriptor 2 and ends it, `interrupt` gets
+Ctrl+C, `slow` waits up to a minute for `<source>.release`, `child` does too
+after it leaves the pid of a process it starts in `<source>.child`, `oom`
+runs out of GPU memory on its first attempt and `oomalways` on each, `ocr`
+stays in its OCR phase until another file starts; any other stem converts.
+Each conversion first leaves `<source>.started`. The fake probe measures
+`RAW2MD_FAKE_REPORT` once a pdf or a djvu ran in the worker, not a docx.
+The noisy registry prints and warns in a worker, as an engine import does.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 from raw2md.engines import (
@@ -95,6 +96,8 @@ class FakeEngine(Engine):
             options.on_phase("fake phase 1/2")
             options.on_phase("fake phase 1/2")
             options.on_phase("fake phase 2/2")
+            if source.stem == "ocr":
+                _recognize(source, options.on_phase)
         _logger.info(
             "fake engine read %s in process %d, threads %s",
             source.name,
@@ -107,6 +110,20 @@ class FakeEngine(Engine):
             source_pdf = options.scratch_dir / "assembled.pdf"
             source_pdf.write_bytes(ASSEMBLED_PDF)
         return ConversionResult(body=OK_BODY, source_pdf=source_pdf)
+
+
+def _recognize(source: Path, on_phase: Callable[[str], None]) -> None:
+    on_phase("OCR 0/2")
+    on_phase("OCR 1/2")
+    own = started_marker(source)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if any(path != own for path in source.parent.glob("*.started")):
+            _logger.info("fake engine saw another file start")
+            break
+        time.sleep(0.05)
+    on_phase("OCR 2/2")
+    on_phase("tables")
 
 
 def _act(source: Path) -> None:

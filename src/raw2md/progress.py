@@ -174,7 +174,7 @@ def phase_name(phase: str) -> str:
     return _PHASE_COUNTER.sub("", phase)
 
 
-def _phase_counter(phase: str) -> tuple[int, int] | None:
+def phase_counter(phase: str) -> tuple[int, int] | None:
     """The trailing `n/total` of a phase label, or None."""
     match = _PHASE_COUNTER.search(phase)
     if match is None:
@@ -534,7 +534,7 @@ class RunProgress:
         )
         if engine:
             text = state.phase or state.stage or ""
-            counter = _phase_counter(text)
+            counter = phase_counter(text)
             if counter is None:
                 return [head, self._bar(0, 1, text, columns)]
             return [head, self._bar(*counter, phase_name(text), columns)]
