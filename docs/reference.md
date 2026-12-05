@@ -101,33 +101,62 @@ It sends one LLM request at a time, whatever the number of workers.
 | `N` | at most `N`, as many as the measurements allow; `max_threads` has no effect |
 
 The run starts one worker at the first file that a worker converts. The worker
-measures itself after the `OCR` phase of its first `pdf` or `djvu`, or at the
-end of that file if it has no `OCR` phase. It measures its peak VRAM, the free
-VRAM of the card, and its memory. When a file waits and every worker is busy,
-the tool starts one more worker if all these conditions hold:
+measures itself twice, in its first `pdf` or `djvu`:
+
+| Measure | When |
+|---|---|
+| early | the counter of the first `OCR` phase advances for the first time |
+| late | the first `OCR` phase ends |
+
+An `OCR` phase without a counter gives the late measure only. A file without an
+`OCR` phase gives one measure, at the end of the file. A measure holds the peak
+VRAM of the worker, the free VRAM of the card, and the memory of the worker.
+
+The cores of the process are the smallest of these numbers:
+
+- the physical cores of the machine;
+- on Linux, the cores that the CPU affinity of the process allows;
+- in a Linux container, the CPU quota of its cgroup, rounded down, at least 1.
+
+When a file waits and every worker is busy, the tool starts one more worker if
+all these conditions hold:
 
 - the number of workers stays within `-t N`, or within `max_threads` under
   `auto`;
-- the machine has two physical cores for each worker, the new one included;
+- the process has two cores for each worker, the new one included;
 - on CUDA, the free VRAM is at least 1.2 times the largest peak of a worker;
 - the available RAM is at least 1.2 times the largest memory of a worker; in a
   Linux container, the memory limit of the container counts too.
 
+The tool considers the next worker after the early measure, because the engine
+reserves the memory of the `OCR` pass at its start. If the late measure shows
+a larger peak, the tool uses the larger peak from then on. If the early measure
+fails the VRAM or the RAM condition, the tool waits for the late measure of
+that worker. A later part of the file can still exceed the measured peak by
+more than the margin of 1.2. Then the new worker runs out of VRAM, and the
+failure rule below applies.
+
 The next worker measures itself in the same way before the tool considers one
 more. The first condition that fails stops the start of workers for the rest
-of the run. The console shows it as a warning with its numbers:
+of the run. The console shows it as a warning with its numbers and with the
+cores of the process and their source:
 
 ```text
-WARNING: engine workers: 1 of auto; free VRAM 7.9 GB is under 1.2 x 8.5 GB, the peak of a worker
+WARNING: engine workers: 1 of auto; free VRAM 7.9 GB is under 1.2 x 8.5 GB, the peak of a worker; cores 7 (cgroup quota)
 ```
 
-The limit of `-t N` goes to the log only, because you set it. Each new worker
-writes the measurements behind it to the log. Without CUDA, the conditions
-are the same, except for VRAM. Apple MPS runs one worker, with a warning under
+The source is `physical cores`, `affinity`, or `cgroup quota`. The limit of
+`-t N` goes to the log only, because you set it. Each new worker writes the
+measurements behind it to the log. Without CUDA, the conditions are the same,
+except for VRAM. Apple MPS runs one worker, with a warning under
 `-t N` above 1. A worker whose files never load the engine model, such as a
 worker with `docx` files only, measures nothing, so the run keeps one worker
-and writes a warning. With more than one worker, each worker uses
-`max(2, physical cores / K)` CPU threads.
+and writes a warning.
+
+With K workers and C cores of the process, each worker uses `max(2, C / K)` CPU
+threads. A run with one worker keeps the default thread count of torch, unless
+the affinity or the quota makes C smaller than the physical cores. Then the
+worker uses C threads.
 
 If a worker runs out of VRAM or ends unexpectedly, the tool writes a warning.
 The failed worker leaves the run, and the run has one worker fewer to its end.
