@@ -104,6 +104,22 @@ def test_run_folder_is_removed_when_the_run_raises(tmp_path: Path) -> None:
     assert not folder.exists()
 
 
+def test_run_folder_in_a_missing_root_is_a_temp_path_error(tmp_path: Path) -> None:
+    with (
+        pytest.raises(TempPathError, match="could not create a run folder"),
+        run_folder(tmp_path / "gone"),
+    ):
+        pass
+
+
+def test_clear_root_of_a_missing_root_is_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="raw2md"):
+        clear_root(tmp_path / "gone")
+    assert "could not list temp folder" in caplog.text
+
+
 def test_clear_root_keeps_a_live_run_folder(tmp_path: Path) -> None:
     with run_folder(tmp_path) as live:
         clear_root(tmp_path)

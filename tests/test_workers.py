@@ -13,9 +13,11 @@ import json
 import logging
 import multiprocessing
 import os
+import pickle
 import re
 import sys
 import time
+import types
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -59,9 +61,13 @@ from raw2md.workers import (
     ConversionJob,
     ProcessPool,
     WorkerSpec,
+    _convert,
     _Done,
     _Driver,
+    _EventLogHandler,
+    _Log,
     _out_of_memory,
+    _OutOfMemory,
     _Report,
     _Reporter,
     _set_torch_threads,
@@ -1043,3 +1049,67 @@ def test_torch_threads_go_through_the_variable_before_torch(
     _set_torch_threads(3)
     assert os.environ["OMP_NUM_THREADS"] == "3"
     assert os.environ["MKL_NUM_THREADS"] == "3"
+
+
+def test_torch_threads_go_to_a_loaded_torch(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_to: list[int] = []
+    torch = types.SimpleNamespace(set_num_threads=set_to.append)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+
+    _set_torch_threads(5)
+
+    assert set_to == [5]
+    assert "OMP_NUM_THREADS" not in os.environ
+
+
+def _fail_page() -> None:
+    raise ValueError("bad page")
+
+
+def test_a_worker_record_carries_its_traceback_as_text() -> None:
+    events = _SentEvents()
+    logger = logging.getLogger("raw2md.test_worker_record")
+    handler = _EventLogHandler(events, logging.DEBUG)  # type: ignore[arg-type]  # a stand-in for the pipe
+    logger.addHandler(handler)
+    try:
+        try:
+            _fail_page()
+        except ValueError:
+            logger.exception("the step %s failed", "layout")
+    finally:
+        logger.removeHandler(handler)
+
+    (message,) = events.sent
+    assert isinstance(message, _Log)
+    record = pickle.loads(pickle.dumps(message)).record  # noqa: S301 -- bytes this test made
+    assert record.getMessage() == "the step layout failed"
+    assert record.exc_info is None
+    assert "ValueError: bad page" in record.exc_text
+
+
+class _OutOfMemoryEngine:
+    def convert(self, source: Path, media_dir: Path, options: object) -> object:
+        raise OutOfMemoryError("CUDA out of memory")
+
+
+class _OneEngineRegistry:
+    def select(self, source: Path) -> _OutOfMemoryEngine:
+        return _OutOfMemoryEngine()
+
+
+def test_an_out_of_memory_outside_a_conversion_error_frees_the_file(
+    tmp_path: Path,
+) -> None:
+    events = _SentEvents()
+    reporter = _reporter(_CountingProbe(), events)
+
+    reply = _convert(
+        _OneEngineRegistry(),  # type: ignore[arg-type]  # only select is called
+        _job(tmp_path / "a.pdf"),
+        events,  # type: ignore[arg-type]  # a stand-in for the pipe
+        reporter,
+    )
+
+    assert reply == _OutOfMemory("OutOfMemoryError: CUDA out of memory")
+    assert events.sent == []

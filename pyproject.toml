@@ -266,6 +266,10 @@ markers = [
 # The package only: tests and the synthesis harness would inflate the number.
 source = ["raw2md"]
 branch = true
+# The conversion workers are multiprocessing children: without this their
+# code reads as untested.
+concurrency = ["thread", "multiprocessing"]
+sigterm = true
 
 [tool.mypy]
 python_version = "3.11"
