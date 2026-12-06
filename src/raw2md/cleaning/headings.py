@@ -2707,6 +2707,50 @@ def collapse_unused_heading_levels(seg_list: list[Segment]) -> list[Segment]:
     return result
 
 
+# The bundled engine ranks a heading by the line height of its box, so its top
+# rung is a type size, not a part of the document.
+_TYPE_SIZE_RANK_METHODS = frozenset(
+    {ConversionMethod.BUNDLED, ConversionMethod.DJVU_BUNDLED}
+)
+
+# Headings a body opens with before its first top-rung heading that mark the
+# rung as stray. Front matter (a title page, a preface, a contents) stays near
+# 10; a body that ran through its chapters first holds 40 and more.
+_STRAY_TOP_RUNG_MIN_LEAD = 20
+
+
+def merge_stray_top_heading_rung(
+    seg_list: list[Segment], method: ConversionMethod | None
+) -> list[Segment]:
+    """Join a stray top rung of headings to the rung under it.
+
+    A heading set in an outlying type size, such as a publisher's address or a
+    display line, takes the top rank alone and pushes every other rank one
+    step down. Such a rung opens late: at least `_STRAY_TOP_RUNG_MIN_LEAD`
+    headings, and more than the rung holds, come before its first heading.
+    Every deeper ATX heading then moves up one rank. The engine routes only,
+    once, before the level rules rewrite the ranks of the type sizes.
+    """
+    if method not in _TYPE_SIZE_RANK_METHODS:
+        return seg_list
+    rungs = _ladder_rungs(seg_list)
+    if not rungs:
+        return seg_list
+    top = min(rung.level for rung in rungs)
+    members = [pos for pos, rung in enumerate(rungs) if rung.level == top]
+    lead = members[0]
+    if lead < _STRAY_TOP_RUNG_MIN_LEAD or len(members) >= lead:
+        return seg_list
+    result = list(seg_list)
+    for rung in rungs:
+        if not rung.atx or rung.level == top:
+            continue
+        line, protected = seg_list[rung.idx]
+        rest = line[len(rung.indent) + rung.level :]
+        result[rung.idx] = (f"{rung.indent}{'#' * (rung.level - 1)}{rest}", protected)
+    return result
+
+
 def detect_oversize_headings(
     seg_list: list[Segment], outline: SourceOutline, keywords: Keywords
 ) -> dict[int, int]:

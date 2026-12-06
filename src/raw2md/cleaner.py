@@ -59,6 +59,7 @@ from raw2md.cleaning import (
     level_headings_by_number_form,
     lift_prose_from_display_math,
     mend_pipe_block_missing_delimiter,
+    merge_stray_top_heading_rung,
     normalize_heading_numbering,
     normalize_lists,
     normalize_math,
@@ -149,6 +150,9 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # rounds run it again for the copies that heading recovery makes.
     seg_list = drop_contents_continuation_headings(seg_list, options.keywords)
     seg_list = drop_page_furniture(seg_list, options.keywords)
+    # After the drops, whose running headers would count as members of the
+    # top rung; before the level rules, which rewrite the converter's ranks.
+    seg_list = merge_stray_top_heading_rung(seg_list, options.method)
     seg_list = _settle_heading_structure(seg_list, options)
     # Before every span-scoped math rule: a glued-shut delimiter pairs with the
     # next formula's opener, and every span between reads as one runaway block.

@@ -21,7 +21,9 @@ from raw2md.cleaning.headings import (
     close_section_level_gaps,
     detect_oversize_headings,
     heading_class,
+    merge_stray_top_heading_rung,
 )
+from raw2md.header import ConversionMethod
 from raw2md.keywords import default_keywords
 from raw2md.mdtext.zones import segments
 from raw2md.source_outline import SourceOutline
@@ -1450,6 +1452,71 @@ def test_outline_stated_levels_take_part_in_the_collapse() -> None:
     assert clean_in_place(text, options) == (
         "# MODLINK\n\nA\n\n## Setup\n\nB\n\n## Wiring\n\nC\n"
     )
+
+
+# ---- a stray top rung of a type-size ranking ----------------------------------
+
+ENGINE_ROUTE = CleanOptions(method=ConversionMethod.BUNDLED)
+
+
+def _ranked_body(lead: int, stray: int = 1) -> str:
+    """`lead` sections on `##` with a subsection each, then `stray` lines on `#`."""
+    parts = [
+        f"## Topic {name}\n\nText.\n\n### Detail {name}\n\nText."
+        for name in _names(lead)
+    ]
+    parts += [f"# Pressroom Lane {name}\n\nText." for name in _names(stray)]
+    return "\n\n".join(parts) + "\n"
+
+
+def _names(count: int) -> list[str]:
+    return [f"{chr(0x41 + n // 26)}{chr(0x61 + n % 26)}" for n in range(count)]
+
+
+def _levels(seg_list: list[tuple[str, bool]]) -> list[int]:
+    return [
+        len(line) - len(line.lstrip("#"))
+        for line, _ in seg_list
+        if line.startswith("#")
+    ]
+
+
+def test_a_stray_top_rung_joins_the_rung_under_it() -> None:
+    merged = merge_stray_top_heading_rung(
+        segments(_ranked_body(10, stray=2)), ConversionMethod.BUNDLED
+    )
+    assert _levels(merged) == [1, 2] * 10 + [1, 1]
+
+
+def test_a_top_rung_that_opens_after_front_matter_stays() -> None:
+    seg_list = segments(_ranked_body(9))
+    assert merge_stray_top_heading_rung(seg_list, ConversionMethod.BUNDLED) == seg_list
+
+
+def test_a_top_rung_as_large_as_its_lead_stays() -> None:
+    seg_list = segments(_ranked_body(10, stray=20))
+    assert merge_stray_top_heading_rung(seg_list, ConversionMethod.BUNDLED) == seg_list
+
+
+def test_a_top_rung_that_opens_the_body_stays() -> None:
+    seg_list = segments("# Title\n\nText.\n\n" + _ranked_body(10))
+    assert merge_stray_top_heading_rung(seg_list, ConversionMethod.BUNDLED) == seg_list
+
+
+@pytest.mark.parametrize(
+    "method", [ConversionMethod.PANDOC, ConversionMethod.LLM_OCR, None]
+)
+def test_a_route_that_does_not_rank_by_type_size_keeps_its_rungs(
+    method: ConversionMethod | None,
+) -> None:
+    seg_list = segments(_ranked_body(10, stray=2))
+    assert merge_stray_top_heading_rung(seg_list, method) == seg_list
+
+
+def test_the_engine_body_opens_on_its_own_top_rung() -> None:
+    cleaned = clean_in_place(_ranked_body(10), ENGINE_ROUTE)
+    assert cleaned.startswith("# Topic Aa\n\nText.\n\n## Detail Aa\n")
+    assert cleaned.endswith("# Pressroom Lane Aa\n\nText.\n")
 
 
 def test_body_starting_below_the_top_level_is_not_promoted() -> None:

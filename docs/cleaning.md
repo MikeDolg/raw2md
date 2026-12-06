@@ -28,6 +28,7 @@ of rules lists them. The module paths start at `src/raw2md/`.
 | A heading longer than 200 characters | `## <long line>` | the same line as a plain paragraph |
 | A running head recognized as a heading: the number and the title repeat while the section is still open | a second `## 5.2 Filters` | deleted; a repeat without the number stays |
 | The heading `Contents` repeated on each page of a table of contents, at any level; only a running head can stand between the copies, and a copy with more text after the word stays | `## Contents`, the rows, `#### CONTENTS.`, the rows | `## Contents`, with all the rows under it |
+| A top level that `raw2md-engine` gives to a few headings in a larger type, deep in the document: 20 headings or more, and more than the level holds, come before the first one; the other levels move up by one | `## Preface`, `## Chapter 1`, …, `# 5 Mill Road` | `# Preface`, `# Chapter 1`, …, `# 5 Mill Road` |
 | The level does not match the depth of the number | `## 4`, `## 4.1`, `#### 4.3.1` | `# 4`, `## 4.1`, `### 4.3.1` |
 | Headings of one number form at different levels, or at the level of the section that holds them | `## 1 Intro`, `## (1) Scope`, `## (2) Terms`, `## 2 Methods` | `## 1 Intro`, `### (1) Scope`, `### (2) Terms`, `## 2 Methods` |
 | A lost heading: a separate paragraph with a multi-level number that continues the numbering of the adjacent headings | `4.2 Valves` between `## 4.1` and `## 4.3` | `## 4.2 Valves` |
@@ -80,6 +81,7 @@ extra conditions:
 | 1 occurrence: the word of a letter-spaced heading occurs in the text without spaces | `_SPACED_TITLE_WITNESS_MIN` | `cleaning/headings.py` |
 | 60 characters: the title of a merged heading | `_RUN_IN_TITLE_MAX_LENGTH` | `cleaning/headings.py` |
 | 200 characters: the length of a heading | `_HEADING_MAX_LENGTH` | `cleaning/headings.py` |
+| 20 headings: before the first heading of a top level in a larger type | `_STRAY_TOP_RUNG_MIN_LEAD` | `cleaning/headings.py` |
 | 3 copies: a heading series | `_HEADING_CLASS_MIN_SIZE` | `cleaning/headings.py` |
 | 3 copies: a repeated heading | `_REPEATED_TITLE_MIN_COPIES` | `cleaning/headings.py` |
 | 2 different numbers: a number form | `_NUMBER_FORM_MIN_NUMBERS` | `cleaning/headings.py` |
