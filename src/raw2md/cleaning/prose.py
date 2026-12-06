@@ -566,6 +566,16 @@ _CAPTION_NUMBER_TAIL = r"\.?[ \t]*\d+(?:[.\-]\d+)*\.?"
 # lines; a tighter pair repeats per card.
 _FURNITURE_MIN_MEDIAN_GAP = 20
 
+# Copies of a running line with no number beside it. A plain feature or
+# label line of a catalogue repeats up to 5 times with varied neighbours; a
+# stamp or a header comes back on dozens of pages.
+_RUNNING_LINE_MIN_COPIES = 10
+
+# The share of copies that one neighbour text may stand beside. A template
+# field repeats its label or value with it; a running line lands beside
+# whatever text the page holds.
+_RUNNING_LINE_MAX_NEIGHBOUR_SHARE = 0.25
+
 
 def is_caption_label(line: str, keywords: Keywords) -> bool:
     """True when `line` is a caption's label and number and nothing else.
@@ -591,13 +601,21 @@ def drop_page_furniture(seg_list: list[Segment], keywords: Keywords) -> list[Seg
     lines of a confirmed pair go; a lone occurrence stays. The step of the
     numbers is not read: a lost header breaks the arithmetic. A candidate
     that fails any guard keeps both lines: a band left is a repeated line, a
-    card label dropped is lost content. Runs before the outline pass, whose
-    result keys line indices.
+    card label dropped is lost content. A line with no number beside it goes
+    by `_is_running_line` alone. Runs before the outline pass, whose result
+    keys line indices.
     """
     captions = word_pattern(keywords.caption_labels)
+    candidates = _furniture_candidates(seg_list)
     doomed: set[int] = set()
-    for occurrences in _furniture_candidates(seg_list).values():
+    for occurrences in candidates.values():
         doomed |= _page_band_pairs(seg_list, occurrences, captions)
+    structural = _structural_titles(seg_list)
+    for core, occurrences in candidates.items():
+        if doomed.isdisjoint(occurrences) and _is_running_line(
+            seg_list, core, occurrences, captions, structural
+        ):
+            doomed.update(occurrences)
     if not doomed:
         return seg_list
     return [seg for idx, seg in enumerate(seg_list) if idx not in doomed]
@@ -638,6 +656,74 @@ def _page_band_pairs(
     if statistics.median(gaps) < _FURNITURE_MIN_MEDIAN_GAP:
         return set()
     return {idx for pair in pairs for idx in pair}
+
+
+def _is_running_line(
+    seg_list: list[Segment],
+    core: str,
+    occurrences: list[int],
+    captions: re.Pattern[str],
+    structural: set[str],
+) -> bool:
+    """True when the copies of `core` read as a running line with no number.
+
+    A scan stamp or a running title that the layout set apart from the page
+    number. With no number to confirm the page, the guards ask for many
+    copies a page apart, each beside other text, of a plain line that is no
+    caption and that no other line of the body sets as a heading, a list
+    item, or emphasis: a section label repeats per product the same way.
+    """
+    if len(occurrences) < _RUNNING_LINE_MIN_COPIES:
+        return False
+    if _is_wholly_emphasised(core) or captions.search(core) is not None:
+        return False
+    if _title_key(core) in structural:
+        return False
+    gaps = [later - earlier for earlier, later in pairwise(occurrences)]
+    if statistics.median(gaps) < _FURNITURE_MIN_MEDIAN_GAP:
+        return False
+    limit = _RUNNING_LINE_MAX_NEIGHBOUR_SHARE * len(occurrences)
+    for side in (1, -1):
+        texts = Counter(
+            seg_list[neighbour][0].strip()
+            for idx in occurrences
+            if (neighbour := _neighbour_index(seg_list, idx, side)) is not None
+        )
+        if texts and max(texts.values()) > limit:
+            return False
+    return True
+
+
+def _structural_titles(seg_list: list[Segment]) -> set[str]:
+    """The title keys of the headings, list items, and emphasised lines."""
+    keys: set[str] = set()
+    for idx, (line, protected) in enumerate(seg_list):
+        core = line.strip()
+        if protected or not core:
+            continue
+        if ATX_HEADING_RE.match(core):
+            text = core.lstrip("#")
+        elif (item := LIST_ITEM_RE.match(core)) is not None:
+            text = item.group(4)
+        elif _is_wholly_emphasised(core):
+            text = core.strip("*_")
+        elif idx + 1 < len(seg_list) and is_setext_underline(
+            seg_list[idx + 1][0].strip(), core
+        ):
+            text = core
+        else:
+            continue
+        keys.add(_title_key(text))
+    return keys
+
+
+def _is_wholly_emphasised(core: str) -> bool:
+    return len(core) > 2 and core[0] in "*_" and core.endswith(core[0])
+
+
+def _title_key(text: str) -> str:
+    """The letters and digits of `text`, case folded: what markup leaves alone."""
+    return "".join(ch.casefold() for ch in text if ch.isalnum())
 
 
 def _numbered_neighbours(

@@ -507,6 +507,58 @@ def test_page_furniture_removal_is_idempotent() -> None:
     assert clean(once) == once
 
 
+# A scan stamp: a running line that the layout set apart from any page number.
+RUNNING_STAMP = "Digitized by the Lakeside Reading Circle (archive copy)"
+
+
+def test_a_running_line_on_ten_pages_is_dropped_without_a_number() -> None:
+    text = _paged_body([[RUNNING_STAMP] for _ in range(10)])
+    assert clean_in_place(text) == _paged_body([[] for _ in range(10)])
+
+
+def test_a_running_line_on_nine_pages_is_kept() -> None:
+    text = _paged_body([[RUNNING_STAMP] for _ in range(9)])
+    assert clean_in_place(text) == text
+
+
+def test_a_running_line_a_few_lines_apart_is_kept() -> None:
+    text = _paged_body([[RUNNING_STAMP] for _ in range(10)], filler=2)
+    assert clean_in_place(text) == text
+
+
+def test_a_template_field_beside_the_same_label_is_kept() -> None:
+    # A card prints its value under the same label each time.
+    text = _paged_body([["Material:", "Polished steel and brass"] for _ in range(10)])
+    assert clean_in_place(text) == text
+
+
+@pytest.mark.parametrize(
+    "structure", ["## Ordering data", "- Ordering data", "**Ordering data**"]
+)
+def test_a_running_line_set_as_structure_elsewhere_is_kept(structure: str) -> None:
+    # A section label repeats per product like a running line.
+    margins = [["Ordering data"] for _ in range(10)]
+    margins[4].append(structure)
+    text = _paged_body(margins)
+    assert clean_in_place(text).count("Ordering data") == 11
+
+
+def test_an_emphasised_running_line_is_kept() -> None:
+    text = _paged_body([["**Ordering data**"] for _ in range(10)])
+    assert clean_in_place(text).count("Ordering data") == 10
+
+
+def test_a_repeated_caption_is_not_read_as_a_running_line() -> None:
+    text = _paged_body([["Fig. 2 Pump housing"] for _ in range(10)])
+    assert clean_in_place(text).count("Fig. 2 Pump housing") == 10
+
+
+def test_running_line_removal_is_idempotent() -> None:
+    text = _paged_body([[RUNNING_STAMP] for _ in range(10)])
+    once = clean(text)
+    assert clean(once) == once
+
+
 # ---- alt file path -------------------------------------------------------------
 
 
