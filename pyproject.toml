@@ -117,8 +117,9 @@ dependencies = [
     "torchvision>=0.29.2,<0.30",
     # raw2md imports tqdm as well.
     "tqdm>=4.66.1,<5",
-    # 5.10 is the first release outside the published security advisories.
-    "transformers>=5.10.0,<6",
+    # The layout model needs a release that registers PP-DocLayoutV4; the
+    # releases before 5.22 are not verified to load it.
+    "transformers>=5.22.1,<6",
 ]
 
 [project.scripts]

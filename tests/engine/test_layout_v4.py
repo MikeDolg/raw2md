@@ -278,6 +278,36 @@ def test_donor_box_in_text_inside_table_drops(engine: Loader) -> None:
     ]
 
 
+def test_donor_query_with_two_labels_is_one_part(engine: Loader) -> None:
+    item: _Box = (60.0, 105.0, 300.0, 140.0)
+    raw = [_raw(engine, "text", _TEXT, 0)]
+    donors = [
+        _donor(engine, "list_item", item, score=0.6),
+        _donor(engine, "code", item, score=0.5),
+    ]
+    assert _page(engine, raw, donors) == [("Text", 0, list(_TEXT))]
+
+
+def test_donor_box_standing_in_table_drops(engine: Loader) -> None:
+    # 70 % of the text box lies in the table, so it stays; the donor box
+    # covers that part, replaces the text box, and lies wholly in the table.
+    text: _Box = (60.0, 650.0, 300.0, 720.0)
+    donor: _Box = (60.0, 650.0, 300.0, 700.0)
+    raw = [_raw(engine, "table", _TABLE, 0), _raw(engine, "text", text, 1)]
+    assert _page(engine, raw, [_donor(engine, "list_item", donor)]) == [
+        ("Table", 0, list(_TABLE))
+    ]
+
+
+def test_empty_formula_number_does_not_grow_equation(engine: Loader) -> None:
+    empty: _Box = (480.0, 320.0, 700.0, 320.0)
+    raw = [
+        _raw(engine, "display_formula", _EQUATION, 0),
+        _raw(engine, "formula_number", empty, 1),
+    ]
+    assert _page(engine, raw) == [("Equation", 0, list(_EQUATION))]
+
+
 @dataclass
 class _Pixels:
     images: list[Image.Image]

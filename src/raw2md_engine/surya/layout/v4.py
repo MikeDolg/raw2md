@@ -3,9 +3,10 @@
 The predictor reads the page layout for the layout builder: page images in,
 one `LayoutResult` per page out, boxes in image pixels. V4 has no class for a
 list item, so a donor model gives them. The box rules are plain functions over
-the raw boxes of one page, applied in this order: one label per query, the
-class map, formula numbers into their equation, boxes inside a table dropped,
-donor boxes into the text boxes, empty boxes dropped. A box inside another box
+the raw boxes of one page, applied in this order: one label per query,
+empty boxes dropped, the class map, formula numbers into their equation, boxes
+inside a table dropped, donor boxes into the text boxes, boxes inside a table
+dropped again. A box inside another box
 stays unless the outer box is a table.
 """
 
@@ -199,6 +200,21 @@ def _owner(donor: DonorBox, boxes: list[PageBox]) -> int | None:
     return index if share >= DONOR_IN_TEXT else None
 
 
+def _best_per_query(donors: list[DonorBox]) -> list[DonorBox]:
+    """The best eligible label of each donor query, which is one box.
+
+    The donor post-processing can return one query under several labels, and
+    two labels of one box would count as two parts of a text box.
+    """
+    best: dict[Bbox, DonorBox] = {}
+    for donor in donors:
+        if donor.score < DONOR_SCORE or donor.label not in DONOR_CLASSES:
+            continue
+        if donor.box not in best or donor.score > best[donor.box].score:
+            best[donor.box] = donor
+    return list(best.values())
+
+
 def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     """Donor boxes replace or split the text box that holds them.
 
@@ -206,9 +222,7 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     outside every text box drops.
     """
     parts: dict[int, list[DonorBox]] = {}
-    for donor in donors:
-        if donor.score < DONOR_SCORE or donor.label not in DONOR_CLASSES:
-            continue
+    for donor in _best_per_query(donors):
         if (index := _owner(donor, boxes)) is not None:
             parts.setdefault(index, []).append(donor)
     result: list[PageBox] = []
@@ -237,13 +251,16 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
     boxes: list[PageBox] = []
     numbers: list[PageBox] = []
     for box in best_labels(raw):
+        if _area(box.box) == 0:
+            continue
         if box.label == FORMULA_NUMBER:
             numbers.append(_page_box(box, FORMULA_NUMBER))
         elif (label := CLASSES[box.label]) is not None:
             boxes.append(_page_box(box, label))
     for number in numbers:
         boxes = attach_number(boxes, number)
-    boxes = apply_donor(drop_inside_tables(boxes), donors)
+    # A donor box can stand in a table even when its text box did not.
+    boxes = drop_inside_tables(apply_donor(drop_inside_tables(boxes), donors))
     # The sort is stable, so the parts of a split text box keep their order.
     return [
         LayoutBox(
@@ -254,7 +271,6 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
             confidence=box.score,
         )
         for box in sorted(boxes, key=lambda box: box.position)
-        if box.box[2] > box.box[0] and box.box[3] > box.box[1]
     ]
 
 
