@@ -334,7 +334,13 @@ of the repository holds each change with its diff.
   where the loader of an image processor always reads that attribute
   (2026-12-02). Changed file, under src/raw2md_engine/surya/:
   `common/donut/processor.py`.
+- A new layout predictor reads the page layout with PP-DocLayoutV4 behind
+  the call of the layout predictor of the copy. It keeps the best label of
+  each box, maps the classes of the model to the block types of the copy,
+  joins a formula number to the equation of its row, and drops a box that
+  lies inside a table or has no area (2026-12-06). Added file, under
+  src/raw2md_engine/surya/: `layout/v4.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-02.
+Last change: 2026-12-06.
