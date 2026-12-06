@@ -1,8 +1,9 @@
-"""Rules that restore a converter's demoted or misnested list markup.
+"""Rules that restore a converter's demoted, misnested, or split list markup.
 
 `normalize_lists` and `separate_bold_list_marker` rewrite a block of adjacent
 list-item lines. `drop_stray_bullet_glyph` and `promote_dingbat_bullet` read
-one line at a time. A block that could be genuine nesting stays untouched.
+one line at a time. `rejoin_split_list_items` reads an item against the line
+above it. A block that could be genuine nesting stays untouched.
 """
 
 from __future__ import annotations
@@ -12,8 +13,21 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 
-from raw2md.cleaning.segments import LIST_ITEM_RE
-from raw2md.mdtext.lines import is_thematic_break
+from raw2md.cleaning.prose import demark_seam_end
+from raw2md.cleaning.segments import (
+    LIST_ITEM_RE,
+    declares_a_symbol,
+    is_image_only_line,
+)
+from raw2md.mdtext.lines import ATX_HEADING_RE, is_thematic_break
+from raw2md.mdtext.math_spans import is_math_only_line
+from raw2md.mdtext.pages import page_mark_number
+from raw2md.mdtext.seams import (
+    caption_label_end,
+    closes_sentence,
+    first_half_runs_on,
+    second_half_runs_on,
+)
 from raw2md.mdtext.tables import has_cell_separator
 from raw2md.mdtext.zones import Segment
 
@@ -518,3 +532,197 @@ def _lone_child_index(items: list[_ListItem], base: int) -> int | None:
         return None
     flush_before = sum(1 for k in range(child) if items[k].indent == base)
     return child if flush_before >= 2 else None
+
+
+# A wrapped line of prose holds several words. A shorter line above an item
+# is an index head, a label, or a margin line.
+_SPLIT_TAIL_MIN_WORDS = 4
+# Words that the second half repeats from the first: a fragment emitted twice.
+_SPLIT_RESTATED_MIN_WORDS = 4
+_SPLIT_WORD_RE = re.compile(r"\w+")
+# A legend entry opens with a symbol and its separator (`d2 : diameter`).
+_LEGEND_HEAD_RE = re.compile(
+    rf"^\S{{1,15}}\s*[:={chr(0x2259)}{chr(0x2261)}{chr(0x2013)}{chr(0x2014)}-]\s"
+)
+# A roman item number in lowercase (`ii)`, `iv.`) opens an item, not a word.
+_ROMAN_ITEM_RE = re.compile(r"^[ivxlc]{1,6}[.)]")
+# A symbol set in italics (`*x*`) opens a formula or a legend, not a clause.
+_EMPHASIZED_SYMBOL_RE = re.compile(r"^[*_]+\w{1,2}[*_]+")
+# An entry that closes on a conjunction after a semicolon (`...; and`) is a
+# list entry before the last one, whatever its language.
+_ENTRY_CONJUNCTION_RE = re.compile(r";\s*\w+$")
+_NON_TEXT_OPENERS = ("|", ">", "<", "$$", "```", "~~~")
+# A bullet glyph between words joins entries crushed onto one line: a row of
+# a spec table or a list, not a sentence.
+_INLINE_BULLET = f" {chr(0x2022)} "
+
+
+def rejoin_split_list_items(
+    seg_list: list[Segment], captions: tuple[str, ...]
+) -> list[Segment]:
+    """Join a bullet that carries on the sentence of the line above it.
+
+    A layout model can cut a paragraph box at a wrapped line and read the rest
+    as a list item: the item opens in lowercase, the line above breaks off
+    mid-sentence. The item text joins that line and its marker goes. A line
+    ending in a letter and a hyphen keeps the item text on a line of its own
+    below, so the hyphen rejoin decides the word. A bullet followed by another
+    lowercase bullet is an entry of a list and stays. `captions` is the
+    `caption_labels` section of keywords.yaml.
+    """
+    out = list(seg_list)
+    idx = 0
+    while idx < len(out):
+        item = _split_item(out[idx])
+        above = _line_above(out, idx) if item is not None else None
+        if item is None or above is None:
+            idx += 1
+            continue
+        tail = _split_tail(out[above][0], captions)
+        if tail is None or not _carries_on(tail, item.content):
+            idx += 1
+            continue
+        if _next_item_runs_on(out, idx):
+            idx += 1
+            continue
+        line = out[above][0].rstrip()
+        joined = (
+            [(line, False), (item.content, False)]
+            if _breaks_a_word(tail)
+            else [(f"{line} {item.content}", False)]
+        )
+        out[above : idx + 1] = joined
+        idx = above + len(joined)
+    return out
+
+
+def _split_item(segment: Segment) -> _ListItem | None:
+    """The bullet item of `segment` when its text opens like a carried-on clause."""
+    line, protected = segment
+    if protected:
+        return None
+    item = _parse_list_item(line)
+    if item is None or item.indent > 3 or item.marker not in _BULLET_MARKERS:
+        return None
+    head = item.content.lstrip("*_")
+    if not second_half_runs_on(head) or _ROMAN_ITEM_RE.match(head):
+        return None
+    if declares_a_symbol(head) or _LEGEND_HEAD_RE.match(head):
+        return None
+    if _EMPHASIZED_SYMBOL_RE.match(item.content):
+        return None
+    # A short entry that closes no sentence is a list entry or a table value;
+    # the rest of a sentence either runs long or closes it.
+    words = _SPLIT_WORD_RE.findall(item.content)
+    if len(words) < _SPLIT_TAIL_MIN_WORDS and not closes_sentence(
+        demark_seam_end(item.content)
+    ):
+        return None
+    return item
+
+
+def _line_above(seg_list: list[Segment], idx: int) -> int | None:
+    """Index of the line above `idx` past blank lines, or None at a protected one."""
+    above = idx - 1
+    while above >= 0 and _is_blank(seg_list[above]):
+        above -= 1
+    if above < 0 or seg_list[above][1]:
+        return None
+    return above
+
+
+def _split_tail(line: str, captions: tuple[str, ...]) -> str | None:
+    """The stripped end of `line` when it breaks off a sentence of prose, else None.
+
+    The line is paragraph text or a list item whose text opens in uppercase:
+    an item that opens in lowercase is an entry of a lowercase list. A
+    heading, a table row, a caption, display math, and a page mark end no
+    sentence that an item carries on.
+    """
+    core = line.strip()
+    if page_mark_number(line) is not None:
+        return None
+    item = _parse_list_item(line)
+    if item is not None:
+        text = item.content
+        if second_half_runs_on(text.lstrip("*_")) and not _breaks_a_word(text):
+            return None
+    elif (
+        line.startswith(("    ", "\t"))
+        or ATX_HEADING_RE.match(core)
+        or core.startswith(_NON_TEXT_OPENERS)
+        or has_cell_separator(core)
+        or is_image_only_line(core)
+        or is_math_only_line(core)
+    ):
+        return None
+    else:
+        text = core
+    if _INLINE_BULLET in text:
+        return None
+    if caption_label_end(text.lstrip("*_"), captions, capitalized=False) is not None:
+        return None
+    tail = demark_seam_end(text)
+    words = _SPLIT_WORD_RE.findall(tail)
+    if len(words) < _SPLIT_TAIL_MIN_WORDS or words[-1].isdigit():
+        return None
+    if not first_half_runs_on(tail) or not any(ch.islower() for ch in tail):
+        return None
+    if _ENTRY_CONJUNCTION_RE.search(tail):
+        return None
+    # A hyphen after anything but a letter is a sign or a dash, not a break.
+    if tail.endswith("-") and not _breaks_a_word(tail):
+        return None
+    return tail
+
+
+def _carries_on(tail: str, content: str) -> bool:
+    """True unless the item and the line repeat each other.
+
+    A word on both sides of the seam is a catchword. The opening words of the
+    item inside the line, or the closing words of the line inside the item,
+    are a fragment emitted twice.
+    """
+    before = [word.casefold() for word in _SPLIT_WORD_RE.findall(tail)]
+    after = [word.casefold() for word in _SPLIT_WORD_RE.findall(content)]
+    if before and after and before[-1] == after[0]:
+        return False
+    size = _SPLIT_RESTATED_MIN_WORDS
+    return not (_holds_run(before, after[:size]) or _holds_run(after, before[-size:]))
+
+
+def _holds_run(words: list[str], run: list[str]) -> bool:
+    """True when `run`, of the restated length, stands as one stretch in `words`."""
+    if len(run) < _SPLIT_RESTATED_MIN_WORDS:
+        return False
+    return any(
+        words[pos : pos + len(run)] == run for pos in range(len(words) - len(run) + 1)
+    )
+
+
+def _breaks_a_word(text: str) -> bool:
+    """True when `text` ends in a letter and a hyphen: no list entry ends so."""
+    tail = demark_seam_end(text)
+    return tail.endswith("-") and tail[-2:-1].isalpha()
+
+
+def _next_item_runs_on(seg_list: list[Segment], idx: int) -> bool:
+    """True when the next line past blank lines is a bullet opening in lowercase.
+
+    An item that breaks a word at its end runs on into that bullet, so the
+    two are pieces of one sentence rather than entries of a list.
+    """
+    item = _parse_list_item(seg_list[idx][0])
+    if item is not None and _breaks_a_word(item.content):
+        return False
+    nxt = idx + 1
+    while nxt < len(seg_list) and _is_blank(seg_list[nxt]):
+        nxt += 1
+    if nxt == len(seg_list) or seg_list[nxt][1]:
+        return False
+    item = _parse_list_item(seg_list[nxt][0])
+    return (
+        item is not None
+        and item.marker in _BULLET_MARKERS
+        and second_half_runs_on(item.content.lstrip("*_"))
+    )

@@ -114,7 +114,9 @@ def test_capital_letter_after_the_cut_does_not_join() -> None:
     "second",
     [
         "# valve stays closed",
-        "- valve stays closed",
+        # A lone lowercase bullet under an open line is the list rule's split
+        # item; an entry of a list of such bullets is structure.
+        "- valve stays closed\n- pump stops",
         "1. valve stays closed",
         "| valve | closed |\n| --- | --- |\n| a | b |",
         "$$\nx = 1\n$$",

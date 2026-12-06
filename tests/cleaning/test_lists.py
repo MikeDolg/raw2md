@@ -7,6 +7,8 @@ stands.
 from __future__ import annotations
 
 from raw2md.cleaner import clean, clean_in_place
+from raw2md.cleaning.lists import rejoin_split_list_items
+from raw2md.mdtext.zones import segments
 
 # ---- list de-nesting ---------------------------------------------------------
 
@@ -409,3 +411,163 @@ def test_roman_sublist_under_a_letter_item_is_kept() -> None:
 def test_lift_is_declined_when_indented_text_continues_the_item() -> None:
     text = "21. A\n   22. B\n\n        Continued text.\n"
     assert clean_in_place(text) == text
+
+
+# ---- list item split from a sentence ----------------------------------------
+
+
+def test_an_item_carrying_on_a_paragraph_line_joins_it() -> None:
+    text = (
+        "The wheel turns at a constant speed when the\n\n"
+        "- belt runs on the outer rim.\n"
+    )
+    assert clean_in_place(text) == (
+        "The wheel turns at a constant speed when the belt runs on the outer rim.\n"
+    )
+
+
+def test_an_item_carrying_on_the_item_above_joins_it() -> None:
+    text = (
+        "- **4.2.** A cart moves along a straight track and its speed\n"
+        "- grows at a constant rate.\n"
+        "  - *Answer.* Ten metres.\n"
+    )
+    assert clean_in_place(text) == (
+        "- **4.2.** A cart moves along a straight track and its speed grows at"
+        " a constant rate.\n"
+        "  - *Answer.* Ten metres.\n"
+    )
+
+
+def test_an_item_carrying_on_an_ordered_item_joins_it() -> None:
+    text = (
+        "1. Can three forces that do not lie in one\n"
+        "- plane be in balance?\n"
+        "2. Name the rules for a pair of forces.\n"
+    )
+    assert clean_in_place(text) == (
+        "1. Can three forces that do not lie in one plane be in balance?\n"
+        "2. Name the rules for a pair of forces.\n"
+    )
+
+
+def test_a_hyphen_break_leaves_the_word_to_the_hyphen_rejoin() -> None:
+    lead = "The cart keeps its acceleration. The acceleration stays fixed.\n\n"
+    text = (
+        lead
+        + "- A cart moves on a straight track with an accel-\n\n- eration of two.\n"
+    )
+    joined = rejoin_split_list_items(segments(text), ())
+    assert "\n".join(line for line, _ in joined) == (
+        lead + "- A cart moves on a straight track with an accel-\neration of two."
+    )
+    assert clean_in_place(text) == (
+        lead + "- A cart moves on a straight track with an acceleration of two.\n"
+    )
+
+
+def test_an_item_breaking_a_word_carries_on_into_the_next_item() -> None:
+    text = (
+        "- A cart moves on a straight track with an accel-\n"
+        "- eration of two, and its veloc-\n"
+        "- ity grows.\n"
+    )
+    joined = rejoin_split_list_items(segments(text), ())
+    assert [line for line, _ in joined] == [
+        "- A cart moves on a straight track with an accel-",
+        "eration of two, and its veloc-",
+        "ity grows.",
+    ]
+
+
+def test_a_list_of_lowercase_entries_is_left_alone() -> None:
+    text = "The kit holds the parts listed\n- a motor,\n- a belt,\n- a pulley\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_lowercase_entry_is_left_alone() -> None:
+    text = "Fruit of the season:\n\n- apples and pears from the north,\n- plums\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_short_line_is_left_alone() -> None:
+    # An index head, whose subentry opens in lowercase.
+    text = "Vector\n\n- tangent to a curve\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_line_ending_on_a_number_is_left_alone() -> None:
+    text = "Speed of a point in a moving frame 12\n- relative to the frame\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_caption_is_left_alone() -> None:
+    text = "Fig. 3 Model of the frame\n\n- shows the mesh near the support.\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_heading_is_left_alone() -> None:
+    text = "## Motion of the wheel\n\n- shown in the figure below.\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_opening_with_a_letter_label_is_left_alone() -> None:
+    text = "The load acts on the beam so that the\n- a) shear is zero;\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_opening_with_a_roman_label_is_left_alone() -> None:
+    text = "The load acts on the beam so that the\n- ii) shear is zero;\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_legend_entry_is_left_alone() -> None:
+    text = "The symbols of the formula stand for the\n- d : inner diameter (mm)\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_item_opening_with_a_symbol_in_italics_is_left_alone() -> None:
+    text = "The radius of the wheel is equal to the length\n- *x* of the arm.\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_short_entry_that_closes_no_sentence_is_left_alone() -> None:
+    text = "Heat and oxidation resistance of the alloy\n\n- thermal control\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_short_item_that_closes_a_sentence_joins_the_line() -> None:
+    text = "Both rods turn about their centres while they\n- swing.\n"
+    assert clean_in_place(text) == (
+        "Both rods turn about their centres while they swing.\n"
+    )
+
+
+def test_an_entry_closing_on_a_conjunction_keeps_the_next_entry() -> None:
+    text = (
+        "The method comprises supplying a gas to the chamber; and\n"
+        "- discharging the gas from the chamber.\n"
+    )
+    assert clean_in_place(text) == text
+
+
+def test_an_item_that_restates_the_line_is_left_alone() -> None:
+    text = (
+        "Can three forces applied to one solid body be in\n"
+        "- can three forces applied to one solid body be in balance?\n"
+    )
+    assert clean_in_place(text) == text
+
+
+def test_an_item_under_a_crushed_row_of_entries_is_left_alone() -> None:
+    text = "Grade A 70 black • for high temperatures\n- not for hot steam\n"
+    assert clean_in_place(text) == text
+
+
+def test_split_item_join_is_idempotent() -> None:
+    text = (
+        "The wheel turns at a constant speed when the\n\n"
+        "- belt runs on the outer rim.\n"
+    )
+    once = clean(text)
+    assert clean(once) == once

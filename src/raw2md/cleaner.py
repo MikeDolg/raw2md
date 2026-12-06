@@ -73,6 +73,7 @@ from raw2md.cleaning import (
     recut_periodic_stack,
     recut_swallowed_cells,
     rejoin_hyphenation,
+    rejoin_split_list_items,
     repair_attested_tokens,
     reunite_split_formulas,
     reunite_split_tables,
@@ -178,11 +179,9 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     seg_list = close_unpaired_delimiters(seg_list)
     # Last of the span rules: it moves every span bound after the insert.
     seg_list = separate_glued_inline_spans(seg_list)
-    # Before list de-nesting, so the promoted items form a block.
-    seg_list = promote_dingbat_bullet(seg_list)
-    seg_list = normalize_lists(seg_list)
-    seg_list = separate_bold_list_marker(seg_list)
-    seg_list = drop_stray_bullet_glyph(seg_list)
+    # Before the hyphen rejoin, which decides a word that a split list item
+    # leaves broken at a line end.
+    seg_list = _fix_lists(seg_list, options)
     # Before every table rule: the line fix drops a header row of symbols only,
     # such as a lone leader, and a table that opens on its separator reads as
     # no table to them. A lone row below stays for the postcondition, since
@@ -257,6 +256,18 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # Last of all: it writes blank lines inside a protected zone, which every
     # rule above reads as one line per table row.
     return open_math_html_cells(collapse_blanks(seg_list))
+
+
+def _fix_lists(seg_list: list[Segment], options: CleanOptions) -> list[Segment]:
+    """The list rules, in the order their evidence needs."""
+    # Before the de-nesting, so the promoted items form a block.
+    seg_list = promote_dingbat_bullet(seg_list)
+    # Before the de-nesting, which would count a split item as an entry of its
+    # block and flatten the real child under it.
+    seg_list = rejoin_split_list_items(seg_list, options.keywords.caption_labels)
+    seg_list = normalize_lists(seg_list)
+    seg_list = separate_bold_list_marker(seg_list)
+    return drop_stray_bullet_glyph(seg_list)
 
 
 def _fix_raw_text(text: str, options: CleanOptions) -> str:

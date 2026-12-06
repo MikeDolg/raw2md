@@ -38,6 +38,7 @@ from raw2md.cleaning.lists import (
     drop_stray_bullet_glyph,
     normalize_lists,
     promote_dingbat_bullet,
+    rejoin_split_list_items,
     separate_bold_list_marker,
 )
 from raw2md.cleaning.math import (
@@ -161,6 +162,7 @@ __all__ = [
     "recut_periodic_stack",
     "recut_swallowed_cells",
     "rejoin_hyphenation",
+    "rejoin_split_list_items",
     "repair_attested_tokens",
     "reunite_split_formulas",
     "reunite_split_tables",
