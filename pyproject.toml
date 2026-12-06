@@ -104,12 +104,17 @@ dependencies = [
     # year.
     "regex>=2024.4.28",
     "scikit-learn>=1.6.1,<2",
+    # The post-processing of the layout model in transformers imports it.
+    "scipy>=1.17.1,<2",
     "six>=1.15,<2",
     # The range that transformers 5 declares.
     "tokenizers>=0.23.1,<0.24",
     # The range holds the one minor release that the engine output is checked
     # on. tool.uv.sources picks the CUDA build of this direct requirement.
     "torch>=2.15,<2.16",
+    # The image processors of the layout models in transformers import it.
+    # The range is the release that pairs with the torch range.
+    "torchvision>=0.29.2,<0.30",
     # raw2md imports tqdm as well.
     "tqdm>=4.66.1,<5",
     # 5.10 is the first release outside the published security advisories.
@@ -138,6 +143,9 @@ explicit = true
 
 [tool.uv.sources]
 torch = [
+    { index = "pytorch-cu132", marker = "(sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')" },
+]
+torchvision = [
     { index = "pytorch-cu132", marker = "(sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')" },
 ]
 

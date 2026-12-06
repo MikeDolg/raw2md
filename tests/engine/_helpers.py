@@ -26,7 +26,6 @@ _HIDDEN = ("torch", _ENGINE)
 # disk.
 _SURYA_PREDICTORS = {
     "detection": "DetectionPredictor",
-    "layout": "LayoutPredictor",
     "ocr_error": "OCRErrorPredictor",
     "recognition": "RecognitionPredictor",
     "table_rec": "TableRecPredictor",

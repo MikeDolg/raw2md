@@ -28,8 +28,14 @@ def _raw(engine: Loader, label: str, box: _Box, order: int, score: float = 0.9) 
     return engine("surya.layout.v4").RawBox(label, score, box, polygon, order)
 
 
-def _page(engine: Loader, raw: list[Any]) -> list[tuple[str, int, list[float]]]:
-    boxes = engine("surya.layout.v4").page_boxes(raw)
+def _donor(engine: Loader, label: str, box: _Box, score: float = 0.9) -> Any:
+    return engine("surya.layout.v4").DonorBox(label, score, box)
+
+
+def _page(
+    engine: Loader, raw: list[Any], donors: list[Any] | None = None
+) -> list[tuple[str, int, list[float]]]:
+    boxes = engine("surya.layout.v4").page_boxes(raw, donors or [])
     return [(box.label, box.position, box.bbox) for box in boxes]
 
 
@@ -85,7 +91,7 @@ def test_formula_number_grows_equation_of_its_row(engine: Loader) -> None:
         _raw(engine, "display_formula", _EQUATION, 0),
         _raw(engine, "formula_number", _NUMBER, 1),
     ]
-    boxes = engine("surya.layout.v4").page_boxes(raw)
+    boxes = engine("surya.layout.v4").page_boxes(raw, [])
     assert [(box.label, box.bbox) for box in boxes] == [
         ("Equation", [150.0, 300.0, 520.0, 340.0])
     ]
@@ -163,6 +169,115 @@ def test_page_without_boxes_is_empty(engine: Loader) -> None:
     assert _page(engine, []) == []
 
 
+# Two list items that together cover the text box _TEXT.
+_ITEM_TOP: _Box = (50.0, 100.0, 550.0, 150.0)
+_ITEM_BOTTOM: _Box = (50.0, 150.0, 550.0, 200.0)
+
+
+@pytest.mark.parametrize(
+    ("donor_class", "label"),
+    [("list_item", "ListItem"), ("code", "Code"), ("form", "Form")],
+)
+def test_donor_box_covering_text_replaces_it(
+    engine: Loader, donor_class: str, label: str
+) -> None:
+    item: _Box = (55.0, 105.0, 545.0, 195.0)
+    raw = [_raw(engine, "text", _TEXT, 4)]
+    page = engine("surya.layout.v4").page_boxes(
+        raw, [_donor(engine, donor_class, item, score=0.6)]
+    )
+    assert [(box.label, box.position, box.bbox) for box in page] == [
+        (label, 4, list(item))
+    ]
+    assert page[0].top_k == {label: 0.6}
+    assert page[0].polygon == [
+        [55.0, 105.0],
+        [545.0, 105.0],
+        [545.0, 195.0],
+        [55.0, 195.0],
+    ]
+
+
+def test_lone_donor_box_covering_little_text_keeps_it(engine: Loader) -> None:
+    # The item covers 60 % of the text box, under the share that replaces it.
+    item: _Box = (50.0, 100.0, 550.0, 160.0)
+    raw = [_raw(engine, "text", _TEXT, 0)]
+    assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
+        ("Text", 0, list(_TEXT))
+    ]
+
+
+def test_donor_boxes_split_text_top_to_bottom(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "paragraph_title", (50.0, 40.0, 550.0, 80.0), 0),
+        _raw(engine, "text", _TEXT, 1),
+        _raw(engine, "text", _TABLE, 2),
+    ]
+    donors = [
+        _donor(engine, "list_item", _ITEM_BOTTOM),
+        _donor(engine, "list_item", _ITEM_TOP),
+    ]
+    assert _page(engine, raw, donors) == [
+        ("SectionHeader", 0, [50.0, 40.0, 550.0, 80.0]),
+        ("ListItem", 1, list(_ITEM_TOP)),
+        ("ListItem", 1, list(_ITEM_BOTTOM)),
+        ("Text", 2, list(_TABLE)),
+    ]
+
+
+def test_donor_box_goes_to_text_that_holds_most_of_it(engine: Loader) -> None:
+    upper: _Box = (50.0, 100.0, 550.0, 160.0)
+    lower: _Box = (50.0, 160.0, 550.0, 300.0)
+    # 80 % of the item lies in the upper box, and it covers all of it.
+    item: _Box = (50.0, 100.0, 550.0, 175.0)
+    raw = [_raw(engine, "text", upper, 0), _raw(engine, "text", lower, 1)]
+    assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
+        ("ListItem", 0, list(item)),
+        ("Text", 1, list(lower)),
+    ]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        # Outside every box.
+        (50.0, 750.0, 550.0, 790.0),
+        # Half inside the text box.
+        (50.0, 150.0, 550.0, 250.0),
+        # Inside a box that is not text.
+        (60.0, 300.0, 300.0, 330.0),
+    ],
+)
+def test_donor_box_outside_text_drops(engine: Loader, item: _Box) -> None:
+    raw = [
+        _raw(engine, "text", _TEXT, 0),
+        _raw(engine, "paragraph_title", (50.0, 290.0, 550.0, 340.0), 1),
+    ]
+    assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
+        ("Text", 0, list(_TEXT)),
+        ("SectionHeader", 1, [50.0, 290.0, 550.0, 340.0]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("donor_class", "score"), [("list_item", 0.35), ("table", 0.9)]
+)
+def test_donor_box_below_score_or_of_other_class_drops(
+    engine: Loader, donor_class: str, score: float
+) -> None:
+    raw = [_raw(engine, "text", _TEXT, 0)]
+    donors = [_donor(engine, donor_class, _TEXT, score=score)]
+    assert _page(engine, raw, donors) == [("Text", 0, list(_TEXT))]
+
+
+def test_donor_box_in_text_inside_table_drops(engine: Loader) -> None:
+    inside: _Box = (60.0, 410.0, 300.0, 500.0)
+    raw = [_raw(engine, "table", _TABLE, 0), _raw(engine, "text", inside, 1)]
+    assert _page(engine, raw, [_donor(engine, "list_item", inside)]) == [
+        ("Table", 0, list(_TABLE))
+    ]
+
+
 @dataclass
 class _Pixels:
     images: list[Image.Image]
@@ -193,13 +308,22 @@ class _Processor:
         return [self.pages[image.width] for image in outputs.images]
 
 
+@dataclass
 class _Model:
-    config = types.SimpleNamespace(
-        id2label={0: "text", 1: "paragraph_title", 2: "formula_number"}
-    )
+    id2label: dict[int, str]
+    seen: list[_Pixels] = field(default_factory=list)
+
+    @property
+    def config(self) -> Any:
+        return types.SimpleNamespace(id2label=self.id2label)
 
     def __call__(self, pixel_values: _Pixels) -> _Pixels:
+        self.seen.append(pixel_values)
         return pixel_values
+
+
+_V4_LABELS = {0: "text", 1: "paragraph_title", 2: "formula_number"}
+_DONOR_LABELS = {0: "text", 1: "list_item"}
 
 
 def _result(*boxes: tuple[int, float, _Box, int]) -> dict[str, list[Any]]:
@@ -213,6 +337,31 @@ def _result(*boxes: tuple[int, float, _Box, int]) -> dict[str, list[Any]]:
         ],
         "order_seq": [order for _, _, _, order in boxes],
     }
+
+
+def _donor_result(*boxes: tuple[int, float, _Box]) -> dict[str, list[Any]]:
+    return {
+        "labels": [label for label, _, _ in boxes],
+        "scores": [score for _, score, _ in boxes],
+        "boxes": [list(box) for _, _, box in boxes],
+    }
+
+
+def _predictor(
+    engine: Loader,
+    layout: _Processor,
+    donor: _Processor,
+    device: str = "cpu",
+) -> Any:
+    v4 = engine("surya.layout.v4")
+    predictor = v4.V4LayoutPredictor(
+        v4.Detector(_Model(_V4_LABELS), layout),
+        v4.Detector(_Model(_DONOR_LABELS), donor),
+        device,
+        "float32",
+    )
+    predictor.disable_tqdm = True
+    return predictor
 
 
 @pytest.fixture
@@ -231,21 +380,20 @@ def fake_torch(engine: Loader) -> Iterator[None]:
 def test_predictor_returns_one_layout_result_per_page(
     engine: Loader, fake_torch: None
 ) -> None:
-    processor = _Processor(
+    layout = _Processor(
         {
             600: _result((1, 0.8, _TEXT, 0), (0, 0.9, _TABLE, 1)),
             500: _result((2, 0.9, _NUMBER, 0)),
         }
     )
-    predictor = engine("surya.layout.v4").V4LayoutPredictor(
-        _Model(), processor, "cpu", "float32"
-    )
-    predictor.disable_tqdm = True
+    donor = _Processor({600: _donor_result(), 500: _donor_result()})
+    predictor = _predictor(engine, layout, donor)
     images = [Image.new("L", (600, 800), "white"), Image.new("RGB", (500, 700))]
 
     results = predictor(images, batch_size=1)
 
-    assert processor.calls == [[(800, 600)], [(700, 500)]]
+    assert layout.calls == [[(800, 600)], [(700, 500)]]
+    assert donor.calls == layout.calls
     assert [result.image_bbox for result in results] == [
         [0, 0, 600, 800],
         [0, 0, 500, 700],
@@ -268,29 +416,39 @@ def test_predictor_returns_one_layout_result_per_page(
     ]
 
 
-def test_predictor_moves_pixels_to_its_device(engine: Loader, fake_torch: None) -> None:
-    processor = _Processor({600: _result()})
-    seen: list[_Pixels] = []
-
-    class _Recorder(_Model):
-        def __call__(self, pixel_values: _Pixels) -> _Pixels:
-            seen.append(pixel_values)
-            return pixel_values
-
-    predictor = engine("surya.layout.v4").V4LayoutPredictor(
-        _Recorder(), processor, "cuda", "float32"
+def test_predictor_splits_text_by_donor_items(engine: Loader, fake_torch: None) -> None:
+    layout = _Processor({600: _result((0, 0.9, _TEXT, 0))})
+    donor = _Processor(
+        {
+            600: _donor_result(
+                (1, 0.7, _ITEM_BOTTOM), (0, 0.9, _TEXT), (1, 0.8, _ITEM_TOP)
+            )
+        }
     )
-    predictor.disable_tqdm = True
+    predictor = _predictor(engine, layout, donor)
+
+    (result,) = predictor([Image.new("RGB", (600, 800))])
+
+    assert [(box.label, box.position, box.bbox) for box in result.bboxes] == [
+        ("ListItem", 0, list(_ITEM_TOP)),
+        ("ListItem", 0, list(_ITEM_BOTTOM)),
+    ]
+
+
+def test_predictor_moves_pixels_to_its_device(engine: Loader, fake_torch: None) -> None:
+    predictor = _predictor(
+        engine, _Processor({600: _result()}), _Processor({600: _donor_result()}), "cuda"
+    )
 
     results = predictor([Image.new("RGB", (600, 800))])
 
-    assert [pixels.moved_to for pixels in seen] == [("cuda", "float32")]
+    for detector in (predictor.layout, predictor.donor):
+        assert [pixels.moved_to for pixels in detector.model.seen] == [
+            ("cuda", "float32")
+        ]
     assert [result.bboxes for result in results] == [[]]
 
 
 def test_predictor_without_images_returns_nothing(engine: Loader) -> None:
-    predictor = engine("surya.layout.v4").V4LayoutPredictor(
-        _Model(), _Processor({}), "cpu", "float32"
-    )
-    predictor.disable_tqdm = True
+    predictor = _predictor(engine, _Processor({}), _Processor({}))
     assert predictor([]) == []

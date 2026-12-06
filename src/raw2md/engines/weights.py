@@ -14,27 +14,32 @@ from pathlib import Path
 REPO_ID = "MikeDolg/raw2md-models"
 
 # The full commit hash: a branch name would let the files change under a release.
-REVISION = "6ad3261a67cb2d5e34f9dd0ae28cde338052002c"
+REVISION = "c1c980d89529039a604a7d1a2ad27a37693f4bfa"
 
 STAMP_NAME = "revision"
 
 # The checkpoint folders of the engine and their files, as each manifest.json
 # lists them.
 _CHECKPOINTS: dict[str, tuple[str, ...]] = {
-    "layout/surya-2025_09_23": (
+    "layout/docling-heron-2026_02_09": (
         ".gitattributes",
+        "LICENSE",
         "README.md",
         "config.json",
+        "docling_heron_400.png",
         "manifest.json",
         "model.safetensors",
         "preprocessor_config.json",
-        "processor_config.json",
-        "special_tokens_map.json",
-        "specials.json",
-        "specials_dict.json",
-        "tokenizer_config.json",
-        "training_args.bin",
-        "vocab_math.json",
+    ),
+    "layout/pp-doclayoutv4-2026_12_03": (
+        ".gitattributes",
+        "LICENSE",
+        "README.md",
+        "config.json",
+        "inference.yml",
+        "manifest.json",
+        "model.safetensors",
+        "preprocessor_config.json",
     ),
     "ocr_error_detection/surya-2025_02_18": (
         ".gitattributes",

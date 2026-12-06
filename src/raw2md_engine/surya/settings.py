@@ -70,10 +70,6 @@ class Settings:
     )
     RECOGNITION_PAD_VALUE: int = 255  # Should be 0 or 255
 
-    # Layout
-    LAYOUT_MODEL_CHECKPOINT: str = "s3://layout/2025_09_23"
-    LAYOUT_BATCH_SIZE: int | None = None
-
     # Table Rec
     TABLE_REC_MODEL_CHECKPOINT: str = "s3://table_recognition/2025_02_18"
     TABLE_REC_IMAGE_SIZE: dict = {"height": 768, "width": 768}

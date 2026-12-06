@@ -8,8 +8,8 @@ from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.marker.schema.polygon import PolygonBox
 from raw2md_engine.marker.schema.registry import get_block_class
 from raw2md_engine.marker.settings import settings
-from raw2md_engine.surya.layout import LayoutPredictor
 from raw2md_engine.surya.layout.schema import LayoutBox, LayoutResult
+from raw2md_engine.surya.layout.v4 import V4LayoutPredictor
 
 
 class LayoutBuilder(BaseBuilder):
@@ -42,7 +42,7 @@ class LayoutBuilder(BaseBuilder):
         float, "The maximum fraction to expand the layout box bounds by"
     ] = 0.05
 
-    def __init__(self, layout_model: LayoutPredictor, config=None):
+    def __init__(self, layout_model: V4LayoutPredictor, config=None):
         self.layout_model = layout_model
 
         super().__init__(config)

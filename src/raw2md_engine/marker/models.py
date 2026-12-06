@@ -6,7 +6,7 @@ os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = (
 
 from raw2md_engine.surya.detection import DetectionPredictor
 from raw2md_engine.surya.foundation import FoundationPredictor
-from raw2md_engine.surya.layout import LayoutPredictor
+from raw2md_engine.surya.layout.v4 import V4LayoutPredictor
 from raw2md_engine.surya.ocr_error import OCRErrorPredictor
 from raw2md_engine.surya.recognition import RecognitionPredictor
 from raw2md_engine.surya.settings import settings as surya_settings
@@ -22,14 +22,7 @@ def create_model_dict(
 ) -> dict:
     surya_settings.MODEL_DIR = weights_dir
     return {
-        "layout_model": LayoutPredictor(
-            FoundationPredictor(
-                checkpoint=surya_settings.LAYOUT_MODEL_CHECKPOINT,
-                attention_implementation=attention_implementation,
-                device=device,
-                dtype=dtype,
-            )
-        ),
+        "layout_model": V4LayoutPredictor.load(device=device, dtype=dtype),
         "recognition_model": RecognitionPredictor(
             FoundationPredictor(
                 checkpoint=surya_settings.RECOGNITION_MODEL_CHECKPOINT,

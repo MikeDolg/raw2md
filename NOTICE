@@ -340,6 +340,14 @@ of the repository holds each change with its diff.
   joins a formula number to the equation of its row, and drops a box that
   lies inside a table or has no area (2026-12-06). Added file, under
   src/raw2md_engine/surya/: `layout/v4.py`.
+- The new layout predictor takes list items, code, and forms from
+  docling-layout-heron: a box of that model replaces the text box that holds
+  it, or several such boxes split it. The model dictionary builds the new
+  predictor, and the layout predictor of the copy, its label map, and its
+  settings go (2026-12-06). Changed files, under src/raw2md_engine/:
+  `surya/layout/v4.py`, `surya/layout/__init__.py`, `surya/settings.py`,
+  `marker/models.py`, and `marker/builders/layout.py`. Removed file:
+  `surya/layout/label.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

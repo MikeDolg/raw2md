@@ -1,11 +1,12 @@
-"""Page layout from PP-DocLayoutV4.
+"""Page layout from PP-DocLayoutV4, with list items from docling-layout-heron.
 
-The predictor stands in for the surya `LayoutPredictor` behind the same call:
-page images in, one `LayoutResult` per page out, boxes in image pixels. The
-box rules are plain functions over the raw boxes of one page, applied in this
-order: one label per query, the class map, formula numbers into their
-equation, boxes inside a table dropped, empty boxes dropped. Unlike the surya
-predictor, a box inside another box stays unless the outer box is a table.
+The predictor reads the page layout for the layout builder: page images in,
+one `LayoutResult` per page out, boxes in image pixels. V4 has no class for a
+list item, so a donor model gives them. The box rules are plain functions over
+the raw boxes of one page, applied in this order: one label per query, the
+class map, formula numbers into their equation, boxes inside a table dropped,
+donor boxes into the text boxes, empty boxes dropped. A box inside another box
+stays unless the outer box is a table.
 """
 
 from __future__ import annotations
@@ -18,13 +19,15 @@ from PIL import Image
 
 from raw2md_engine.surya.layout.schema import LayoutBox, LayoutResult
 
-# The checkpoint folder under the weights folder of the engine.
+# The checkpoint folders under the weights folder of the engine.
 CHECKPOINT = "layout/pp-doclayoutv4-2026_12_03"
+DONOR_CHECKPOINT = "layout/docling-heron-2026_02_09"
 
 # The reading order decodes over the boxes above DECODE_SCORE; KEEP_SCORE then
 # drops boxes without a change to the order of the rest.
 DECODE_SCORE = 0.3
 KEEP_SCORE = 0.4
+DONOR_SCORE = 0.4
 
 # A formula number is in the row of an equation when they overlap vertically
 # by this share of the number height.
@@ -32,6 +35,11 @@ NUMBER_ROW_OVERLAP = 0.5
 # No later step removes a block inside a table, so the text of a box with this
 # share of its area inside a table would repeat.
 INSIDE_TABLE = 0.8
+# A donor box belongs to the text box that holds this share of its area. One
+# donor box replaces its text box only when it covers this share of the text
+# box; a smaller lone box marks a part of a paragraph, which stays text.
+DONOR_IN_TEXT = 0.7
+DONOR_COVERS_TEXT = 0.7
 
 FORMULA_NUMBER = "formula_number"
 
@@ -64,6 +72,9 @@ CLASSES: dict[str, str | None] = {
     "inline_formula": None,
 }
 
+# The engine label of each donor class that V4 lacks; the other classes drop.
+DONOR_CLASSES = {"list_item": "ListItem", "code": "Code", "form": "Form"}
+
 _BATCH_SIZE = 8
 
 Bbox = tuple[float, float, float, float]
@@ -79,6 +90,15 @@ class RawBox:
     box: Bbox
     polygon: Polygon
     order: int
+
+
+@dataclass(frozen=True)
+class DonorBox:
+    """One label of one donor query."""
+
+    label: str
+    score: float
+    box: Bbox
 
 
 @dataclass(frozen=True)
@@ -168,8 +188,52 @@ def drop_inside_tables(boxes: list[PageBox]) -> list[PageBox]:
     ]
 
 
-def page_boxes(raw: list[RawBox]) -> list[LayoutBox]:
-    """The engine boxes of one page from its raw V4 boxes."""
+def _owner(donor: DonorBox, boxes: list[PageBox]) -> int | None:
+    """The text box that holds the largest share of the donor box, if enough."""
+    shares = [
+        (_share_inside(donor.box, box.box), index)
+        for index, box in enumerate(boxes)
+        if box.label == "Text"
+    ]
+    share, index = max(shares, key=lambda item: item[0], default=(0.0, None))
+    return index if share >= DONOR_IN_TEXT else None
+
+
+def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
+    """Donor boxes replace or split the text box that holds them.
+
+    The parts take the position of the text box, top to bottom. A donor box
+    outside every text box drops.
+    """
+    parts: dict[int, list[DonorBox]] = {}
+    for donor in donors:
+        if donor.score < DONOR_SCORE or donor.label not in DONOR_CLASSES:
+            continue
+        if (index := _owner(donor, boxes)) is not None:
+            parts.setdefault(index, []).append(donor)
+    result: list[PageBox] = []
+    for index, text in enumerate(boxes):
+        held = parts.get(index, [])
+        if not held or (
+            len(held) == 1 and _share_inside(text.box, held[0].box) < DONOR_COVERS_TEXT
+        ):
+            result.append(text)
+            continue
+        result.extend(
+            PageBox(
+                DONOR_CLASSES[donor.label],
+                text.position,
+                donor.box,
+                _rectangle(donor.box),
+                donor.score,
+            )
+            for donor in sorted(held, key=lambda donor: donor.box[1])
+        )
+    return result
+
+
+def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
+    """The engine boxes of one page from its raw V4 and donor boxes."""
     boxes: list[PageBox] = []
     numbers: list[PageBox] = []
     for box in best_labels(raw):
@@ -179,7 +243,8 @@ def page_boxes(raw: list[RawBox]) -> list[LayoutBox]:
             boxes.append(_page_box(box, label))
     for number in numbers:
         boxes = attach_number(boxes, number)
-    boxes = drop_inside_tables(boxes)
+    boxes = apply_donor(drop_inside_tables(boxes), donors)
+    # The sort is stable, so the parts of a split text box keep their order.
     return [
         LayoutBox(
             polygon=[list(point) for point in box.polygon],
@@ -218,12 +283,69 @@ def raw_boxes(result: dict[str, Any], id2label: dict[int, str]) -> list[RawBox]:
     ]
 
 
-class V4LayoutPredictor:
-    """Stands in for the surya `LayoutPredictor` with the boxes of V4."""
+def donor_boxes(result: dict[str, Any], id2label: dict[int, str]) -> list[DonorBox]:
+    """The raw boxes of one page from the post-processing of the donor."""
+    return [
+        DonorBox(
+            label=id2label[int(label)],
+            score=float(score),
+            box=tuple(float(value) for value in box),
+        )
+        for label, score, box in zip(
+            _as_list(result["labels"]),
+            _as_list(result["scores"]),
+            _as_list(result["boxes"]),
+            strict=True,
+        )
+    ]
 
-    def __init__(self, model: Any, processor: Any, device: str, dtype: Any) -> None:
-        self.model = model
-        self.processor = processor
+
+@dataclass(frozen=True)
+class Detector:
+    """An object detection model of `transformers` with its image processor."""
+
+    model: Any
+    processor: Any
+
+    @classmethod
+    def load(cls, path: Path, device: str, dtype: Any) -> Detector:
+        from transformers import AutoImageProcessor, AutoModelForObjectDetection
+
+        processor = AutoImageProcessor.from_pretrained(path)
+        model = AutoModelForObjectDetection.from_pretrained(path, dtype=dtype)
+        return cls(model.to(device).eval(), processor)
+
+    @property
+    def id2label(self) -> dict[int, str]:
+        return dict(self.model.config.id2label)
+
+    def __call__(
+        self, images: list[Image.Image], device: str, dtype: Any
+    ) -> list[dict[str, Any]]:
+        """The post-processed boxes of each image, in image pixels."""
+        import torch
+
+        inputs = self.processor(images=images, return_tensors="pt")
+        pixel_values = inputs["pixel_values"].to(device, dtype)
+        with torch.inference_mode():
+            outputs = self.model(pixel_values=pixel_values)
+        return list(
+            self.processor.post_process_object_detection(
+                outputs,
+                threshold=DECODE_SCORE,
+                target_sizes=[(image.height, image.width) for image in images],
+            )
+        )
+
+
+class V4LayoutPredictor:
+    """Reads the layout of pages with V4 and the list items of the donor."""
+
+    def __init__(
+        self, layout: Detector, donor: Detector, device: str, dtype: Any
+    ) -> None:
+        self.layout = layout
+        self.donor = donor
         self.device = device
         self.dtype = dtype
         self.disable_tqdm = False
@@ -231,33 +353,29 @@ class V4LayoutPredictor:
     @classmethod
     def load(cls, device: str | None = None, dtype: Any = None) -> V4LayoutPredictor:
         import torch
-        from transformers import AutoImageProcessor, AutoModelForObjectDetection
 
         from raw2md_engine.surya.settings import settings
 
         if settings.MODEL_DIR is None:
             raise RuntimeError("the folder of the engine weights is not set")
-        path = Path(settings.MODEL_DIR) / CHECKPOINT
         device = device or settings.TORCH_DEVICE_MODEL
         dtype = dtype or torch.float32
-        processor = AutoImageProcessor.from_pretrained(path)
-        model = AutoModelForObjectDetection.from_pretrained(path, dtype=dtype)
-        return cls(model.to(device).eval(), processor, device, dtype)
-
-    def _detect(self, images: list[Image.Image]) -> list[list[RawBox]]:
-        import torch
-
-        inputs = self.processor(images=images, return_tensors="pt")
-        pixel_values = inputs["pixel_values"].to(self.device, self.dtype)
-        with torch.inference_mode():
-            outputs = self.model(pixel_values=pixel_values)
-        results = self.processor.post_process_object_detection(
-            outputs,
-            threshold=DECODE_SCORE,
-            target_sizes=[(image.height, image.width) for image in images],
+        layout, donor = (
+            Detector.load(Path(settings.MODEL_DIR) / checkpoint, device, dtype)
+            for checkpoint in (CHECKPOINT, DONOR_CHECKPOINT)
         )
-        id2label = self.model.config.id2label
-        return [raw_boxes(result, id2label) for result in results]
+        return cls(layout, donor, device, dtype)
+
+    def _detect(self, images: list[Image.Image]) -> list[list[LayoutBox]]:
+        layout = self.layout(images, self.device, self.dtype)
+        donor = self.donor(images, self.device, self.dtype)
+        return [
+            page_boxes(
+                raw_boxes(page, self.layout.id2label),
+                donor_boxes(items, self.donor.id2label),
+            )
+            for page, items in zip(layout, donor, strict=True)
+        ]
 
     def __call__(
         self, images: list[Image.Image], batch_size: int = _BATCH_SIZE, top_k: int = 5
@@ -273,8 +391,7 @@ class V4LayoutPredictor:
             desc="Recognizing Layout",
             disable=self.disable_tqdm,
         ):
-            batch = images[start : start + batch_size]
-            pages.extend(page_boxes(raw) for raw in self._detect(batch))
+            pages.extend(self._detect(images[start : start + batch_size]))
         return [
             LayoutResult(bboxes=boxes, image_bbox=[0, 0, image.width, image.height])
             for boxes, image in zip(pages, images, strict=True)

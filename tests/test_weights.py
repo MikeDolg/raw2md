@@ -15,13 +15,9 @@ from huggingface_hub.utils import httpx  # type: ignore[attr-defined]  # lazy ex
 from raw2md import paths
 from raw2md.engines import weights
 
-_SURYA_SETTINGS = (
-    Path(__file__).resolve().parent.parent
-    / "src"
-    / "raw2md_engine"
-    / "surya"
-    / "settings.py"
-)
+_SURYA = Path(__file__).resolve().parent.parent / "src" / "raw2md_engine" / "surya"
+_SURYA_SETTINGS = _SURYA / "settings.py"
+_LAYOUT_PREDICTOR = _SURYA / "layout" / "v4.py"
 
 
 class FakeHub:
@@ -98,6 +94,25 @@ def test_every_engine_checkpoint_has_its_files() -> None:
         task, date = checkpoint.split("/")
         for name in ("manifest.json", "config.json", "model.safetensors"):
             assert f"{task}/surya-{date}/{name}" in weights.FILES
+
+
+def test_every_layout_checkpoint_has_its_files() -> None:
+    tree = ast.parse(_LAYOUT_PREDICTOR.read_text(encoding="utf-8"))
+    checkpoints = {
+        node.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        and any(
+            isinstance(target, ast.Name) and target.id.endswith("CHECKPOINT")
+            for target in node.targets
+        )
+    }
+    assert len(checkpoints) == 2
+    for checkpoint in checkpoints:
+        for name in ("manifest.json", "config.json", "model.safetensors", "LICENSE"):
+            assert f"{checkpoint}/{name}" in weights.FILES
 
 
 def test_the_download_counter_file_is_at_the_root() -> None:
