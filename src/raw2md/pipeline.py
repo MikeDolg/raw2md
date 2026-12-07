@@ -69,6 +69,7 @@ from raw2md.media import (
     convert_emf_media,
     dedupe_repeated_images,
     drop_furniture_images,
+    drop_nested_images,
     flatten_pandoc_media,
     is_rewritable_target,
     rewrite_media_links,
@@ -544,6 +545,7 @@ def _settle_media(
     body, media = drop_furniture_images(target.media_dir, media, body)
     if dedupe:
         body, media = dedupe_repeated_images(source, target.media_dir, media, body)
+    body, media = drop_nested_images(target.media_dir, media, body)
     media = flatten_pandoc_media(target.media_dir, media)
     body, media = convert_emf_media(target.media_dir, media, body)
     return rewrite_media_links(body, target, media)

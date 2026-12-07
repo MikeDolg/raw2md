@@ -1,7 +1,8 @@
 """Media asset post-processing after conversion: pictures, not markup.
 
 Runs right after the engine returns, in this order: furniture drop, image
-dedup, pandoc's nested `media/` lift, EMF/WMF render, then link rewrite. Each
+dedup, nested picture drop, pandoc's nested `media/` lift, EMF/WMF render,
+then link rewrite. Each
 step is a no-op on an empty media tuple, so a route with extraction disabled
 or an engine that embeds no pictures pays nothing.
 """
@@ -12,6 +13,7 @@ import logging
 import re
 import shutil
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 
@@ -36,6 +38,13 @@ _FURNITURE_HASH_SIZE = 8
 _FURNITURE_MAX_DISTANCE = 4
 # Distinct pages for furniture; no content figure reached it in calibration.
 _FURNITURE_MIN_PAGES = 5
+
+# Normalized correlation of a crop inside its page-mates; JPEG re-encoding of
+# the saved crops keeps a true sub-image above 0.95.
+_NESTED_MIN_SCORE = 0.95
+_NESTED_MARGIN = 0.2
+_NESTED_MIN_SIDE = 16
+_NESTED_MIN_STDDEV = 8.0
 
 
 def drop_furniture_images(
@@ -145,6 +154,85 @@ def _drop_furniture_links(
             continue
         out.extend(drop_image_links(line, is_furniture))
     return "\n".join(out)
+
+
+def drop_nested_images(
+    media_dir: Path, media: tuple[str, ...], body: str
+) -> tuple[str, tuple[str, ...]]:
+    """Drop a picture that lies mostly inside another crop of its page.
+
+    The layout can box a figure and a part of it separately, and each box is
+    saved as a file. The crops come from one page render, so the core of the
+    inner crop is a sub-image of the outer one: template matching finds it.
+    The core is the crop minus a margin per side, so a crop that sticks out by
+    up to that margin in total still matches. The outer crop must not be
+    smaller; of two crops of equal area the later file goes. A near-uniform or
+    tiny core is kept, because it matches anywhere. Only engine names carry a
+    page number.
+    """
+    assets_by_page: dict[int, list[str]] = {}
+    for asset in media:
+        match = _ENGINE_IMAGE_PAGE_RE.search(Path(asset).stem)
+        if match is not None:
+            assets_by_page.setdefault(int(match.group(1)), []).append(asset)
+
+    nested: set[str] = set()
+    for assets in assets_by_page.values():
+        if len(assets) < 2:
+            continue
+        grays = {}
+        for asset in assets:
+            gray = _load_gray(media_dir / asset)
+            if gray is not None:
+                grays[asset] = gray
+        nested.update(_nested_assets(grays))
+    if not nested:
+        return body, media
+
+    for asset in nested:
+        (media_dir / asset).unlink(missing_ok=True)
+    new_media = tuple(asset for asset in media if asset not in nested)
+    return _drop_furniture_links(body, media, nested), new_media
+
+
+def _load_gray(path: Path) -> Any | None:
+    """Grayscale pixels of the image at `path` as an array, or None if unreadable."""
+    import numpy as np
+
+    try:
+        with Image.open(path) as img:
+            return np.asarray(img.convert("L"))
+    except (OSError, ValueError) as exc:
+        _logger.info("nested picture check skipped for %s: %s", path.name, exc)
+        return None
+
+
+def _nested_assets(grays: dict[str, Any]) -> set[str]:
+    """The assets of one page that match inside another asset of the page."""
+    import cv2
+
+    names = list(grays)
+    nested: set[str] = set()
+    for index, inner in enumerate(names):
+        height, width = grays[inner].shape
+        top, left = int(height * _NESTED_MARGIN), int(width * _NESTED_MARGIN)
+        core = grays[inner][top : height - top, left : width - left]
+        if min(core.shape) < _NESTED_MIN_SIDE or core.std() < _NESTED_MIN_STDDEV:
+            continue
+        for other_index, outer in enumerate(names):
+            if other_index == index:
+                continue
+            big = grays[outer]
+            if big.shape[0] < core.shape[0] or big.shape[1] < core.shape[1]:
+                continue
+            area_gap = big.size - height * width
+            if area_gap < 0 or (area_gap == 0 and other_index > index):
+                continue
+            scores = cv2.matchTemplate(big, core, cv2.TM_CCOEFF_NORMED)
+            if scores.max() >= _NESTED_MIN_SCORE:
+                nested.add(inner)
+                break
+    return nested
 
 
 def dedupe_repeated_images(

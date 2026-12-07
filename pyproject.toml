@@ -310,6 +310,7 @@ module = [
     "google.*",
     "torch",
     "torch.*",
+    "cv2",
 ]
 ignore_missing_imports = true
 follow_imports = "skip"

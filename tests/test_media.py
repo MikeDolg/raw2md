@@ -20,6 +20,7 @@ from raw2md.media import (
     convert_emf_media,
     dedupe_repeated_images,
     drop_furniture_images,
+    drop_nested_images,
     flatten_pandoc_media,
     rewrite_media_links,
 )
@@ -626,3 +627,133 @@ def test_media_path_refuses_a_name_that_escapes_through_a_link(
 
     with pytest.raises(ConversionError, match="unsafe media asset name"):
         media_path(media_dir, "media/escape.png")
+
+
+def _scene_png(path: Path, box: tuple[int, int, int, int] | None = None) -> None:
+    """A 120x90 noise page, or its crop `box` (left, top, right, bottom)."""
+    rng = random.Random(7)  # noqa: S311 -- seeded for deterministic test fixtures, not security
+    page = Image.new("L", (120, 90))
+    page.putdata([rng.randint(0, 255) for _ in range(120 * 90)])
+    (page if box is None else page.crop(box)).save(path)
+
+
+def test_drop_nested_images_drops_a_crop_inside_another_of_its_page(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    outer, inner = "_page_2_Picture_0.png", "_page_2_Picture_1.png"
+    _scene_png(media_dir / outer)
+    _scene_png(media_dir / inner, (20, 10, 80, 60))
+    body = f"![]({outer})\n\n![]({inner})\n"
+
+    new_body, new_media = drop_nested_images(media_dir, (outer, inner), body)
+
+    assert new_media == (outer,)
+    assert new_body == f"![]({outer})\n\n"
+    assert (media_dir / outer).exists()
+    assert not (media_dir / inner).exists()
+
+
+def test_drop_nested_images_keeps_the_first_of_two_equal_crops(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    for asset in media:
+        _scene_png(media_dir / asset)
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    new_body, new_media = drop_nested_images(media_dir, media, body)
+
+    assert new_media == media[:1]
+    assert new_body == f"![]({media[0]})\n"
+
+
+def test_drop_nested_images_leaves_crops_of_different_pages(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_1_Picture_0.png")
+    _scene_png(media_dir / media[0])
+    _scene_png(media_dir / media[1], (20, 10, 80, 60))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_leaves_distinct_crops_of_one_page(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    _scene_png(media_dir / media[0])
+    other = Image.new("L", (60, 50))
+    other.putdata([(x * 7) % 256 for x in range(60 * 50)])
+    other.save(media_dir / media[1])
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_keeps_a_flat_crop(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    Image.new("L", (100, 80), 255).save(media_dir / media[0])
+    Image.new("L", (40, 40), 255).save(media_dir / media[1])
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_skips_an_unreadable_asset(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    _scene_png(media_dir / media[0])
+    (media_dir / media[1]).write_bytes(b"not an image")
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_ignores_assets_without_a_page_number(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("image0.png", "image1.png")
+    _scene_png(media_dir / media[0])
+    _scene_png(media_dir / media[1], (20, 10, 80, 60))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_drops_a_crop_sticking_out_a_little(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    outer, inner = "_page_0_Picture_0.png", "_page_0_Picture_1.png"
+    _scene_png(media_dir / outer, (0, 0, 80, 60))
+    _scene_png(media_dir / inner, (45, 10, 85, 50))
+    body = f"![]({outer})\n![]({inner})\n"
+
+    new_body, new_media = drop_nested_images(media_dir, (outer, inner), body)
+
+    assert new_media == (outer,)
+    assert new_body == f"![]({outer})\n"
+
+
+def test_drop_nested_images_keeps_a_crop_half_outside_another(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    _scene_png(media_dir / media[0], (0, 0, 80, 60))
+    _scene_png(media_dir / media[1], (30, 10, 110, 50))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
