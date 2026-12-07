@@ -713,8 +713,28 @@ def test_a_number_line_without_a_block_above_it_stays_prose() -> None:
     assert clean_in_place(text) == text
 
 
-def test_a_number_line_across_a_blank_line_is_not_folded() -> None:
+def test_a_number_paragraph_under_its_block_is_folded() -> None:
     text = "$$a = b$$\n\n(3)\n\nmore prose\n"
+    assert clean_in_place(text) == "$$a = b \\tag{3}$$\n\nmore prose\n"
+
+
+def test_a_number_paragraph_ending_the_text_is_folded() -> None:
+    assert clean_in_place("$$a = b$$\n\n(3)\n") == "$$a = b \\tag{3}$$\n"
+
+
+def test_a_number_paragraph_between_two_blocks_is_not_folded() -> None:
+    # The page may print the number left of the block below it.
+    text = "$$a = b$$\n\n(3)\n\n$$c = d$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_number_opening_a_paragraph_is_not_folded() -> None:
+    text = "$$a = b$$\n\n(3)\nmore prose\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_number_paragraph_under_a_tagged_block_is_not_folded() -> None:
+    text = "$$a = b \\tag{2}$$\n\n(3)\n\nmore prose\n"
     assert clean_in_place(text) == text
 
 
@@ -1026,8 +1046,50 @@ def test_a_condition_line_under_prose_is_left_alone() -> None:
     assert clean_in_place(text) == text
 
 
-def test_a_condition_across_a_blank_line_is_not_rejoined() -> None:
-    text = "$$y = x^a$$\n\n[a > 0].\n"
+def test_a_condition_across_a_blank_line_is_rejoined() -> None:
+    text = "$$y = x^a$$\n\n[a > 0].\n\nMore prose.\n"
+    assert clean_in_place(text) == "$$y = x^a \\quad [a > 0].$$\n\nMore prose.\n"
+
+
+def test_a_condition_set_as_a_display_span_returns_to_its_block() -> None:
+    text = "$$y = x^a \\tag{4}$$\n\n $$[0 \\leq x \\leq 1].$$\n\nMore prose.\n"
+    expected = "$$y = x^a \\quad [0 \\leq x \\leq 1]. \\tag{4}$$\n\nMore prose.\n"
+    assert clean_in_place(text) == expected
+
+
+def test_a_sized_condition_span_keeps_its_sizing_pair() -> None:
+    text = "$$y = \\frac{1}{x}$$\n\n$$\\left[x > \\frac{1}{2}\\right].$$\n"
+    expected = "$$y = \\frac{1}{x} \\quad \\left[x > \\frac{1}{2}\\right].$$\n"
+    cleaned = clean_in_place(text)
+    assert cleaned == expected
+    (span,) = math_spans(cleaned)
+    assert is_valid_math(math_span_content(span))
+
+
+def test_a_block_holding_its_condition_takes_no_second_one() -> None:
+    text = "$$y = x \\quad [x > 0],$$\n\n$$[x < 0].$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_mark_stranded_under_a_condition_span_folds_with_it() -> None:
+    text = "$$y = x^a$$\n\n$$\\left[x > 1\\right]$$\n.\n\nMore prose.\n"
+    expected = "$$y = x^a \\quad \\left[x > 1\\right].$$\n\nMore prose.\n"
+    assert clean_in_place(text) == expected
+
+
+def test_a_bracket_closing_the_formula_is_no_condition_of_its_own() -> None:
+    text = "$$y = 2\\left[x + \\frac{x^3}{3}\\right]$$\n\n$$[x > 0].$$\n"
+    expected = "$$y = 2\\left[x + \\frac{x^3}{3}\\right] \\quad [x > 0].$$\n"
+    assert clean_in_place(text) == expected
+
+
+def test_a_condition_span_under_prose_is_left_alone() -> None:
+    text = "The series converges.\n\n$$[n > 1].$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_condition_span_of_prose_is_left_alone() -> None:
+    text = "$$y = x$$\n\n$$[p \\ and \\ q > 1].$$\n"
     assert clean_in_place(text) == text
 
 

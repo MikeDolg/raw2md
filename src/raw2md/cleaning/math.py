@@ -196,6 +196,22 @@ _STRANDED_TAIL = frozenset(",.;")
 # whole (`$[a, b>0].$`), or holding a span (`[ $x^2 < a^2$ ]`).
 _CONDITION_LINE_RE = re.compile(r"^\[(?P<body>[^\[\]]*)\][,.;]?$")
 
+# The same condition set as a display span of its own (`$$[a > 0].$$`), the
+# brackets possibly sized (`\left[ ... \right]`).
+_DISPLAY_CONDITION_RE = re.compile(
+    r"^\$\$[ \t]*(?P<body>[^$]*?)[ \t]*\$\$(?P<mark>[,.;]?)$"
+)
+_SIZED_CONDITION_RE = re.compile(
+    r"^\\left[ \t]*\[(?P<body>.*)\\right[ \t]*\](?P<mark>[,.;]?)$"
+)
+
+# A block whose content already ends on a condition held off by the spacer,
+# before its sentence mark and any tag. A bracket the formula closes itself
+# (`2\left[ ... \right]`) is no condition.
+_HOLDS_CONDITION_RE = re.compile(
+    r"\\quad[ \t]*(?:\\left[ \t]*)?\[[^\[\]]*\][ \t,.;]*(?:\\tag\{[^{}]*\}[ \t]*)?$"
+)
+
 # A condition states a relation (`_RELATION_RE`), so a cross-reference
 # (`[See 48.32.]`) stays a paragraph. Conditions and paragraph formulas share
 # one relation set, so the two readings cannot drift apart.
@@ -1189,8 +1205,9 @@ def tag_equation_numbers(seg_list: list[Segment]) -> list[Segment]:
     sentence mark, a line opening with one, or a bracketed condition on the line
     below; each folds back inside the span, before the closer and any tag, and
     the remainder of an opening-mark line stays a paragraph. A block already
-    tagged takes no second number. Only the line directly under the block, with
-    no blank between, counts. Runs per run of plain lines.
+    tagged takes no second number. A mark counts only on the line directly
+    under the block; a number also as a paragraph of its own that no display
+    follows, and a condition across blank lines too. Runs per run of plain lines.
     """
     out: list[Segment] = []
     idx = 0
@@ -1239,6 +1256,9 @@ def _tag_zones(text: str) -> tuple[str, int, int, int, int]:
     tail_count = line_count = strand_count = condition_count = 0
     for match in _DISPLAY_MATH_RE.finditer(text):
         start, end = match.start(), match.end()
+        if start < last:
+            # A condition set as a display span of its own folded above.
+            continue
         open_line_start = text.rfind("\n", 0, start) + 1
         close_line_end = text.find("\n", end)
         if close_line_end == -1:
@@ -1262,6 +1282,8 @@ def _tag_zones(text: str) -> tuple[str, int, int, int, int]:
                 tail_count += 1
             else:
                 number, number_end = _match_number_line(text, close_line_end)
+                if number is None:
+                    number, number_end = _match_number_paragraph(text, close_line_end)
                 if number is not None:
                     span_out = f"$${_insert_tag(content, number)}$$"
                     consumed = number_end
@@ -1289,8 +1311,9 @@ def _fold_stranded_line(span: str, text: str, pos: int) -> tuple[str, int, bool]
     r"""`span` with what the cut stranded on the line under `text[pos:]` folded in.
 
     A lone sentence mark folds whole, a line opening with a mark gives up only
-    the mark, and a condition folds whole behind `\quad`. Returns the span, the
-    consumed end (`pos` when nothing folded), and whether a condition folded.
+    the mark, and a condition folds whole behind `\quad`, with the mark the cut
+    left under it in turn. Returns the span, the consumed end (`pos` when
+    nothing folded), and whether a condition folded.
     """
     mark, mark_end = _match_stranded_tail(text, pos)
     if mark is not None:
@@ -1298,11 +1321,17 @@ def _fold_stranded_line(span: str, text: str, pos: int) -> tuple[str, int, bool]
     head, tail_from, indent = _match_stranded_head(text, pos)
     if head is not None:
         return _fold_stranded_mark(span, head) + "\n" + indent, tail_from, False
+    if _skip_blank_lines(text, pos) != pos and _HOLDS_CONDITION_RE.search(span[2:-2]):
+        # Set off by a blank line, a second condition is a branch of its own.
+        return span, pos, False
     condition, condition_end = _match_stranded_condition(text, pos)
     if condition is not None:
         tail = f" {_CONDITION_SPACER} {condition}"
         folded = _fold_stranded_mark(span, tail)
         if _keeps_its_validity(span, folded):
+            mark, mark_end = _match_stranded_tail(text, condition_end)
+            if mark is not None and condition[-1] not in _STRANDED_TAIL:
+                return _fold_stranded_mark(folded, mark), mark_end, True
             return folded, condition_end, True
     return span, pos, False
 
@@ -1407,14 +1436,17 @@ def _match_stranded_head(text: str, pos: int) -> tuple[str | None, int, str]:
 
 
 def _match_stranded_condition(text: str, pos: int) -> tuple[str | None, int]:
-    r"""The bracketed condition on the line under `text[pos:]`, and its end.
+    r"""The bracketed condition on the next filled line under `text[pos:]`, and its end.
 
-    Returned with its brackets and closing mark; `pos` comes back unchanged
-    when the line is no condition (`_reads_as_condition`).
+    Blank lines in between do not matter: a relation in brackets states a
+    condition wherever it stands, and a layout box of its own sets it off as a
+    paragraph. Returned with its brackets and closing mark; `pos` comes back
+    unchanged when the line is no condition (`_reads_as_condition`).
     """
-    if pos >= len(text) or text[pos] != "\n":
+    below = _skip_blank_lines(text, pos)
+    if below >= len(text) or text[below] != "\n":
         return None, pos
-    line_start = pos + 1
+    line_start = below + 1
     line_end = text.find("\n", line_start)
     if line_end == -1:
         line_end = len(text)
@@ -1432,9 +1464,19 @@ def _reads_as_condition(line: str) -> str | None:
     cross-reference (`[See 45.]`) states no relation. Inline delimiters are
     dropped, and a `$` that survives leaves the line alone. The result is
     normalized (`_fix_math_content`), since a bare condition never passed
-    through normalization and would otherwise settle one pass late.
+    through normalization and would otherwise settle one pass late. A display
+    span that is the bracket whole reads the same, its sizing pair kept.
     """
-    bare = _INLINE_MATH_RE.sub(lambda match: match.group(1), line.strip())
+    bare = line.strip()
+    sized = False
+    display = _DISPLAY_CONDITION_RE.match(bare)
+    if display is not None:
+        bare = display.group("body") + display.group("mark")
+        pair = _SIZED_CONDITION_RE.match(bare)
+        if pair is not None:
+            bare = f"[{pair.group('body')}]{pair.group('mark')}"
+            sized = True
+    bare = _INLINE_MATH_RE.sub(lambda match: match.group(1), bare)
     if "$" in bare:
         return None
     match = _CONDITION_LINE_RE.match(bare)
@@ -1449,7 +1491,53 @@ def _reads_as_condition(line: str) -> str | None:
         return None
     if _CONDITION_WORD_RE.search(_CONDITION_COMMAND_RE.sub(" ", body)):
         return None
-    return _fix_math_content(bare)
+    fixed = _fix_math_content(bare)
+    if not sized:
+        return fixed
+    close = fixed.rfind("]")
+    return f"\\left{fixed[:close]}\\right{fixed[close:]}"
+
+
+def _skip_blank_lines(text: str, pos: int) -> int:
+    """The newline that opens the first filled line under `text[pos:]`.
+
+    `pos` itself when the line right under is filled, or when no newline
+    stands at `pos`; the end of `text` when only blank lines follow.
+    """
+    while pos < len(text) and text[pos] == "\n":
+        line_end = text.find("\n", pos + 1)
+        if line_end == -1:
+            return pos if text[pos + 1 :].strip() else len(text)
+        if text[pos + 1 : line_end].strip():
+            return pos
+        pos = line_end
+    return pos
+
+
+def _match_number_paragraph(text: str, pos: int) -> tuple[str | None, int]:
+    """The number standing as a paragraph of its own below `text[pos:]`, and its end.
+
+    A layout box of its own sets the number off by a blank line. Taken only
+    when the next paragraph opens no display span: between two blocks the
+    number may be printed beside either one, left or right of its formula.
+    `pos` comes back unchanged when there is none.
+    """
+    below = _skip_blank_lines(text, pos)
+    if below == pos:
+        return None, pos
+    number, number_end = _match_number_line(text, below)
+    if number is None:
+        return None, pos
+    after = _skip_blank_lines(text, number_end)
+    if after == number_end and after < len(text):
+        # The number opens a paragraph that goes on below it.
+        return None, pos
+    next_start = after + 1
+    next_end = text.find("\n", next_start)
+    next_line = text[next_start : len(text) if next_end == -1 else next_end]
+    if next_line.lstrip().startswith("$$"):
+        return None, pos
+    return number, number_end
 
 
 def _match_number_line(text: str, pos: int) -> tuple[str | None, int]:

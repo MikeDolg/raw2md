@@ -104,9 +104,9 @@ symbol stays: its repair is the task of [inspection](inspection.md).
 | A formula of one symbol; a letter formula such as `$R$` stays | `$\varnothing$`, `${^\circ}$` | `∅`, `°` |
 | A formula of spaces only | `gap $\,\,\,$ here` | `gap here` |
 | A formula cut into parts | `$$ y = a x^2 + b x $$`, `$$ + c $$` | `$$ y = a x^2 + b x + c$$` |
-| An equation number under the formula or after it | `$$ F = m a $$`, `(12)` | `$$ F = m a \tag{12}$$` |
+| An equation number under the formula or after it, also as a separate paragraph; a number between two formulas stays | `$$ F = m a $$`, `(12)` | `$$ F = m a \tag{12}$$` |
 | A punctuation mark under the formula | `$$ s = v t $$`, `.` | `$$ s = v t.$$` |
-| A condition under the formula; a reference such as `[See 45.]` stays | `$$ x = y $$`, `[n \neq 1]` | `$$ x = y \quad [n \neq 1]$$` |
+| A condition under the formula, also as a separate paragraph or formula; a reference such as `[See 45.]` stays | `$$ x = y $$`, `$$[n \neq 1]$$` | `$$ x = y \quad [n \neq 1]$$` |
 | Commands that KaTeX does not support | `\mbox{max}`, `\textsc{max}`, `\eqno(3)` | `\text{max}`, `\text{max}`, `\tag{3}` |
 | The `\label` command | `x = 1 \label{eq:1}` | `x = 1` |
 | A double subscript | `x_{a}_{b}` | `x_{a}{}_{b}` |
