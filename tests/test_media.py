@@ -746,6 +746,37 @@ def test_drop_nested_images_drops_a_crop_sticking_out_a_little(
     assert new_body == f"![]({outer})\n"
 
 
+def test_drop_nested_images_keeps_a_crop_sticking_out_on_both_axes(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Picture_0.png", "_page_0_Picture_1.png")
+    _scene_png(media_dir / media[0], (0, 0, 80, 60))
+    # Its core matches, but only 68% of its area lies inside the other crop.
+    _scene_png(media_dir / media[1], (47, 27, 87, 67))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_nested_images_never_rests_on_a_dropped_crop(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = tuple(f"_page_0_Picture_{n}.png" for n in range(3))
+    # The middle crop is 82% inside the first. The last is 83% inside the
+    # middle one, but it matches nothing in the first.
+    _scene_png(media_dir / media[0], (0, 0, 60, 90))
+    _scene_png(media_dir / media[1], (19, 0, 69, 90))
+    _scene_png(media_dir / media[2], (39, 0, 75, 90))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    new_body, new_media = drop_nested_images(media_dir, media, body)
+
+    assert new_media == (media[0], media[2])
+    assert new_body == f"![]({media[0]})\n![]({media[2]})\n"
+
+
 def test_drop_nested_images_keeps_a_crop_half_outside_another(
     tmp_path: Path,
 ) -> None:

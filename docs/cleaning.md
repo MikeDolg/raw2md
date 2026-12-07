@@ -251,7 +251,7 @@ the other routes and the parts that the engine keeps apart.
 | No space after the `#` signs of a heading, when the text does not come from `raw2md-engine` | `##Text` | `## Text` |
 | A `#` sign joined to a word when `raw2md-engine` converts the file; the engine writes each heading with a space, so the sign is text, such as a hashtag | `#Summer` | `\#Summer` |
 | A running head: a title and a page number repeat 4 times or more, one page apart | `Hydraulic Pump Manual`, `Page 14` | deleted |
-| A running line without a page number, such as a scan stamp: the same line repeats 10 times or more, one page apart, and the lines next to it differ each time; a line that the text also shows as a heading, a list item, or in bold stays | `Scanned by the city archive` on each page | deleted |
+| A running line without a page number, such as a scan stamp: the same line repeats 10 times or more, one page apart, each copy is a paragraph of its own, and the lines next to it differ each time; a line that the text also shows as a heading, a list item, or in bold stays | `Scanned by the city archive` on each page | deleted |
 | A word break with a hyphen; the join needs a confirmation from the PDF text layer, or a joined word that occurs in the text 2 times or more; `S7-200` is not joined | `actu-`, `ator` | `actuator` |
 | A hyphen in a compound word; repaired when the other spelling occurs 3 times more often | `costeffective`, `load-ing` | `cost-effective`, `loading` |
 | A letter-spaced word; repaired when the spelling without spaces occurs in the text 2 times or more | `i m p o r t a n t` | `important` |

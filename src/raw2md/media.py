@@ -43,6 +43,8 @@ _FURNITURE_MIN_PAGES = 5
 # the saved crops keeps a true sub-image above 0.95.
 _NESTED_MIN_SCORE = 0.95
 _NESTED_MARGIN = 0.2
+# The share of the inner crop that must lie inside the outer one.
+_NESTED_MIN_INSIDE = 0.8
 _NESTED_MIN_SIDE = 16
 _NESTED_MIN_STDDEV = 8.0
 
@@ -164,9 +166,10 @@ def drop_nested_images(
     The layout can box a figure and a part of it separately, and each box is
     saved as a file. The crops come from one page render, so the core of the
     inner crop is a sub-image of the outer one: template matching finds it.
-    The core is the crop minus a margin per side, so a crop that sticks out by
-    up to that margin in total still matches. The outer crop must not be
-    smaller; of two crops of equal area the later file goes. A near-uniform or
+    The core is the crop minus a margin per side, so a crop that sticks out
+    still matches; the match position then decides whether 80% of the crop
+    area lies inside. The outer crop must not be smaller and must itself be
+    kept; of two crops of equal area the later file goes. A near-uniform or
     tiny core is kept, because it matches anywhere. Only engine names carry a
     page number.
     """
@@ -211,7 +214,9 @@ def _nested_assets(grays: dict[str, Any]) -> set[str]:
     """The assets of one page that match inside another asset of the page."""
     import cv2
 
-    names = list(grays)
+    # Larger crops first, the earlier file first among equals: a container is
+    # always a crop that is itself kept, so a drop never rests on a dropped one.
+    names = sorted(grays, key=lambda name: -grays[name].size)
     nested: set[str] = set()
     for index, inner in enumerate(names):
         height, width = grays[inner].shape
@@ -219,17 +224,22 @@ def _nested_assets(grays: dict[str, Any]) -> set[str]:
         core = grays[inner][top : height - top, left : width - left]
         if min(core.shape) < _NESTED_MIN_SIDE or core.std() < _NESTED_MIN_STDDEV:
             continue
-        for other_index, outer in enumerate(names):
-            if other_index == index:
+        for outer in names[:index]:
+            if outer in nested:
                 continue
             big = grays[outer]
             if big.shape[0] < core.shape[0] or big.shape[1] < core.shape[1]:
                 continue
-            area_gap = big.size - height * width
-            if area_gap < 0 or (area_gap == 0 and other_index > index):
-                continue
             scores = cv2.matchTemplate(big, core, cv2.TM_CCOEFF_NORMED)
-            if scores.max() >= _NESTED_MIN_SCORE:
+            if scores.max() < _NESTED_MIN_SCORE:
+                continue
+            _, _, _, (x, y) = cv2.minMaxLoc(scores)
+            overlap_x = min(x - left + width, big.shape[1]) - max(x - left, 0)
+            overlap_y = min(y - top + height, big.shape[0]) - max(y - top, 0)
+            if (
+                max(overlap_x, 0) * max(overlap_y, 0)
+                >= _NESTED_MIN_INSIDE * width * height
+            ):
                 nested.add(inner)
                 break
     return nested

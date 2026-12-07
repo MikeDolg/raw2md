@@ -536,6 +536,11 @@ def test_a_short_entry_that_closes_no_sentence_is_left_alone() -> None:
     assert clean_in_place(text) == text
 
 
+def test_a_minus_line_inside_a_display_formula_is_left_alone() -> None:
+    text = "$$\na + b + c + d\n- e f g h\n$$\n"
+    assert clean_in_place(text) == text
+
+
 def test_a_short_item_that_closes_a_sentence_joins_the_line() -> None:
     text = "Both rods turn about their centres while they\n- swing.\n"
     assert clean_in_place(text) == (

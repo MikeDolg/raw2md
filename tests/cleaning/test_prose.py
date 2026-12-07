@@ -553,6 +553,27 @@ def test_a_repeated_caption_is_not_read_as_a_running_line() -> None:
     assert clean_in_place(text).count("Fig. 2 Pump housing") == 10
 
 
+def test_a_line_wrapped_inside_a_paragraph_is_not_a_running_line() -> None:
+    wrapped = "Keep the isolation valve closed"
+    paragraphs: list[str] = []
+    for number in range(10):
+        paragraphs.append(
+            f"Entry {number} says the pressure condition is\n{wrapped}\n"
+            f"while the gauge reads {number} bar."
+        )
+        paragraphs.extend(f"Body line {number}.{n} of the section." for n in range(12))
+    text = "# Report\n\n" + "\n\n".join(paragraphs) + "\n"
+    assert clean_in_place(text).count(wrapped) == 10
+
+
+def test_copies_left_by_the_paired_pass_are_judged_on_their_own() -> None:
+    margins = [
+        [FURNITURE_HEADER, f"MARCH 2014, Vol. 31 / 04200{page}"] for page in range(10)
+    ]
+    margins.extend([FURNITURE_HEADER] for _ in range(10))
+    assert clean_in_place(_paged_body(margins)) == _paged_body([[] for _ in range(20)])
+
+
 def test_running_line_removal_is_idempotent() -> None:
     text = _paged_body([[RUNNING_STAMP] for _ in range(10)])
     once = clean(text)

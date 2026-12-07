@@ -17,6 +17,7 @@ from raw2md.cleaning.prose import demark_seam_end
 from raw2md.cleaning.segments import (
     LIST_ITEM_RE,
     declares_a_symbol,
+    display_block_lines,
     is_image_only_line,
 )
 from raw2md.mdtext.lines import ATX_HEADING_RE, is_thematic_break
@@ -571,9 +572,10 @@ def rejoin_split_list_items(
     `caption_labels` section of keywords.yaml.
     """
     out = list(seg_list)
+    in_math = display_block_lines(out)
     idx = 0
     while idx < len(out):
-        item = _split_item(out[idx])
+        item = None if in_math[idx] else _split_item(out[idx])
         above = _line_above(out, idx) if item is not None else None
         if item is None or above is None:
             idx += 1
@@ -592,6 +594,7 @@ def rejoin_split_list_items(
             else [(f"{line} {item.content}", False)]
         )
         out[above : idx + 1] = joined
+        in_math = display_block_lines(out)
         idx = above + len(joined)
     return out
 

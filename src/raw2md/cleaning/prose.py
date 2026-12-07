@@ -612,10 +612,9 @@ def drop_page_furniture(seg_list: list[Segment], keywords: Keywords) -> list[Seg
         doomed |= _page_band_pairs(seg_list, occurrences, captions)
     structural = _structural_titles(seg_list)
     for core, occurrences in candidates.items():
-        if doomed.isdisjoint(occurrences) and _is_running_line(
-            seg_list, core, occurrences, captions, structural
-        ):
-            doomed.update(occurrences)
+        kept = [idx for idx in occurrences if idx not in doomed]
+        if kept and _is_running_line(seg_list, core, kept, captions, structural):
+            doomed.update(kept)
     if not doomed:
         return seg_list
     return [seg for idx, seg in enumerate(seg_list) if idx not in doomed]
@@ -672,12 +671,16 @@ def _is_running_line(
     copies a page apart, each beside other text, of a plain line that is no
     caption and that no other line of the body sets as a heading, a list
     item, or emphasis: a section label repeats per product the same way.
+    Every copy stands as a block of its own: a line wrapped inside a
+    paragraph is body text.
     """
     if len(occurrences) < _RUNNING_LINE_MIN_COPIES:
         return False
     if _is_wholly_emphasised(core) or captions.search(core) is not None:
         return False
     if _title_key(core) in structural:
+        return False
+    if not all(_stands_alone(seg_list, idx) for idx in occurrences):
         return False
     gaps = [later - earlier for earlier, later in pairwise(occurrences)]
     if statistics.median(gaps) < _FURNITURE_MIN_MEDIAN_GAP:
@@ -692,6 +695,16 @@ def _is_running_line(
         if texts and max(texts.values()) > limit:
             return False
     return True
+
+
+def _stands_alone(seg_list: list[Segment], idx: int) -> bool:
+    """True when the line at `idx` is a block of its own: blank or edge on each side.
+
+    A line wrapped inside a paragraph has text directly above or below it.
+    """
+    before = idx == 0 or not seg_list[idx - 1][0].strip()
+    after = idx + 1 == len(seg_list) or not seg_list[idx + 1][0].strip()
+    return before and after
 
 
 def _structural_titles(seg_list: list[Segment]) -> set[str]:
