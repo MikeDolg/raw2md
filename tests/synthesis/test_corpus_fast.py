@@ -6,12 +6,16 @@ quality evaluator raises no false positive on it.
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from raw2md.cleaner import clean, clean_in_place
 from raw2md.header import ResultStatus
 from raw2md.mdtext.links import local_image_path
+from raw2md.media import drop_nested_images
 from raw2md.quality.evaluator import CheckId, Evaluation, evaluate
 
-from ._paths import CORPUS_DIR
+from ._paths import ASSETS_DIR, CORPUS_DIR
 from ._structure import count_structure
 
 
@@ -115,6 +119,35 @@ def test_math_legend_structure() -> None:
     ):
         assert not _fired(ev, check), f"math_legend fired {check}"
     assert clean_in_place(body) == body
+
+
+def test_layout_repairs_structure() -> None:
+    """Lowercase list entries and a numbered series are canonical lists.
+
+    The split-item repair joins a bullet to the line above only when that line
+    breaks off mid-sentence. Every list here follows a closed sentence or a
+    colon, so cleaning must leave the text unchanged.
+    """
+    body = _body("layout_repairs")
+    counts = count_structure(body)
+    assert counts.headings_by_level == {1: 1, 2: 3}
+    assert counts.tables == 0
+    assert counts.images == 0
+    assert counts.formulas_total == 0
+    ev = evaluate(body)
+    assert ev.status is ResultStatus.OK, f"layout_repairs evaluates {ev.status!r}"
+    assert clean_in_place(body) == body
+
+
+def test_distinct_corpus_pictures_of_one_page_stay(tmp_path: Path) -> None:
+    """Two different figures under engine names are not nested in each other."""
+    media = ("doc_page_0_Picture_0.png", "doc_page_0_Picture_1.png")
+    for asset, source in zip(media, ("sample.png", "chart.png"), strict=True):
+        shutil.copyfile(ASSETS_DIR / source, tmp_path / asset)
+    body = "".join(f"![]({asset})\n\n" for asset in media)
+
+    assert drop_nested_images(tmp_path, media, body) == (body, media)
+    assert all((tmp_path / asset).exists() for asset in media)
 
 
 # ---- structural counts: tables.md, formulas.md, and headers.md --------------

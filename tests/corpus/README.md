@@ -75,6 +75,7 @@ command uses a new temporary folder.
 | `long_doc.md` | the longest fixture: six sections on three pages | the `text_density` floor of 350 characters per page; no false `repeats` |
 | `engineering_prose.md` | a Russian page of an engineering handbook: Latin grades and standards, a bold figure caption, a symbol legend, author initials | homoglyph repair does not touch a Latin token without a Cyrillic anchor; a `•` in the middle of a line is not a list marker; a short bold caption and a bold phrase keep `**`; a whole Roman number such as `XI.37` stays whole |
 | `math_legend.md` | a Russian calculation page: a `\begin{cases}` environment, an equation with a text condition, a prose symbol legend beside formulas, escaped sums `\$` | the prose stays in the environment; a text condition without a dash stays part of the equation; a prose legend next to a formula stays out of it; `\$` does not open a formula |
+| `layout_repairs.md` | lists of lowercase entries after a colon and after a closed sentence, a numbered series of claims, items that end in a semicolon | the split-list-item repair leaves a list entry alone when the line above closes its sentence; the fast tests also check that two distinct corpus images of one page are not nested |
 
 ## Assets
 
