@@ -4,8 +4,9 @@ Only mechanical repairs live here: collapse a bodyless table, lay out a
 one-column contents table, reunite a table cut by a page break, cut a row
 that stacks several rows, join a row of wrapped cell lines into the row above,
 fold a page printed several columns up, drop an empty column, recut swallowed
-and crushed cells, split a paragraph glued onto the header, sink a stray
-separator, give a pipe block its delimiter, and lay every block out. A table
+and crushed cells, take back rows left as text under a table, split a
+paragraph glued onto the header, sink a stray separator, give a pipe block its
+delimiter, and lay every block out. A table
 too damaged to repair stays for the reporting pass. Cell math belongs to the
 math rules.
 
@@ -32,6 +33,7 @@ from raw2md.mdtext.tables import (
     ColumnValues,
     cell_values,
     crushed_run_placements,
+    flat_value,
     has_cell_separator,
     is_number_value,
     reads_as_a_grouped_number,
@@ -42,6 +44,7 @@ from raw2md.mdtext.tables import (
     value_signature,
 )
 from raw2md.mdtext.zones import Segment, html_table_lines
+from raw2md.source_text import SourceText
 
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 
@@ -1514,6 +1517,144 @@ def _spread_crushed_row(line: str, width: int, forms: ColumnForms) -> str | None
             spread[column] = f" {value} "
     rebuilt = rebuild_table_row(line, spread)
     return rebuilt if cell_values(rebuilt) == cell_values(line) else None
+
+
+# A row left as text must show this many leading one-word columns, and this
+# many of them must hold a digit in every row: a line of plain words reads
+# as prose under any table.
+_TEXT_ROW_MIN_KEYED = 3
+_TEXT_ROW_MIN_VALUE_COLUMNS = 2
+
+
+def absorb_rows_left_as_text(
+    seg_list: list[Segment], source_text: SourceText
+) -> list[Segment]:
+    """Append to a table the text lines under it that are its own rows.
+
+    A layout box that misses the lower part of a table leaves those rows as
+    lines of text, their cells joined by spaces. A line goes back only when
+    its words fill the table's leading one-word columns in their forms, the
+    rest falls into the one column left, and the source prints the line as
+    one line. Lines go in order, through blank lines, up to the first that
+    fails. Without a text layer the rule does nothing.
+    """
+    if not source_text.has_layer:
+        return seg_list
+    result = list(seg_list)
+    idx = 0
+    while idx < len(result):
+        block = _table_block(result, idx)
+        if block is None:
+            idx += 1
+            continue
+        sep_idx, body_end = block
+        width = len(table_cells(result[sep_idx][0]))
+        forms = _keyed_column_forms(result, idx, body_end, width)
+        rows, end = (
+            _rows_left_as_text(result, body_end, width, forms, source_text)
+            if forms
+            else ([], body_end)
+        )
+        if rows:
+            result[body_end:end] = [(row, False) for row in rows]
+        idx = body_end + len(rows)
+    return result
+
+
+def _keyed_column_forms(
+    seg_list: list[Segment], start: int, end: int, width: int
+) -> ColumnForms | None:
+    """The forms of the table's leading one-word columns, or None if too few.
+
+    Every row of full width witnesses, the header too when it holds a value:
+    a table cut from its header opens on a body row. A column with a cell of
+    several words, or with no plain filled cell, ends the run; at most one
+    column may follow it.
+    """
+    header = [flat_value(cell) for cell in table_cells(seg_list[start][0])]
+    # A header of titles is no row: it witnesses only when it holds a value.
+    header_is_row = any(
+        len(value.split()) == 1 and any(c.isdigit() for c in value) for value in header
+    )
+    rows = [
+        cells
+        for line, _ in seg_list[start if header_is_row else start + 2 : end]
+        if not is_table_separator(line.strip())
+        and len(cells := table_cells(line)) == width
+    ]
+    if len(rows) < 2:
+        return None
+    forms: list[frozenset[str]] = []
+    for column in range(width):
+        # A cell that stacks printed lines holds more than its column's value.
+        values = [
+            flat_value(row[column])
+            for row in rows
+            if row[column].strip() and not CELL_BREAK_RE.search(row[column])
+        ]
+        if not values or any(len(value.split()) != 1 for value in values):
+            break
+        forms.append(frozenset(value_signature(value) for value in values))
+    value_columns = sum(
+        all(any(c.isdigit() for c in f) for f in form) for form in forms
+    )
+    if (
+        len(forms) < _TEXT_ROW_MIN_KEYED
+        or width - len(forms) > 1
+        or value_columns < _TEXT_ROW_MIN_VALUE_COLUMNS
+    ):
+        return None
+    return tuple(forms)
+
+
+def _rows_left_as_text(
+    seg_list: list[Segment],
+    start: int,
+    width: int,
+    forms: ColumnForms,
+    source_text: SourceText,
+) -> tuple[list[str], int]:
+    """The rows read off the text lines from `start`, and where they end."""
+    rows: list[str] = []
+    end = start
+    scan = start
+    while scan < len(seg_list):
+        line, protected = seg_list[scan]
+        if not protected and not line.strip():
+            scan += 1
+            continue
+        cells = None if protected else _text_row_cells(line, width, forms)
+        if cells is None or not source_text.has_line(line):
+            break
+        rows.append("| " + " | ".join(cells) + " |")
+        scan += 1
+        end = scan
+    return rows, end
+
+
+def _text_row_cells(line: str, width: int, forms: ColumnForms) -> list[str] | None:
+    """The cells of a text line that fills the keyed columns, or None."""
+    core = line.strip()
+    if (
+        has_cell_separator(core)
+        or ATX_HEADING_RE.match(core)
+        or LIST_MARKER_RE.match(core)
+        or page_mark_number(core) is not None
+    ):
+        return None
+    words = core.split()
+    keyed = len(forms)
+    if len(words) < keyed or (keyed == width and len(words) > keyed):
+        return None
+    if any(
+        value_signature(word) not in forms[col]
+        for col, word in enumerate(words[:keyed])
+    ):
+        return None
+    cells = words[:keyed]
+    if keyed < width:
+        cells.append(" ".join(words[keyed:]))
+    return cells
 
 
 def keep_table_delimiter_under_header(

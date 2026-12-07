@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from raw2md.cleaning import (
     CleanOptions,
     Finding,
+    absorb_rows_left_as_text,
     apply_outline_levels,
     classify_and_fix,
     clear_display_span_tail,
@@ -224,6 +225,9 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # After the recut: what is left is a run whose blanks leave a choice, which
     # only the table's own columns decide.
     seg_list = spread_crushed_runs(seg_list)
+    # After every grid rule, whose column forms it reads; before the paragraph
+    # joins, which would run the lines it takes back into prose.
+    seg_list = absorb_rows_left_as_text(seg_list, options.source_text)
     # After every grid rule, which reads an in-cell break as a lost cell; a
     # break still standing is a wrapped contents entry.
     seg_list = join_contents_entry_breaks(seg_list, options.keywords)

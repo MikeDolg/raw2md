@@ -82,6 +82,7 @@ from raw2md.cleaning.prose import (
     strip_line_noise,
 )
 from raw2md.cleaning.tables import (
+    absorb_rows_left_as_text,
     decompose_contents_table,
     drop_bodyless_table,
     drop_cell_leaders,
@@ -107,6 +108,7 @@ __all__ = [
     "DEFAULT_WITNESS_MIN",
     "CleanOptions",
     "Finding",
+    "absorb_rows_left_as_text",
     "apply_outline_levels",
     "block_shows_defect",
     "classify_and_fix",

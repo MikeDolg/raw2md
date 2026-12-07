@@ -165,6 +165,7 @@ continues the last item of the list.
 | Dot leaders in a cell of a pipe table; the conditions are below the table | `\| Pumps ........ \| 12 \|` | `\| Pumps \| 12 \|` |
 | The values of two adjacent cells written into one cell, and the other cell is empty; a number with group spaces, such as `17 440` or `1 250 000`, stays whole | `\| 1,000.0 1,027.3 \| \|` | `\| 1,000.0 \| 1,027.3 \|` |
 | The values of a row shifted across the columns; repaired only when the kinds of values allow exactly one layout | a part number and the sizes in one cell | each value in its own column |
+| Rows of a table left as lines of text under it: each line fills the leading one-word columns of the table in their kinds, and the rest of the line goes into the one column left; the conditions are below the table | table rows such as `\| K-10 \| 50 \| 20 \| 1.5 \|`, then the line `K-12 60 25 1.8` | the row `\| K-12 \| 60 \| 25 \| 1.8 \|` in the table |
 | A table of contents in one column | `\| 1 Pumps ........ 5 \|` | `1 Pumps 5` |
 | `<br>` in a cell of the table of contents | `1 Pumps and<br>valves` | `1 Pumps and valves` |
 | An entry of the table of contents split across two table rows | the title and the page on different rows | one row |
@@ -191,6 +192,13 @@ rows, not as wrapped lines. Therefore the rule does not join a cell in a column
 whose longest line is shorter than 8 characters. A wrapped line that starts
 with a capital letter or a digit stays a row of its own, because the text alone
 cannot tell it from a new value.
+
+A line of text goes back into the table above it only when the source has a
+text layer that prints the line as one line. The table must have at least 3
+leading columns in which each cell is one word, at least 2 of these columns
+must hold a digit in each row, and at most one column can follow them. The
+lines go in order up to the first line that does not fit. A heading, a list
+item, and a table row are never taken.
 
 On the `raw2md-engine` route, the engine repairs two of these defects before
 cleaning, because it knows the position of each line on the page:
@@ -231,6 +239,8 @@ the other routes and the parts that the engine keeps apart.
 | 2 rows: rows with `\|` and no delimiter row | `_DELIMITERLESS_MIN_ROWS` | `cleaning/tables.py` |
 | 2 columns: rows with `\|` and no delimiter row | `_DELIMITERLESS_MIN_WIDTH` | `cleaning/tables.py` |
 | 8 characters: the shortest column where a row of wrapped lines joins | `_MIN_WRAPPED_COLUMN` | `cleaning/tables.py` |
+| 3 columns: the leading one-word columns that a line of text fills | `_TEXT_ROW_MIN_KEYED` | `cleaning/tables.py` |
+| 2 columns: the leading columns with a digit in each row | `_TEXT_ROW_MIN_VALUE_COLUMNS` | `cleaning/tables.py` |
 | 120 characters: the width of an aligned table | `_TABLE_WIDTH_CEILING` | `cleaning/tables.py` |
 
 ### 5. Text

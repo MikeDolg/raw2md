@@ -166,6 +166,15 @@ def test_a_query_that_is_not_one_token_is_not_attested(query: str) -> None:
     assert witness.has_token(query) is False
 
 
+def test_a_line_is_attested_only_as_the_page_prints_it() -> None:
+    witness = SourceText(["Head line\nK-12 grey  +40 • note\nwraps on\nthe next"])
+
+    assert witness.has_line("**K-12** grey +40 note") is True
+    assert witness.has_line("K-12 grey") is False
+    assert witness.has_line("wraps on the next") is False
+    assert witness.has_line("...") is False
+
+
 def test_an_empty_witness_attests_nothing() -> None:
     # With no text layer a rule that needs confirmation does not fire.
     witness = SourceText.empty()

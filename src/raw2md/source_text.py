@@ -4,10 +4,11 @@ Some defects are decidable only against the source: a line split at a hyphen
 is a layout break in one document and a real hyphen in another. `SourceText`
 lets a rule ask whether a form it wants to produce is attested by the source.
 
-The witness is shallow: it answers whether a token occurs and whether the
-source spells a word with a break inside it, and it hands out page text. It
-has no page alignment with the body. An empty witness attests nothing, so a
-rule that needs confirmation does not fire.
+The witness is shallow: it answers whether a token occurs, whether the
+source spells a word with a break inside it, and whether it prints a line
+whole, and it hands out page text. It has no page alignment with the body. An
+empty witness attests nothing, so a rule that needs confirmation does not
+fire.
 """
 
 from __future__ import annotations
@@ -49,12 +50,18 @@ _WORD_BREAK_SPLIT_RE = re.compile(rf"({_WORD_BREAK_CLASS}+)")
 class SourceText:
     """Per-page text layer of a source, or an empty witness when it has none."""
 
-    __slots__ = ("_hyphen_forms", "_page_tokens", "_pages")
+    __slots__ = ("_hyphen_forms", "_line_tokens", "_page_tokens", "_pages")
 
     def __init__(self, pages: Sequence[str] = ()) -> None:
         self._pages = tuple(pages)
         # Precomputed: a rule asks one word at a time.
         self._page_tokens = tuple(frozenset(tokenize(page)) for page in self._pages)
+        self._line_tokens = frozenset(
+            tokens
+            for page in self._pages
+            for line in page.splitlines()
+            if (tokens := tuple(tokenize(line)))
+        )
         # Held per document: a spelling is the document's convention.
         self._hyphen_forms = frozenset(
             form for page in self._pages for form in hyphen_forms(page)
@@ -116,6 +123,15 @@ class SourceText:
         if not 0 <= page < len(self._page_tokens):
             return False
         return wanted[0] in self._page_tokens[page]
+
+    def has_line(self, text: str) -> bool:
+        """True when one printed line of the source holds exactly the tokens of `text`.
+
+        The layer breaks where the page breaks a line, so a sentence that wraps
+        is never attested as one line. Text without a token is not attested.
+        """
+        tokens = tuple(tokenize(text))
+        return bool(tokens) and tokens in self._line_tokens
 
     def has_hyphen_form(self, word: str) -> bool:
         """True when the source spells `word` with the same break inside it.
