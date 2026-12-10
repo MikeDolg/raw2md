@@ -363,6 +363,13 @@ of the repository holds each change with its diff.
   It splits a text box above and below a wide box of another class inside
   it, so the lines of that box do not go to the text box (2026-12-10).
   Changed file, under src/raw2md_engine/surya/: `layout/v4.py`.
+- A box of docling-layout-heron goes to the smallest text box that holds
+  it, so an item box inside a list box takes it, and it drops inside a box
+  of another class, such as a reference item of PP-DocLayoutV4. Of two
+  boxes of that model with almost one frame, the one of the higher score
+  stays. A text box that smaller text and item boxes inside it cover drops.
+  One item then has one box, not two (2026-12-10). Changed file, under
+  src/raw2md_engine/surya/: `layout/v4.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

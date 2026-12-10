@@ -7,8 +7,9 @@ the raw boxes of one page, applied in this order: one label per query,
 empty boxes dropped, the class map, formula numbers into their equation,
 boxes inside a table dropped, the parts of one formula into one equation,
 donor boxes into the text boxes, boxes inside a table dropped again, text boxes
-split around a box of another class inside, pictures cut off the text boxes
-on their sides, text and equations of each column top to bottom. A box inside
+split around a box of another class inside, text boxes that their items
+cover dropped, pictures cut off the text boxes on their sides, text and
+equations of each column top to bottom. A box inside
 another box stays unless the outer box is a table, or it is a text box inside
 an equation joined from one row.
 """
@@ -56,6 +57,9 @@ DONOR_COVERS_TEXT = 0.7
 # up to 0.4 of its height; a line left out of a donor box of one or two lines
 # leaves more than half, and a taller donor box covers enough anyway.
 DONOR_MARGIN = 0.5
+# Two donor boxes that each hold this share of the other frame one item.
+# Distinct items of one list overlap by their padding only.
+DONOR_SAME = 0.9
 # The engine can give a line inside a picture and a text box to the picture,
 # which renders none of its lines. A picture gives up the strip of each side
 # that a text box reaches into by at most this share of the picture side; a
@@ -99,6 +103,9 @@ INSIDE_ROW = 0.8
 INSIDE_TEXT = 0.8
 SPLIT_WIDTH = 0.5
 SPLIT_PART = 0.5
+
+# The boxes that cover a text box as its parts, such as the items of a list.
+CONTAINED_LABELS = frozenset({"Text", "ListItem"})
 
 # The engine label of each V4 class. None: no block, because a text line
 # carries an inline formula. FORMULA_NUMBER goes to its equation instead.
@@ -339,29 +346,49 @@ def drop_inside_tables(boxes: list[PageBox]) -> list[PageBox]:
 
 
 def _owner(donor: DonorBox, boxes: list[PageBox]) -> int | None:
-    """The text box that holds the largest share of the donor box, if enough."""
-    shares = [
-        (_share_inside(donor.box, box.box), index)
+    """The smallest text box that holds DONOR_IN_TEXT of the donor box.
+
+    V4 can give a list both as one text box and as a box for each item inside
+    it. The donor box goes to the item box, not to the list box, or the two
+    would hold one item twice. A donor box inside a flow box of another class
+    drops: V4 already gives that item a box of its own.
+    """
+    held = [
+        (_area(box.box), index)
         for index, box in enumerate(boxes)
-        if box.label == "Text"
+        if box.label in FLOW_LABELS
+        and _share_inside(donor.box, box.box) >= DONOR_IN_TEXT
     ]
-    share, index = max(shares, key=lambda item: item[0], default=(0.0, None))
-    return index if share >= DONOR_IN_TEXT else None
+    if any(boxes[index].label != "Text" for _, index in held):
+        return None
+    return min(held)[1] if held else None
 
 
 def _best_per_query(donors: list[DonorBox]) -> list[DonorBox]:
-    """The best eligible label of each donor query, which is one box.
+    """The best eligible label of each donor box.
 
     The donor post-processing can return one query under several labels, and
-    two labels of one box would count as two parts of a text box.
+    two queries can find one item with frames a pixel apart. Two such boxes
+    would count as two parts of a text box, so the one of the higher score
+    stays.
     """
-    best: dict[Bbox, DonorBox] = {}
-    for donor in donors:
-        if donor.label not in DONOR_CLASSES or donor.score < DONOR_SCORES[donor.label]:
-            continue
-        if donor.box not in best or donor.score > best[donor.box].score:
-            best[donor.box] = donor
-    return list(best.values())
+    eligible = sorted(
+        (
+            donor
+            for donor in donors
+            if donor.label in DONOR_CLASSES and donor.score >= DONOR_SCORES[donor.label]
+        ),
+        key=lambda donor: -donor.score,
+    )
+    best: list[DonorBox] = []
+    for donor in eligible:
+        if not any(_same_box(donor.box, kept.box) for kept in best):
+            best.append(donor)
+    return best
+
+
+def _same_box(a: Bbox, b: Bbox) -> bool:
+    return _share_inside(a, b) >= DONOR_SAME and _share_inside(b, a) >= DONOR_SAME
 
 
 def _fills(donor: Bbox, text: Bbox) -> bool:
@@ -403,23 +430,26 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     return result
 
 
-def _split(text: PageBox, boxes: list[PageBox]) -> list[PageBox]:
-    """The parts of a text box above, between, and below the boxes inside it."""
-    if text.label != "Text":
-        return [text]
-    x0, top, x1, bottom = text.box
-    inside = sorted(
+def _inside(
+    text: Bbox, boxes: list[PageBox], labels: Callable[[str], bool]
+) -> list[Bbox]:
+    """The boxes of the labels that lie in the text box and span its width."""
+    x0, _, x1, _ = text
+    return sorted(
         (
             box.box
             for box in boxes
-            if box.label != "Text"
-            and _share_inside(box.box, text.box) >= INSIDE_TEXT
+            if labels(box.label)
+            and _share_inside(box.box, text) >= INSIDE_TEXT
             and box.box[2] - box.box[0] >= SPLIT_WIDTH * (x1 - x0)
         ),
         key=lambda box: box[1],
     )
-    if not inside:
-        return [text]
+
+
+def _free_strips(text: Bbox, inside: list[Bbox]) -> list[tuple[float, float]]:
+    """The strips of the text box above, between, and below the boxes inside."""
+    _, top, _, bottom = text
     thin = SPLIT_PART * min(box[3] - box[1] for box in inside)
     edges: list[tuple[float, float]] = []
     for box in inside:
@@ -428,6 +458,18 @@ def _split(text: PageBox, boxes: list[PageBox]) -> list[PageBox]:
         top = max(top, box[3])
     if bottom - top >= thin:
         edges.append((top, bottom))
+    return edges
+
+
+def _split(text: PageBox, boxes: list[PageBox]) -> list[PageBox]:
+    """The parts of a text box above, between, and below the boxes inside it."""
+    if text.label != "Text":
+        return [text]
+    inside = _inside(text.box, boxes, lambda label: label != "Text")
+    if not inside:
+        return [text]
+    x0, _, x1, _ = text.box
+    edges = _free_strips(text.box, inside)
     if not edges:
         return [text]
     return [
@@ -443,6 +485,24 @@ def split_texts(boxes: list[PageBox]) -> list[PageBox]:
     covers whole stays: no part of it holds a line.
     """
     return [part for box in boxes for part in _split(box, boxes)]
+
+
+def _holds_items(text: PageBox, boxes: list[PageBox]) -> bool:
+    if text.label != "Text":
+        return False
+    smaller = [box for box in boxes if _area(box.box) < _area(text.box)]
+    inside = _inside(text.box, smaller, CONTAINED_LABELS.__contains__)
+    return bool(inside) and not _free_strips(text.box, inside)
+
+
+def drop_containers(boxes: list[PageBox]) -> list[PageBox]:
+    """Drop each text box that smaller text and item boxes inside it cover.
+
+    V4 can give a list as one text box and each item as another inside it.
+    The engine gives a line that two boxes hold whole to the earlier one, so
+    the list box would take the lines of its items.
+    """
+    return [box for box in boxes if not _holds_items(box, boxes)]
 
 
 def _side_cut(text: Bbox, picture: Bbox) -> tuple[int, float] | None:
@@ -653,6 +713,7 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
     boxes = join_equations(drop_inside_tables(boxes))
     # A donor box can stand in a table even when its text box did not.
     boxes = split_texts(drop_inside_tables(apply_donor(boxes, donors)))
+    boxes = drop_containers(boxes)
     return [
         LayoutBox(
             polygon=[list(point) for point in box.polygon],

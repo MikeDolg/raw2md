@@ -296,6 +296,38 @@ def test_donor_box_goes_to_text_that_holds_most_of_it(engine: Loader) -> None:
     ]
 
 
+# Two donor items, each inside one of the items _ITEM_TOP and _ITEM_BOTTOM.
+_DONOR_ITEMS: list[_Box] = [(52.0, 101.0, 548.0, 149.0), (52.0, 151.0, 548.0, 199.0)]
+
+
+def test_donor_boxes_go_to_the_item_boxes_inside_a_list_box(engine: Loader) -> None:
+    # V4 gives the list as one text box and each item as another inside it.
+    raw = [
+        _raw(engine, "reference", _TEXT, 0),
+        _raw(engine, "text", _ITEM_TOP, 1),
+        _raw(engine, "text", _ITEM_BOTTOM, 2),
+    ]
+    donors = [_donor(engine, "list_item", item) for item in _DONOR_ITEMS]
+    # The list box drops, or it would take the lines of its items.
+    assert _page(engine, raw, donors) == [
+        ("ListItem", 1, list(_DONOR_ITEMS[0])),
+        ("ListItem", 2, list(_DONOR_ITEMS[1])),
+    ]
+
+
+def test_donor_boxes_inside_item_boxes_of_v4_drop(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "reference", _TEXT, 0),
+        _raw(engine, "reference_content", _ITEM_TOP, 1),
+        _raw(engine, "reference_content", _ITEM_BOTTOM, 2),
+    ]
+    donors = [_donor(engine, "list_item", item) for item in _DONOR_ITEMS]
+    assert _page(engine, raw, donors) == [
+        ("ListItem", 1, list(_ITEM_TOP)),
+        ("ListItem", 2, list(_ITEM_BOTTOM)),
+    ]
+
+
 @pytest.mark.parametrize(
     "item",
     [
@@ -345,6 +377,17 @@ def test_donor_query_with_two_labels_is_one_part(engine: Loader) -> None:
         _donor(engine, "code", item, score=0.8),
     ]
     assert _page(engine, raw, donors) == [("Text", 0, list(_TEXT))]
+
+
+def test_donor_boxes_of_one_item_are_one_part(engine: Loader) -> None:
+    item: _Box = (55.0, 105.0, 545.0, 195.0)
+    shifted: _Box = (55.0, 105.0, 545.0, 196.0)
+    raw = [_raw(engine, "text", _TEXT, 0)]
+    donors = [
+        _donor(engine, "list_item", shifted, score=0.8),
+        _donor(engine, "list_item", item, score=0.95),
+    ]
+    assert _page(engine, raw, donors) == [("ListItem", 0, list(item))]
 
 
 def test_donor_box_standing_in_table_drops(engine: Loader) -> None:
@@ -524,7 +567,7 @@ def test_text_splits_once_around_overlapping_boxes_inside(engine: Loader) -> Non
         # A box narrower than SPLIT_WIDTH of the text can have lines beside it.
         ("paragraph_title", (50.0, 200.0, 290.0, 230.0)),
         # A box over the whole text leaves no part with a line.
-        ("reference_content", (50.0, 102.0, 550.0, 398.0)),
+        ("paragraph_title", (50.0, 102.0, 550.0, 398.0)),
         # A text box inside another text box.
         ("text", (50.0, 200.0, 550.0, 230.0)),
         # A box that reaches out of the text.
@@ -533,6 +576,41 @@ def test_text_splits_once_around_overlapping_boxes_inside(engine: Loader) -> Non
 )
 def test_text_keeps_its_box(engine: Loader, v4_class: str, box: _Box) -> None:
     raw = [_raw(engine, "text", _BODY, 0), _raw(engine, v4_class, box, 1)]
+    assert ("Text", 0, list(_BODY)) in _page(engine, raw)
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [(50.0, 102.0, 550.0, 398.0)],
+        [(50.0, 100.0, 550.0, 250.0), (50.0, 250.0, 550.0, 400.0)],
+    ],
+)
+def test_text_that_items_inside_cover_drops(engine: Loader, items: list[_Box]) -> None:
+    raw = [_raw(engine, "text", _BODY, 0)]
+    raw += [
+        _raw(engine, "reference_content", box, n + 1) for n, box in enumerate(items)
+    ]
+    assert _page(engine, raw) == [
+        ("ListItem", n + 1, list(box)) for n, box in enumerate(items)
+    ]
+
+
+def test_text_that_text_boxes_inside_cover_drops(engine: Loader) -> None:
+    items: list[_Box] = [(52.0, 101.0, 548.0, 250.0), (52.0, 250.0, 548.0, 399.0)]
+    raw = [_raw(engine, "text", _BODY, 0)]
+    raw += [_raw(engine, "text", box, n + 1) for n, box in enumerate(items)]
+    assert _page(engine, raw) == [
+        ("Text", n + 1, list(box)) for n, box in enumerate(items)
+    ]
+
+
+def test_text_with_a_line_beside_its_items_stays(engine: Loader) -> None:
+    # Text boxes inside leave a strip of 100 at the bottom, over half their
+    # height, so the outer box can hold a line there.
+    items: list[_Box] = [(50.0, 100.0, 550.0, 200.0), (50.0, 200.0, 550.0, 300.0)]
+    raw = [_raw(engine, "text", _BODY, 0)]
+    raw += [_raw(engine, "text", box, n + 1) for n, box in enumerate(items)]
     assert ("Text", 0, list(_BODY)) in _page(engine, raw)
 
 
