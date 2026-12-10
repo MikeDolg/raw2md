@@ -2553,9 +2553,9 @@ def _contents_series_copies(
     heading, a rank under the body's own chapters. Counted with the body's
     members, the copies outvote them and pull the series onto the rank of the
     chapters' sections. A run of copies follows a contents heading with no
-    other heading between, passes the bars of a series, and ends where its
-    first number comes back; the body must carry a series of the same class
-    after it.
+    other heading between, passes the bars of a series, and ends where a
+    number comes back; the body must carry a series of the same class after
+    it that repeats a number of the run.
     """
     contents = word_pattern(keywords.contents_heading)
     headings = [
@@ -2570,38 +2570,43 @@ def _contents_series_copies(
         found = _contents_run(headings[pos + 1 :])
         if found is None:
             continue
-        prefix, run = found
+        prefix, run, listed = found
         after = [
-            title
+            (title, member[1])
             for idx, title in headings
             if idx > run[-1]
             and (member := heading_class(title)) is not None
             and member[0] == prefix
         ]
-        if _is_series_of(after):
+        if _is_series_of([title for title, _ in after]) and listed.intersection(
+            number for _, number in after
+        ):
             copies.update(run)
     return frozenset(copies)
 
 
-def _contents_run(headings: list[tuple[int, str]]) -> tuple[str, list[int]] | None:
-    """The class prefix and the leading headings of that class, up to a restart.
+def _contents_run(
+    headings: list[tuple[int, str]],
+) -> tuple[str, list[int], set[str]] | None:
+    """The class prefix, the leading headings of that class, and their numbers.
 
-    None unless the run passes the bars of a series.
+    The run ends where a number comes back. None unless the run passes the bars
+    of a series.
     """
     first = heading_class(headings[0][1]) if headings else None
     if first is None:
         return None
     run: list[tuple[int, str]] = []
+    numbers: set[str] = set()
     for idx, title in headings:
         found = heading_class(title)
-        if found is None or found[0] != first[0]:
+        if found is None or found[0] != first[0] or found[1] in numbers:
             break
-        if run and found[1] == first[1]:
-            break
+        numbers.add(found[1])
         run.append((idx, title))
     if not _is_series_of([title for _, title in run]):
         return None
-    return first[0], [idx for idx, _ in run]
+    return first[0], [idx for idx, _ in run], numbers
 
 
 def normalize_repeated_heading_levels(

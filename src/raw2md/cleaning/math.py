@@ -319,6 +319,9 @@ _WRAP_COMMANDS = frozenset(
 _WRAP_REPEAT_SYMBOLS = (*_WRAP_SYMBOLS, "-")
 _WRAP_REPEAT_COMMANDS = _WRAP_COMMANDS | {"pm", "mp"}
 
+# Spacing that can trail a sentence mark without being part of the formula.
+_TRAILING_SPACING_RE = re.compile(r"(?:\\[,;:!]|\\ |\\q?quad|~|\s)+$")
+
 # The environment a wrapped formula keeps its printed lines in.
 _ALIGNED_BEGIN = "\\begin{aligned}"
 _ALIGNED_END = "\\end{aligned}"
@@ -992,7 +995,7 @@ def _states_a_finished_equation(content: str) -> bool:
     the formula ends on a dangling operator.
     """
     body, number = _split_equation_number(content)
-    if _closes_its_statement(body):
+    if _closes_its_statement(body) or _is_wrapped_block(body):
         return True
     if not number and not _TAG_RE.search(content):
         return False
@@ -1614,12 +1617,12 @@ def _match_number_line(text: str, pos: int) -> tuple[str | None, int]:
 def join_wrapped_display_formulas(seg_list: list[Segment]) -> list[Segment]:
     r"""Join a display formula that a page wrapped onto two or more lines.
 
-    Two display blocks with only blank lines or page marks between them are one
+    Two display blocks of one container with only blank lines between them are one
     formula when the upper is unfinished (no number, no closing `,`, `.`, `;`)
     and the break is a typeset one: the lower repeats the sign the upper ends
     on, or opens on a sign with no left operand. The lines stay as printed, in
-    `aligned`, and a `\tag{}` of the lower part tags the whole. The page marks
-    go under the joined block.
+    `aligned`, and a `\tag{}` of the lower part tags the whole. A page mark
+    ends the run, so each row stays on the page it is printed on.
     """
     out: list[Segment] = []
     idx = 0
@@ -1631,14 +1634,12 @@ def join_wrapped_display_formulas(seg_list: list[Segment]) -> list[Segment]:
             out.append((line, protected))
             idx += 1
             continue
-        content, last, marks = _join_wrapped_from(seg_list, idx)
+        content, last = _join_wrapped_from(seg_list, idx)
         if last == idx:
             out.append((line, protected))
             idx += 1
             continue
-        indent = line[: len(line) - len(line.lstrip())]
-        out.append((f"{indent}$${content}$$", False))
-        out.extend((mark, False) for mark in marks)
+        out.append((f"{_indent_of(line)}$${content}$$", False))
         joined += 1
         idx = last + 1
     if joined:
@@ -1646,29 +1647,26 @@ def join_wrapped_display_formulas(seg_list: list[Segment]) -> list[Segment]:
     return out
 
 
-def _join_wrapped_from(
-    seg_list: list[Segment], start: int
-) -> tuple[str, int, list[str]]:
-    """The joined content of the wrap opening at `start`, its last line, its marks.
+def _join_wrapped_from(seg_list: list[Segment], start: int) -> tuple[str, int]:
+    """The joined content of the wrap opening at `start` and its last line.
 
     The last line is `start` when nothing wraps onto the block there.
     """
     pieces = [_trim_seam_piece(math_span_content(seg_list[start][0].strip()))]
     content = ""
     last = start
-    marks: list[str] = []
     cursor = start + 1
-    pending: list[str] = []
+    depth = _container_depth(seg_list[start][0])
     while cursor < len(seg_list) and not _ends_its_statement(pieces[-1]):
         line, protected = seg_list[cursor]
-        if not protected and page_mark_number(line) is not None:
-            pending.append(line)
-            cursor += 1
-            continue
         if not protected and not line.strip():
             cursor += 1
             continue
-        if protected or not _is_lone_display_span(line):
+        if (
+            protected
+            or not _is_lone_display_span(line)
+            or _container_depth(line) != depth
+        ):
             break
         piece = _trim_seam_piece(math_span_content(line.strip()))
         if not _wraps_onto(pieces[-1], piece):
@@ -1679,10 +1677,24 @@ def _join_wrapped_from(
         pieces.append(piece)
         content = candidate
         last = cursor
-        marks.extend(pending)
-        pending = []
         cursor += 1
-    return content, last, marks
+    return content, last
+
+
+def _indent_of(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())]
+
+
+def _container_depth(line: str) -> int:
+    """The indent that opens a Markdown container; one space opens none."""
+    width = len(_indent_of(line).expandtabs(4))
+    return width if width >= 2 else 0
+
+
+def _is_wrapped_block(content: str) -> bool:
+    """True when `content` is a block that the wrap join wrote: its rows open on `&`."""
+    text = content.strip()
+    return text.startswith(f"{_ALIGNED_BEGIN} & ") and text.endswith(_ALIGNED_END)
 
 
 def _ends_its_statement(content: str) -> bool:
@@ -1693,7 +1705,11 @@ def _ends_its_statement(content: str) -> bool:
     body, number = _split_equation_number(content)
     if number or _TAG_RE.search(content):
         return True
-    return body.endswith((",", _ALIGNED_END)) or _closes_its_statement(body)
+    return (
+        body.endswith((",", _ALIGNED_END))
+        or _closes_its_statement(body)
+        or _closes_its_statement(_TRAILING_SPACING_RE.sub("", body))
+    )
 
 
 def _wraps_onto(head: str, tail: str) -> bool:

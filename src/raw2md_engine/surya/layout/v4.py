@@ -4,9 +4,9 @@ The predictor reads the page layout for the layout builder: page images in,
 one `LayoutResult` per page out, boxes in image pixels. V4 has no class for a
 list item, so a donor model gives them. The box rules are plain functions over
 the raw boxes of one page, applied in this order: one label per query,
-empty boxes dropped, the class map, formula numbers into their equation, the
-parts of one formula into one equation, boxes inside a table dropped, donor
-boxes into the text boxes, boxes inside a table dropped again, text boxes
+empty boxes dropped, the class map, formula numbers into their equation,
+boxes inside a table dropped, the parts of one formula into one equation,
+donor boxes into the text boxes, boxes inside a table dropped again, text boxes
 split around a box of another class inside, pictures cut off the text boxes
 on their sides, text and equations of each column top to bottom. A box inside
 another box stays unless the outer box is a table, or it is a text box inside
@@ -16,6 +16,7 @@ an equation joined from one row.
 from __future__ import annotations
 
 import heapq
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import permutations
 from pathlib import Path
@@ -272,7 +273,7 @@ def _joins(first: PageBox, second: PageBox, boxes: list[PageBox]) -> bool:
             for box in boxes
             if box.label in FLOW_LABELS and box is not first and box is not second
         ]
-        return len(others) not in _straddling([*others, _union(a, b)])
+        return not _straddles(len(others), [*others, _union(a, b)])
     if not _one_column(a, b):
         return False
     upper, lower = sorted((a, b), key=lambda box: box[1] + box[3])
@@ -517,20 +518,40 @@ def _straddling(rects: list[Bbox]) -> set[int]:
     number in the gutter does under an equation that reaches into the next
     column.
     """
-    apart = [
-        {other for other, rect in enumerate(rects) if not _one_column(box, rect)}
-        for box in rects
-    ]
-    side = [
-        {
-            other
-            for other in apart[index]
-            if not (_above(box, rects[other]) or _above(rects[other], box))
-        }
-        for index, box in enumerate(rects)
-    ]
-    result: set[int] = set()
-    for index, box in enumerate(rects):
+    straddles = _straddle_test(rects)
+    return {index for index in range(len(rects)) if straddles(index)}
+
+
+def _straddles(index: int, rects: list[Bbox]) -> bool:
+    """True when the box `index` belongs to two columns, as `_straddling` reads it."""
+    return _straddle_test(rects)(index)
+
+
+def _straddle_test(rects: list[Bbox]) -> Callable[[int], bool]:
+    """The straddle test of one box, which reads the relations of others lazily."""
+    apart_of: dict[int, set[int]] = {}
+    side_of: dict[int, set[int]] = {}
+
+    def apart(other: int) -> set[int]:
+        if other not in apart_of:
+            apart_of[other] = {
+                n for n, rect in enumerate(rects) if not _one_column(rects[other], rect)
+            }
+        return apart_of[other]
+
+    def side(other: int) -> set[int]:
+        if other not in side_of:
+            side_of[other] = {
+                n
+                for n in apart(other)
+                if not (
+                    _above(rects[other], rects[n]) or _above(rects[n], rects[other])
+                )
+            }
+        return side_of[other]
+
+    def straddles(index: int) -> bool:
+        box = rects[index]
         shares = {
             other: _x_overlap(box, rect) / (box[2] - box[0])
             for other, rect in enumerate(rects)
@@ -538,11 +559,11 @@ def _straddling(rects: list[Bbox]) -> set[int]:
         }
         wide = {other for other, share in shares.items() if share >= SPAN_SHARE}
         deep = {other for other, share in shares.items() if share >= COLUMN_OVERLAP}
-        if any(not side[other].isdisjoint(wide) for other in wide) or any(
-            not apart[other].isdisjoint(deep) for other in deep
-        ):
-            result.add(index)
-    return result
+        return any(not side(other).isdisjoint(wide) for other in wide) or any(
+            not apart(other).isdisjoint(deep) for other in deep
+        )
+
+    return straddles
 
 
 def _column_order(rects: list[Bbox]) -> list[int]:
@@ -583,12 +604,37 @@ def order_columns(boxes: list[PageBox]) -> list[PageBox]:
     flow = [i for i, box in enumerate(ordered) if box.label in FLOW_LABELS]
     straddling = _straddling([ordered[i].box for i in flow])
     slots = [i for n, i in enumerate(flow) if n not in straddling]
-    rects = [ordered[i].box for i in slots]
     result = list(ordered)
-    for slot, index in zip(slots, _column_order(rects), strict=True):
-        moved = ordered[slots[index]]
-        result[slot] = replace(moved, position=ordered[slot].position)
+    for column in _columns([ordered[i].box for i in slots]):
+        column_slots = [slots[n] for n in column]
+        sub_order = _column_order([ordered[slot].box for slot in column_slots])
+        for slot, index in zip(column_slots, sub_order, strict=True):
+            moved = ordered[column_slots[index]]
+            result[slot] = replace(moved, position=ordered[slot].position)
     return result
+
+
+def _columns(rects: list[Bbox]) -> list[list[int]]:
+    """The indices of the boxes grouped by column, each group in given order.
+
+    A group is a set of boxes linked by `_one_column`; a column keeps its own
+    reading-order slots, so a move inside one never shifts another column.
+    """
+    parent = list(range(len(rects)))
+
+    def find(n: int) -> int:
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    for a, b in permutations(range(len(rects)), 2):
+        if _one_column(rects[a], rects[b]):
+            parent[find(a)] = find(b)
+    groups: dict[int, list[int]] = {}
+    for n in range(len(rects)):
+        groups.setdefault(find(n), []).append(n)
+    return list(groups.values())
 
 
 def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
@@ -604,7 +650,7 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
             boxes.append(_page_box(box, label))
     for number in numbers:
         boxes = attach_number(boxes, number)
-    boxes = drop_inside_tables(join_equations(boxes))
+    boxes = join_equations(drop_inside_tables(boxes))
     # A donor box can stand in a table even when its text box did not.
     boxes = split_texts(drop_inside_tables(apply_donor(boxes, donors)))
     return [

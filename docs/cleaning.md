@@ -34,7 +34,7 @@ of rules lists them. The module paths start at `src/raw2md/`.
 | A lost heading: a separate paragraph with a multi-level number that continues the numbering of the adjacent headings | `4.2 Valves` between `## 4.1` and `## 4.3` | `## 4.2 Valves` |
 | An unnumbered heading at the level of its section or higher | `## Notes` under `## 4.1 Pumps` | `### Notes` |
 | A heading series (`Chapter 1`, `Chapter 2`, and so on) or a heading with 3 copies or more at different levels | `## Chapter 1`, `### Chapter 2`, `## Chapter 3` | all at the level of the majority |
-| A heading series that a table of contents repeats as headings: the copies right after the heading `Contents`, up to the first number again, do not count in the majority; the series must also follow them in the body | `### CONTENTS.`, `#### CHAPTER I.`, …, `#### CHAPTER VII.`, then `### CHAPTER I.` with `#### GEARS.` under it | the chapters stay above their sections |
+| A heading series that a table of contents repeats as headings: the copies right after the heading `Contents`, up to the first number that comes back, do not count in the majority; the series must also follow them in the body and repeat a number of the copies | `### CONTENTS.`, `#### CHAPTER I.`, …, `#### CHAPTER VII.`, then `### CHAPTER I.` with `#### GEARS.` under it | the chapters stay above their sections |
 | A skipped level of the structure | `#`, then `###` | `#`, then `##` |
 | A docx without heading styles: bold numbered paragraphs, when 3 numbers or more follow in sequence under a section number | `**1.1 Pumps**`, `**1.2 Valves**`, `**1.3 Seals**` | `## 1.1 Pumps`, and so on |
 | A docx without heading styles: paragraphs in capital letters, when the document has 3 such paragraphs or more | `PUMPS` | `## PUMPS` |

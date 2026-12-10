@@ -1055,6 +1055,27 @@ def test_a_chapter_right_under_the_contents_heading_is_no_copy() -> None:
     assert _contents_series_copies(segments(text), KEYWORDS) == frozenset()
 
 
+def test_a_body_chapter_that_repeats_a_listed_number_is_no_copy() -> None:
+    text = "### CONTENTS.\n" + "".join(
+        f"#### CHAPTER {number}.\n" for number in _SERIES_NUMBERS
+    )
+    text += "".join(f"### CHAPTER {number}.\nBody.\n" for number in _SERIES_NUMBERS[3:])
+    seg_list = segments(text)
+    copies = _contents_series_copies(seg_list, KEYWORDS)
+    assert {seg_list[idx][0] for idx in copies} == {
+        f"#### CHAPTER {number}." for number in _SERIES_NUMBERS
+    }
+
+
+def test_chapters_after_a_bare_contents_heading_with_other_numbers_are_no_copies() -> (
+    None
+):
+    numbers = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]
+    text = "### CONTENTS.\n" + "".join(f"## CHAPTER {n}.\nBody.\n" for n in numbers[:7])
+    text += "## NOTES\n" + "".join(f"## CHAPTER {n}.\nBody.\n" for n in numbers[7:])
+    assert _contents_series_copies(segments(text), KEYWORDS) == frozenset()
+
+
 def test_the_contents_copies_rule_is_idempotent() -> None:
     once = clean(_book_with_contents_copies())
     assert clean(once) == once

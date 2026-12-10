@@ -11,10 +11,11 @@ from raw2md.cleaning.math import (
     _DISPLAY_MATH_RE,
     _PROSE_SHARE_MIN,
     join_wrapped_display_formulas,
+    reunite_split_formulas,
 )
 from raw2md.mdtext.formulas import is_valid_math
 from raw2md.mdtext.math_spans import math_span_content, math_spans
-from raw2md.mdtext.pages import page_mark, split_page_marks
+from raw2md.mdtext.pages import page_mark
 
 # ---- display math and setext -------------------------------------------------
 
@@ -757,12 +758,31 @@ def test_a_wrap_that_would_not_render_is_left_alone() -> None:
     assert _join_wrapped(text) == text
 
 
-def test_page_marks_between_wrapped_lines_go_under_the_block() -> None:
-    plain = "Text.\n\n$$x = y^2 + z^2$$\n\n$$< w + 1$$\n\nAfter.\n"
-    marked = plain.replace("$$< w", f"{page_mark(2)}\n$$< w")
-    cleaned, pages = split_page_marks(clean_in_place(marked))
-    assert cleaned == clean_in_place(plain)
-    assert pages
+def test_a_page_mark_between_wrapped_lines_keeps_each_row_on_its_page() -> None:
+    text = f"$$x = y^2 + z^2$$\n\n{page_mark(2)}\n$$< w + 1$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_a_wrap_does_not_cross_a_list_boundary() -> None:
+    text = "- item\n\n  $$q = k u^2$$\n\n$$< 5$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_a_single_leading_space_opens_no_container() -> None:
+    text = " $$a = b$$\n\n$$< c$$\n"
+    joined = " $$\\begin{aligned} & a = b \\\\ & < c \\end{aligned}$$\n"
+    assert _join_wrapped(text) == joined
+
+
+def test_a_spacing_command_after_the_closing_mark_ends_the_formula() -> None:
+    text = "$$a = b;\\!$$\n\n$$< c$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_a_joined_block_is_not_absorbed_again_by_the_cut_formula_join() -> None:
+    joined = "$$\\begin{aligned} & a = b \\\\ & < c \\end{aligned}$$"
+    seg_list = [(joined, False), ("", False), ("$$-x + y = 2$$", False)]
+    assert reunite_split_formulas(seg_list) == seg_list
 
 
 def test_joining_a_wrapped_formula_is_idempotent() -> None:

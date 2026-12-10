@@ -158,6 +158,22 @@ def test_box_inside_table_drops(engine: Loader) -> None:
     ]
 
 
+def test_equation_of_a_table_cell_does_not_take_one_outside_with_it(
+    engine: Loader,
+) -> None:
+    cell: _Box = (60.0, 401.0, 300.0, 471.0)
+    outside: _Box = (310.0, 385.0, 540.0, 421.0)
+    raw = [
+        _raw(engine, "table", _TABLE, 0),
+        _raw(engine, "display_formula", cell, 1),
+        _raw(engine, "display_formula", outside, 2),
+    ]
+    assert _page(engine, raw) == [
+        ("Table", 0, list(_TABLE)),
+        ("Equation", 2, list(outside)),
+    ]
+
+
 def test_table_inside_table_stays(engine: Loader) -> None:
     inner: _Box = (60.0, 410.0, 300.0, 500.0)
     raw = [_raw(engine, "table", _TABLE, 0), _raw(engine, "table", inner, 1)]
@@ -625,6 +641,25 @@ def test_columns_keep_the_order_of_the_model(engine: Loader) -> None:
         (0, list(left_top)),
         (1, list(left_bottom)),
         (2, list(right_top)),
+        (3, list(right_bottom)),
+    ]
+
+
+def test_interleaved_columns_keep_the_slots_of_each_column(engine: Loader) -> None:
+    left_top: _Box = (50.0, 100.0, 290.0, 200.0)
+    left_bottom: _Box = (50.0, 220.0, 290.0, 300.0)
+    right_top: _Box = (310.0, 100.0, 550.0, 200.0)
+    right_bottom: _Box = (310.0, 220.0, 550.0, 300.0)
+    raw = [
+        _raw(engine, "text", left_bottom, 0),
+        _raw(engine, "text", right_top, 1),
+        _raw(engine, "text", left_top, 2),
+        _raw(engine, "text", right_bottom, 3),
+    ]
+    assert _labels(engine, raw) == [
+        (0, list(left_top)),
+        (1, list(right_top)),
+        (2, list(left_bottom)),
         (3, list(right_bottom)),
     ]
 
