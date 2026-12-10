@@ -4,11 +4,13 @@ The predictor reads the page layout for the layout builder: page images in,
 one `LayoutResult` per page out, boxes in image pixels. V4 has no class for a
 list item, so a donor model gives them. The box rules are plain functions over
 the raw boxes of one page, applied in this order: one label per query,
-empty boxes dropped, the class map, formula numbers into their equation, boxes
-inside a table dropped, donor boxes into the text boxes, boxes inside a table
-dropped again, pictures cut off the text boxes on their sides, text and
-equations of each column top to bottom. A box inside another box stays
-unless the outer box is a table.
+empty boxes dropped, the class map, formula numbers into their equation, the
+parts of one formula into one equation, boxes inside a table dropped, donor
+boxes into the text boxes, boxes inside a table dropped again, text boxes
+split around a box of another class inside, pictures cut off the text boxes
+on their sides, text and equations of each column top to bottom. A box inside
+another box stays unless the outer box is a table, or it is a text box inside
+an equation joined from one row.
 """
 
 from __future__ import annotations
@@ -75,6 +77,27 @@ TEXT_LABELS = frozenset(
 )
 
 FORMULA_NUMBER = "formula_number"
+
+# V4 can give one formula as several equation boxes: one per line, or the
+# formula and its condition side by side. Two equation boxes join when they
+# share a row in one column, or when one stands right above the other with a
+# gap of at most STACK_GAP of the shorter height. The boxes of the lines of
+# one formula touch or overlap, because V4 pads each box; separate formulas
+# in a list leave 0.1 to 0.3 of a line between their boxes.
+STACK_GAP = 0.05
+# A text box with this share of its area inside an equation joined from one
+# row is a part of that row, such as a label between a formula and its
+# condition.
+INSIDE_ROW = 0.8
+# A box of another class inside a text box loses the lines of its strip to the
+# text box: the engine gives a line to the box that overlaps it most, and the
+# text box overlaps each line of that box at least as much. The text box splits above and below a box with INSIDE_TEXT of its area
+# inside that spans SPLIT_WIDTH of the text width; a narrower box can have
+# lines beside it. A part lower than SPLIT_PART of the height of the boxes
+# inside is padding, not a line.
+INSIDE_TEXT = 0.8
+SPLIT_WIDTH = 0.5
+SPLIT_PART = 0.5
 
 # The engine label of each V4 class. None: no block, because a text line
 # carries an inline formula. FORMULA_NUMBER goes to its equation instead.
@@ -155,6 +178,7 @@ class PageBox:
     box: Bbox
     polygon: Polygon
     score: float
+    numbered: bool = False
 
 
 def _area(box: Bbox) -> float:
@@ -219,7 +243,87 @@ def attach_number(boxes: list[PageBox], number: PageBox) -> list[PageBox]:
         max(target.box[3], number.box[3]),
     )
     result = list(boxes)
-    result[index] = replace(target, box=grown, polygon=_rectangle(grown))
+    result[index] = replace(target, box=grown, polygon=_rectangle(grown), numbered=True)
+    return result
+
+
+def _union(a: Bbox, b: Bbox) -> Bbox:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _one_row(a: Bbox, b: Bbox) -> bool:
+    shared = min(a[3], b[3]) - max(a[1], b[1])
+    return shared > ROW_OVERLAP * min(a[3] - a[1], b[3] - b[1])
+
+
+def _joins(first: PageBox, second: PageBox, boxes: list[PageBox]) -> bool:
+    """True when two equation boxes are parts of one formula.
+
+    Two numbered parts are two formulas. A row joins unless it spans two
+    columns. A lower box with a text box beside it, such as its own label,
+    starts a formula of its own.
+    """
+    if first.numbered and second.numbered:
+        return False
+    a, b = first.box, second.box
+    if _one_row(a, b):
+        others = [
+            box.box
+            for box in boxes
+            if box.label in FLOW_LABELS and box is not first and box is not second
+        ]
+        return len(others) not in _straddling([*others, _union(a, b)])
+    if not _one_column(a, b):
+        return False
+    upper, lower = sorted((a, b), key=lambda box: box[1] + box[3])
+    if lower[1] - upper[3] > STACK_GAP * min(a[3] - a[1], b[3] - b[1]):
+        return False
+    return not any(
+        box.label in TEXT_LABELS
+        and _one_row(box.box, lower)
+        and not _one_column(box.box, lower)
+        for box in boxes
+    )
+
+
+def _joinable(boxes: list[PageBox]) -> tuple[int, int] | None:
+    equations = [i for i, box in enumerate(boxes) if box.label == "Equation"]
+    for n, first in enumerate(equations):
+        for second in equations[n + 1 :]:
+            if _joins(boxes[first], boxes[second], boxes):
+                return first, second
+    return None
+
+
+def join_equations(boxes: list[PageBox]) -> list[PageBox]:
+    """Join the equation boxes of one formula into one box.
+
+    The joined box takes the earlier position; a text box inside a box joined
+    from one row goes with it.
+    """
+    result = list(boxes)
+    while (pair := _joinable(result)) is not None:
+        first, second = (result[index] for index in pair)
+        row = _one_row(first.box, second.box)
+        joined_box = _union(first.box, second.box)
+        joined = replace(
+            first,
+            position=min(first.position, second.position),
+            box=joined_box,
+            polygon=_rectangle(joined_box),
+            score=max(first.score, second.score),
+            numbered=first.numbered or second.numbered,
+        )
+        result = [
+            joined if index == pair[0] else box
+            for index, box in enumerate(result)
+            if index != pair[1]
+            and not (
+                row
+                and box.label == "Text"
+                and _share_inside(box.box, joined_box) >= INSIDE_ROW
+            )
+        ]
     return result
 
 
@@ -296,6 +400,48 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
             for donor in sorted(held, key=lambda donor: donor.box[1])
         )
     return result
+
+
+def _split(text: PageBox, boxes: list[PageBox]) -> list[PageBox]:
+    """The parts of a text box above, between, and below the boxes inside it."""
+    if text.label != "Text":
+        return [text]
+    x0, top, x1, bottom = text.box
+    inside = sorted(
+        (
+            box.box
+            for box in boxes
+            if box.label != "Text"
+            and _share_inside(box.box, text.box) >= INSIDE_TEXT
+            and box.box[2] - box.box[0] >= SPLIT_WIDTH * (x1 - x0)
+        ),
+        key=lambda box: box[1],
+    )
+    if not inside:
+        return [text]
+    thin = SPLIT_PART * min(box[3] - box[1] for box in inside)
+    edges: list[tuple[float, float]] = []
+    for box in inside:
+        if box[1] - top >= thin:
+            edges.append((top, box[1]))
+        top = max(top, box[3])
+    if bottom - top >= thin:
+        edges.append((top, bottom))
+    if not edges:
+        return [text]
+    return [
+        replace(text, box=(x0, y0, x1, y1), polygon=_rectangle((x0, y0, x1, y1)))
+        for y0, y1 in edges
+    ]
+
+
+def split_texts(boxes: list[PageBox]) -> list[PageBox]:
+    """Split each text box around the wide boxes of another class inside it.
+
+    The parts keep the position of the text box. A text box that a box inside
+    covers whole stays: no part of it holds a line.
+    """
+    return [part for box in boxes for part in _split(box, boxes)]
 
 
 def _side_cut(text: Bbox, picture: Bbox) -> tuple[int, float] | None:
@@ -458,8 +604,9 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
             boxes.append(_page_box(box, label))
     for number in numbers:
         boxes = attach_number(boxes, number)
+    boxes = drop_inside_tables(join_equations(boxes))
     # A donor box can stand in a table even when its text box did not.
-    boxes = drop_inside_tables(apply_donor(drop_inside_tables(boxes), donors))
+    boxes = split_texts(drop_inside_tables(apply_donor(boxes, donors)))
     return [
         LayoutBox(
             polygon=[list(point) for point in box.polygon],

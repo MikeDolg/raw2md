@@ -103,16 +103,23 @@ def test_formula_number_grows_equation_of_its_row(engine: Loader) -> None:
     ]
 
 
+def _box(engine: Loader, label: str, box: _Box, position: int) -> Any:
+    return engine("surya.layout.v4").PageBox(
+        label, position, box, engine("surya.layout.v4")._rectangle(box), 0.9
+    )
+
+
 def test_formula_number_joins_nearest_equation(engine: Loader) -> None:
     left: _Box = (50.0, 300.0, 200.0, 340.0)
-    raw = [
-        _raw(engine, "display_formula", left, 0),
-        _raw(engine, "display_formula", _EQUATION, 1),
-        _raw(engine, "formula_number", _NUMBER, 2),
+    boxes = [
+        _box(engine, "Equation", left, 0),
+        _box(engine, "Equation", _EQUATION, 1),
     ]
-    assert _page(engine, raw) == [
-        ("Equation", 0, list(left)),
-        ("Equation", 1, [150.0, 300.0, 520.0, 340.0]),
+    number = _box(engine, "formula_number", _NUMBER, 2)
+    result = engine("surya.layout.v4").attach_number(boxes, number)
+    assert [(box.box, box.numbered) for box in result] == [
+        (left, False),
+        ((150.0, 300.0, 520.0, 340.0), True),
     ]
 
 
@@ -342,6 +349,175 @@ def test_empty_formula_number_does_not_grow_equation(engine: Loader) -> None:
         _raw(engine, "formula_number", empty, 1),
     ]
     assert _page(engine, raw) == [("Equation", 0, list(_EQUATION))]
+
+
+_PARAGRAPH: _Box = (50.0, 100.0, 550.0, 200.0)
+_FORMULA: _Box = (100.0, 250.0, 300.0, 280.0)
+_CONDITION: _Box = (400.0, 252.0, 500.0, 278.0)
+
+
+def test_formula_and_condition_of_one_row_join(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "text", _PARAGRAPH, 0),
+        _raw(engine, "display_formula", _FORMULA, 1),
+        _raw(engine, "display_formula", _CONDITION, 2),
+    ]
+    assert _page(engine, raw) == [
+        ("Text", 0, list(_PARAGRAPH)),
+        ("Equation", 1, [100.0, 250.0, 500.0, 280.0]),
+    ]
+
+
+def test_text_between_formulas_of_one_row_goes_with_them(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "text", _PARAGRAPH, 0),
+        _raw(engine, "display_formula", _FORMULA, 1),
+        _raw(engine, "text", (320.0, 255.0, 380.0, 275.0), 2),
+        _raw(engine, "display_formula", _CONDITION, 3),
+    ]
+    assert _page(engine, raw) == [
+        ("Text", 0, list(_PARAGRAPH)),
+        ("Equation", 1, [100.0, 250.0, 500.0, 280.0]),
+    ]
+
+
+def test_box_inside_an_equation_of_its_row_joins_it(engine: Loader) -> None:
+    outer: _Box = (100.0, 300.0, 400.0, 340.0)
+    raw = [
+        _raw(engine, "display_formula", outer, 0),
+        _raw(engine, "display_formula", (250.0, 305.0, 390.0, 335.0), 1),
+    ]
+    assert _page(engine, raw) == [("Equation", 0, list(outer))]
+
+
+def test_formulas_of_one_row_in_two_columns_stay_apart(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "text", (50.0, 100.0, 290.0, 200.0), 0),
+        _raw(engine, "display_formula", (60.0, 250.0, 280.0, 280.0), 1),
+        _raw(engine, "text", (50.0, 300.0, 290.0, 400.0), 2),
+        _raw(engine, "text", (310.0, 100.0, 550.0, 200.0), 3),
+        _raw(engine, "display_formula", (320.0, 250.0, 540.0, 280.0), 4),
+        _raw(engine, "text", (310.0, 300.0, 550.0, 400.0), 5),
+    ]
+    assert [label for label, _, _ in _page(engine, raw)].count("Equation") == 2
+
+
+_LINE: _Box = (100.0, 300.0, 400.0, 330.0)
+
+
+@pytest.mark.parametrize(
+    ("lines", "joined"),
+    [
+        # Touching lines.
+        ([(120.0, 330.0, 380.0, 360.0)], [100.0, 300.0, 400.0, 360.0]),
+        # Lines whose padded boxes overlap.
+        ([(120.0, 326.0, 380.0, 356.0)], [100.0, 300.0, 400.0, 356.0]),
+        # Three lines, the last one under STACK_GAP below the second.
+        (
+            [(120.0, 330.0, 380.0, 360.0), (120.0, 361.0, 420.0, 390.0)],
+            [100.0, 300.0, 420.0, 390.0],
+        ),
+    ],
+)
+def test_lines_of_one_formula_join(
+    engine: Loader, lines: list[_Box], joined: list[float]
+) -> None:
+    raw = [_raw(engine, "display_formula", _LINE, 0)] + [
+        _raw(engine, "display_formula", line, order)
+        for order, line in enumerate(lines, start=1)
+    ]
+    assert _page(engine, raw) == [("Equation", 0, joined)]
+
+
+@pytest.mark.parametrize(
+    "raw_boxes",
+    [
+        # Line spacing between two formulas of a list.
+        [("display_formula", (120.0, 336.0, 380.0, 366.0))],
+        # A formula of the next column.
+        [("display_formula", (420.0, 330.0, 600.0, 360.0))],
+        # A lower formula with its own label beside it.
+        [
+            ("display_formula", (120.0, 330.0, 380.0, 360.0)),
+            ("text", (40.0, 332.0, 90.0, 358.0)),
+        ],
+        # Two numbered formulas.
+        [
+            ("formula_number", (480.0, 302.0, 520.0, 328.0)),
+            ("display_formula", (120.0, 330.0, 380.0, 360.0)),
+            ("formula_number", (480.0, 332.0, 520.0, 358.0)),
+        ],
+    ],
+)
+def test_stacked_formulas_stay_apart(
+    engine: Loader, raw_boxes: list[tuple[str, _Box]]
+) -> None:
+    raw = [_raw(engine, "display_formula", _LINE, 0)] + [
+        _raw(engine, v4_class, box, order)
+        for order, (v4_class, box) in enumerate(raw_boxes, start=1)
+    ]
+    assert [label for label, _, _ in _page(engine, raw)].count("Equation") == 2
+
+
+def test_formula_numbered_on_its_last_line_joins(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "display_formula", _LINE, 0),
+        _raw(engine, "display_formula", (120.0, 330.0, 380.0, 360.0), 1),
+        _raw(engine, "formula_number", (480.0, 332.0, 520.0, 358.0), 2),
+    ]
+    assert _page(engine, raw) == [("Equation", 0, [100.0, 300.0, 520.0, 360.0])]
+
+
+_BODY: _Box = (50.0, 100.0, 550.0, 400.0)
+
+
+def test_text_splits_below_a_heading_inside(engine: Loader) -> None:
+    heading: _Box = (50.0, 102.0, 400.0, 130.0)
+    raw = [_raw(engine, "text", _BODY, 0), _raw(engine, "paragraph_title", heading, 1)]
+    assert _page(engine, raw) == [
+        ("SectionHeader", 0, list(heading)),
+        ("Text", 1, [50.0, 130.0, 550.0, 400.0]),
+    ]
+
+
+def test_text_splits_around_an_equation_inside(engine: Loader) -> None:
+    equation: _Box = (100.0, 200.0, 500.0, 260.0)
+    raw = [_raw(engine, "text", _BODY, 0), _raw(engine, "display_formula", equation, 1)]
+    assert [(label, bbox) for label, _, bbox in _page(engine, raw)] == [
+        ("Text", [50.0, 100.0, 550.0, 200.0]),
+        ("Equation", list(equation)),
+        ("Text", [50.0, 260.0, 550.0, 400.0]),
+    ]
+
+
+def test_text_splits_once_around_overlapping_boxes_inside(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "text", _BODY, 0),
+        _raw(engine, "paragraph_title", (50.0, 200.0, 400.0, 240.0), 1),
+        _raw(engine, "figure_title", (60.0, 230.0, 500.0, 250.0), 2),
+        # The strip under the picture is padding, not a line.
+        _raw(engine, "image", (50.0, 260.0, 550.0, 395.0), 3),
+    ]
+    texts = [bbox for label, _, bbox in _page(engine, raw) if label == "Text"]
+    assert texts == [[50.0, 100.0, 550.0, 200.0], [50.0, 250.0, 550.0, 260.0]]
+
+
+@pytest.mark.parametrize(
+    ("v4_class", "box"),
+    [
+        # A box narrower than SPLIT_WIDTH of the text can have lines beside it.
+        ("paragraph_title", (50.0, 200.0, 290.0, 230.0)),
+        # A box over the whole text leaves no part with a line.
+        ("reference_content", (50.0, 102.0, 550.0, 398.0)),
+        # A text box inside another text box.
+        ("text", (50.0, 200.0, 550.0, 230.0)),
+        # A box that reaches out of the text.
+        ("paragraph_title", (50.0, 380.0, 550.0, 460.0)),
+    ],
+)
+def test_text_keeps_its_box(engine: Loader, v4_class: str, box: _Box) -> None:
+    raw = [_raw(engine, "text", _BODY, 0), _raw(engine, v4_class, box, 1)]
+    assert ("Text", 0, list(_BODY)) in _page(engine, raw)
 
 
 _PICTURE: _Box = (100.0, 100.0, 500.0, 500.0)

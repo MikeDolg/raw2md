@@ -358,6 +358,11 @@ of the repository holds each change with its diff.
   item also replaces a text box whose margins around it stay under half the
   height of the item (2026-12-10). Changed file, under src/raw2md_engine/surya/:
   `layout/v4.py`.
+- The new layout predictor joins the equation boxes of one formula: boxes
+  that share a row in one column, and lines that touch one above the other.
+  It splits a text box above and below a wide box of another class inside
+  it, so the lines of that box do not go to the text box (2026-12-10).
+  Changed file, under src/raw2md_engine/surya/: `layout/v4.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
