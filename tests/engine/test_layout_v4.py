@@ -184,12 +184,12 @@ def test_donor_box_covering_text_replaces_it(
     item: _Box = (55.0, 105.0, 545.0, 195.0)
     raw = [_raw(engine, "text", _TEXT, 4)]
     page = engine("surya.layout.v4").page_boxes(
-        raw, [_donor(engine, donor_class, item, score=0.6)]
+        raw, [_donor(engine, donor_class, item, score=0.8)]
     )
     assert [(box.label, box.position, box.bbox) for box in page] == [
         (label, 4, list(item))
     ]
-    assert page[0].top_k == {label: 0.6}
+    assert page[0].top_k == {label: 0.8}
     assert page[0].polygon == [
         [55.0, 105.0],
         [545.0, 105.0],
@@ -204,6 +204,42 @@ def test_lone_donor_box_covering_little_text_keeps_it(engine: Loader) -> None:
     raw = [_raw(engine, "text", _TEXT, 0)]
     assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
         ("Text", 0, list(_TEXT))
+    ]
+
+
+def test_one_line_item_replaces_its_padded_text_box(engine: Loader) -> None:
+    # The item covers 61 % of the text box; each margin is 3 of its height 10.
+    text: _Box = (100.0, 100.0, 400.0, 116.0)
+    item: _Box = (103.0, 103.0, 397.0, 113.0)
+    raw = [_raw(engine, "text", text, 0)]
+    assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
+        ("ListItem", 0, list(item))
+    ]
+
+
+def test_item_with_a_line_outside_keeps_its_text_box(engine: Loader) -> None:
+    # The text box goes on for a line of 12 under the item of height 10.
+    text: _Box = (100.0, 100.0, 400.0, 128.0)
+    item: _Box = (103.0, 103.0, 397.0, 113.0)
+    raw = [_raw(engine, "text", text, 0)]
+    assert _page(engine, raw, [_donor(engine, "list_item", item)]) == [
+        ("Text", 0, list(text))
+    ]
+
+
+def test_code_and_form_count_from_a_lower_score_than_list_items(
+    engine: Loader,
+) -> None:
+    upper: _Box = (50.0, 100.0, 550.0, 200.0)
+    lower: _Box = (50.0, 300.0, 550.0, 400.0)
+    raw = [_raw(engine, "text", upper, 0), _raw(engine, "text", lower, 1)]
+    donors = [
+        _donor(engine, "code", upper, score=0.5),
+        _donor(engine, "list_item", lower, score=0.7),
+    ]
+    assert _page(engine, raw, donors) == [
+        ("Code", 0, list(upper)),
+        ("Text", 1, list(lower)),
     ]
 
 
@@ -260,7 +296,7 @@ def test_donor_box_outside_text_drops(engine: Loader, item: _Box) -> None:
 
 
 @pytest.mark.parametrize(
-    ("donor_class", "score"), [("list_item", 0.35), ("table", 0.9)]
+    ("donor_class", "score"), [("list_item", 0.7), ("code", 0.35), ("table", 0.9)]
 )
 def test_donor_box_below_score_or_of_other_class_drops(
     engine: Loader, donor_class: str, score: float
@@ -282,8 +318,8 @@ def test_donor_query_with_two_labels_is_one_part(engine: Loader) -> None:
     item: _Box = (60.0, 105.0, 300.0, 140.0)
     raw = [_raw(engine, "text", _TEXT, 0)]
     donors = [
-        _donor(engine, "list_item", item, score=0.6),
-        _donor(engine, "code", item, score=0.5),
+        _donor(engine, "list_item", item, score=0.9),
+        _donor(engine, "code", item, score=0.8),
     ]
     assert _page(engine, raw, donors) == [("Text", 0, list(_TEXT))]
 
@@ -379,6 +415,88 @@ def test_picture_keeps_box_it_does_not_cut_off(
 ) -> None:
     raw = [_raw(engine, "image", _PICTURE, 0), _raw(engine, v4_class, box, 1)]
     assert _page(engine, raw)[0] == ("Picture", 0, list(_PICTURE))
+
+
+def _labels(engine: Loader, raw: list[Any]) -> list[tuple[int, list[float]]]:
+    return [(position, bbox) for _, position, bbox in _page(engine, raw)]
+
+
+def test_lower_box_of_a_column_goes_after_the_upper(engine: Loader) -> None:
+    upper: _Box = (50.0, 100.0, 550.0, 150.0)
+    lower: _Box = (50.0, 300.0, 550.0, 350.0)
+    raw = [
+        _raw(engine, "text", lower, 0),
+        _raw(engine, "paragraph_title", upper, 1),
+    ]
+    assert _page(engine, raw) == [
+        ("SectionHeader", 0, list(upper)),
+        ("Text", 1, list(lower)),
+    ]
+
+
+def test_columns_keep_the_order_of_the_model(engine: Loader) -> None:
+    left_top: _Box = (50.0, 100.0, 290.0, 200.0)
+    left_bottom: _Box = (50.0, 220.0, 290.0, 300.0)
+    right_top: _Box = (310.0, 100.0, 550.0, 200.0)
+    right_bottom: _Box = (310.0, 220.0, 550.0, 300.0)
+    raw = [
+        _raw(engine, "text", left_top, 0),
+        _raw(engine, "text", left_bottom, 1),
+        _raw(engine, "text", right_bottom, 2),
+        _raw(engine, "text", right_top, 3),
+    ]
+    assert _labels(engine, raw) == [
+        (0, list(left_top)),
+        (1, list(left_bottom)),
+        (2, list(right_top)),
+        (3, list(right_bottom)),
+    ]
+
+
+@pytest.mark.parametrize(
+    "boxes",
+    [
+        # A caption over two columns, read after the top of the left one.
+        [
+            (50.0, 100.0, 290.0, 200.0),
+            (50.0, 220.0, 550.0, 240.0),
+            (50.0, 260.0, 290.0, 400.0),
+            (310.0, 100.0, 550.0, 200.0),
+            (310.0, 260.0, 550.0, 400.0),
+        ],
+        # A number in the gutter under an equation of the right column that
+        # reaches into the left one.
+        [
+            (50.0, 100.0, 300.0, 280.0),
+            (272.0, 290.0, 298.0, 302.0),
+            (50.0, 310.0, 300.0, 400.0),
+            (270.0, 100.0, 550.0, 130.0),
+            (310.0, 140.0, 550.0, 400.0),
+        ],
+        # A box inside another box shares its rows.
+        [(50.0, 100.0, 550.0, 300.0), (60.0, 110.0, 300.0, 130.0)],
+    ],
+)
+def test_box_of_two_columns_keeps_its_place(engine: Loader, boxes: list[_Box]) -> None:
+    raw = [_raw(engine, "text", box, order) for order, box in enumerate(boxes)]
+    assert _labels(engine, raw) == [
+        (order, list(box)) for order, box in enumerate(boxes)
+    ]
+
+
+def test_other_boxes_keep_their_place_in_the_order(engine: Loader) -> None:
+    upper: _Box = (50.0, 100.0, 550.0, 150.0)
+    lower: _Box = (50.0, 300.0, 550.0, 350.0)
+    raw = [
+        _raw(engine, "text", lower, 0),
+        _raw(engine, "image", (50.0, 400.0, 550.0, 600.0), 1),
+        _raw(engine, "display_formula", upper, 2),
+    ]
+    assert _page(engine, raw) == [
+        ("Equation", 0, list(upper)),
+        ("Picture", 1, [50.0, 400.0, 550.0, 600.0]),
+        ("Text", 2, list(lower)),
+    ]
 
 
 @dataclass
@@ -524,7 +642,7 @@ def test_predictor_splits_text_by_donor_items(engine: Loader, fake_torch: None) 
     donor = _Processor(
         {
             600: _donor_result(
-                (1, 0.7, _ITEM_BOTTOM), (0, 0.9, _TEXT), (1, 0.8, _ITEM_TOP)
+                (1, 0.75, _ITEM_BOTTOM), (0, 0.9, _TEXT), (1, 0.8, _ITEM_TOP)
             )
         }
     )

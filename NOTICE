@@ -352,6 +352,12 @@ of the repository holds each change with its diff.
   into one of its sides by at most a quarter of the side, so the text of
   that box stays in the body and not in the picture (2026-12-10). Changed
   file, under src/raw2md_engine/surya/: `layout/v4.py`.
+- The new layout predictor puts the text boxes of each column in order from
+  top to bottom and keeps the order of the model between columns. It takes a
+  list item of docling-layout-heron only from a score of 0.74, and a list
+  item also replaces a text box whose margins around it stay under half the
+  height of the item (2026-12-10). Changed file, under src/raw2md_engine/surya/:
+  `layout/v4.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

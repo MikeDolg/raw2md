@@ -6,13 +6,16 @@ list item, so a donor model gives them. The box rules are plain functions over
 the raw boxes of one page, applied in this order: one label per query,
 empty boxes dropped, the class map, formula numbers into their equation, boxes
 inside a table dropped, donor boxes into the text boxes, boxes inside a table
-dropped again, pictures cut off the text boxes on their sides. A box inside
-another box stays unless the outer box is a table.
+dropped again, pictures cut off the text boxes on their sides, text and
+equations of each column top to bottom. A box inside another box stays
+unless the outer box is a table.
 """
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass, replace
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +31,9 @@ DONOR_CHECKPOINT = "layout/docling-heron-2026_02_09"
 # drops boxes without a change to the order of the rest.
 DECODE_SCORE = 0.3
 KEEP_SCORE = 0.4
-DONOR_SCORE = 0.4
+# The donor also gives a list item to a whole paragraph and to a numbered
+# heading; most of those score below 0.74, and few true list items do.
+DONOR_SCORES = {"list_item": 0.74, "code": 0.4, "form": 0.4}
 
 # A formula number is in the row of an equation when they overlap vertically
 # by this share of the number height.
@@ -41,6 +46,13 @@ INSIDE_TABLE = 0.8
 # box; a smaller lone box marks a part of a paragraph, which stays text.
 DONOR_IN_TEXT = 0.7
 DONOR_COVERS_TEXT = 0.7
+# V4 pads a box by a few pixels on each side, so a one-line item in its own
+# box covers less than DONOR_COVERS_TEXT of it. The donor box still replaces
+# the text box when no side of it reaches past the donor box by this share of
+# the donor height: the strip is padding, not a line. A one-line item leaves
+# up to 0.4 of its height; a line left out of a donor box of one or two lines
+# leaves more than half, and a taller donor box covers enough anyway.
+DONOR_MARGIN = 0.5
 # The engine can give a line inside a picture and a text box to the picture,
 # which renders none of its lines. A picture gives up the strip of each side
 # that a text box reaches into by at most this share of the picture side; a
@@ -95,6 +107,18 @@ CLASSES: dict[str, str | None] = {
 
 # The engine label of each donor class that V4 lacks; the other classes drop.
 DONOR_CLASSES = {"list_item": "ListItem", "code": "Code", "form": "Form"}
+
+# The boxes whose order inside one column the body follows.
+FLOW_LABELS = TEXT_LABELS | {"Equation"}
+# Two boxes stand in one column when they overlap horizontally by this share
+# of the narrower one.
+COLUMN_OVERLAP = 0.5
+# Two boxes stand one above the other when they share at most this share of
+# the shorter height.
+ROW_OVERLAP = 0.5
+# A box over two boxes side by side, each under this share of its width,
+# spans two columns. Such a box keeps its place in the reading order.
+SPAN_SHARE = 0.25
 
 _BATCH_SIZE = 8
 
@@ -228,11 +252,21 @@ def _best_per_query(donors: list[DonorBox]) -> list[DonorBox]:
     """
     best: dict[Bbox, DonorBox] = {}
     for donor in donors:
-        if donor.score < DONOR_SCORE or donor.label not in DONOR_CLASSES:
+        if donor.label not in DONOR_CLASSES or donor.score < DONOR_SCORES[donor.label]:
             continue
         if donor.box not in best or donor.score > best[donor.box].score:
             best[donor.box] = donor
     return list(best.values())
+
+
+def _fills(donor: Bbox, text: Bbox) -> bool:
+    """True when a lone donor box stands for its whole text box."""
+    if _share_inside(text, donor) >= DONOR_COVERS_TEXT:
+        return True
+    margin = max(
+        donor[0] - text[0], donor[1] - text[1], text[2] - donor[2], text[3] - donor[3]
+    )
+    return margin < DONOR_MARGIN * (donor[3] - donor[1])
 
 
 def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
@@ -248,9 +282,7 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     result: list[PageBox] = []
     for index, text in enumerate(boxes):
         held = parts.get(index, [])
-        if not held or (
-            len(held) == 1 and _share_inside(text.box, held[0].box) < DONOR_COVERS_TEXT
-        ):
+        if not held or (len(held) == 1 and not _fills(held[0].box, text.box)):
             result.append(text)
             continue
         result.extend(
@@ -314,6 +346,105 @@ def cut_pictures(boxes: list[PageBox]) -> list[PageBox]:
     return result
 
 
+def _x_overlap(a: Bbox, b: Bbox) -> float:
+    return min(a[2], b[2]) - max(a[0], b[0])
+
+
+def _one_column(a: Bbox, b: Bbox) -> bool:
+    narrower = min(a[2] - a[0], b[2] - b[0])
+    return narrower > 0 and _x_overlap(a, b) >= COLUMN_OVERLAP * narrower
+
+
+def _above(a: Bbox, b: Bbox) -> bool:
+    """True when a stands above b; the centers make the relation acyclic."""
+    shared = min(a[3], b[3]) - max(a[1], b[1])
+    shorter = min(a[3] - a[1], b[3] - b[1])
+    return a[1] + a[3] < b[1] + b[3] and shared <= ROW_OVERLAP * shorter
+
+
+def _straddling(rects: list[Bbox]) -> set[int]:
+    """The boxes that belong to two columns.
+
+    Such a box spans two boxes side by side, each under SPAN_SHARE of its
+    width, as a title over two columns does. Or it lies in two boxes that are
+    not one column, each over COLUMN_OVERLAP of its width, as an equation
+    number in the gutter does under an equation that reaches into the next
+    column.
+    """
+    apart = [
+        {other for other, rect in enumerate(rects) if not _one_column(box, rect)}
+        for box in rects
+    ]
+    side = [
+        {
+            other
+            for other in apart[index]
+            if not (_above(box, rects[other]) or _above(rects[other], box))
+        }
+        for index, box in enumerate(rects)
+    ]
+    result: set[int] = set()
+    for index, box in enumerate(rects):
+        shares = {
+            other: _x_overlap(box, rect) / (box[2] - box[0])
+            for other, rect in enumerate(rects)
+            if other != index
+        }
+        wide = {other for other, share in shares.items() if share >= SPAN_SHARE}
+        deep = {other for other, share in shares.items() if share >= COLUMN_OVERLAP}
+        if any(not side[other].isdisjoint(wide) for other in wide) or any(
+            not apart[other].isdisjoint(deep) for other in deep
+        ):
+            result.add(index)
+    return result
+
+
+def _column_order(rects: list[Bbox]) -> list[int]:
+    """The indices of the boxes, top to bottom inside each column.
+
+    A box goes as early as the boxes above it in its column allow, so the
+    given order holds between columns and wherever it already runs down.
+    """
+    followers: list[list[int]] = [[] for _ in rects]
+    waiting = [0] * len(rects)
+    for upper, lower in permutations(range(len(rects)), 2):
+        if _one_column(rects[upper], rects[lower]) and _above(
+            rects[upper], rects[lower]
+        ):
+            followers[upper].append(lower)
+            waiting[lower] += 1
+    ready = [index for index, count in enumerate(waiting) if count == 0]
+    order: list[int] = []
+    while ready:
+        index = heapq.heappop(ready)
+        order.append(index)
+        for lower in followers[index]:
+            waiting[lower] -= 1
+            if waiting[lower] == 0:
+                heapq.heappush(ready, lower)
+    return order
+
+
+def order_columns(boxes: list[PageBox]) -> list[PageBox]:
+    """The boxes in reading order, the flow boxes of each column top to bottom.
+
+    V4 can read a lower box of a column before a higher one. The flow boxes
+    trade places among themselves and take the positions they land on; a box
+    that straddles columns and every other box keep their place. The sort by
+    position is stable, so the parts of a split text box keep their order.
+    """
+    ordered = sorted(boxes, key=lambda box: box.position)
+    flow = [i for i, box in enumerate(ordered) if box.label in FLOW_LABELS]
+    straddling = _straddling([ordered[i].box for i in flow])
+    slots = [i for n, i in enumerate(flow) if n not in straddling]
+    rects = [ordered[i].box for i in slots]
+    result = list(ordered)
+    for slot, index in zip(slots, _column_order(rects), strict=True):
+        moved = ordered[slots[index]]
+        result[slot] = replace(moved, position=ordered[slot].position)
+    return result
+
+
 def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
     """The engine boxes of one page from its raw V4 and donor boxes."""
     boxes: list[PageBox] = []
@@ -329,8 +460,6 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
         boxes = attach_number(boxes, number)
     # A donor box can stand in a table even when its text box did not.
     boxes = drop_inside_tables(apply_donor(drop_inside_tables(boxes), donors))
-    boxes = cut_pictures(boxes)
-    # The sort is stable, so the parts of a split text box keep their order.
     return [
         LayoutBox(
             polygon=[list(point) for point in box.polygon],
@@ -339,7 +468,7 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
             top_k={box.label: box.score},
             confidence=box.score,
         )
-        for box in sorted(boxes, key=lambda box: box.position)
+        for box in order_columns(cut_pictures(boxes))
     ]
 
 
