@@ -55,6 +55,7 @@ from raw2md.cleaning import (
     join_letter_spaced_headings,
     join_letter_spaced_runs,
     join_wrapped_contents_entries,
+    join_wrapped_display_formulas,
     keep_table_delimiter_under_header,
     lay_out_table_blocks,
     level_headings_by_number_form,
@@ -156,35 +157,7 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # top rung; before the level rules, which rewrite the converter's ranks.
     seg_list = merge_stray_top_heading_rung(seg_list, options.method)
     seg_list = _settle_heading_structure(seg_list, options)
-    # Before every span-scoped math rule: a glued-shut delimiter pairs with the
-    # next formula's opener, and every span between reads as one runaway block.
-    seg_list = reclose_runaway_display_spans(seg_list)
-    seg_list = reclose_runaway_inline_spans(seg_list)
-    seg_list = fix_table_math(seg_list)
-    seg_list = defuse_false_math(seg_list)
-    # Before the normalization: a piece of a cut formula balances only once
-    # the pieces are joined.
-    seg_list = reunite_split_formulas(seg_list)
-    # Before every rule that reads span content, after the reunion so that it
-    # reads whole spans.
-    seg_list = strip_math_span_html(seg_list)
-    seg_list = normalize_math(seg_list)
-    # After the normalization, which decides what renders; before the tag fold,
-    # which would read a legend entry's punctuation as a formula's.
-    seg_list = lift_prose_from_display_math(seg_list)
-    # Before the tag fold, so a number under a promoted formula folds in as
-    # under any display block.
-    seg_list = promote_paragraph_formula(seg_list)
-    # After the reunion, which moves a number to the span's tail, and after the
-    # normalization, which clears `\label{...}` and turns `\eqno` into a tag.
-    seg_list = tag_equation_numbers(seg_list)
-    seg_list = unwrap_single_glyph_math(seg_list)
-    seg_list = drop_content_free_math_spans(seg_list)
-    # Before the pairing fix: an orphan sizer would throw off its count.
-    seg_list = drop_orphan_sizers(seg_list)
-    seg_list = close_unpaired_delimiters(seg_list)
-    # Last of the span rules: it moves every span bound after the insert.
-    seg_list = separate_glued_inline_spans(seg_list)
+    seg_list = _fix_math(seg_list)
     # Before the hyphen rejoin, which decides a word that a split list item
     # leaves broken at a line end.
     seg_list = _fix_lists(seg_list, options)
@@ -268,6 +241,42 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # Last of all: it writes blank lines inside a protected zone, which every
     # rule above reads as one line per table row.
     return open_math_html_cells(collapse_blanks(seg_list))
+
+
+def _fix_math(seg_list: list[Segment]) -> list[Segment]:
+    """The formula rules, in the order their evidence needs."""
+    # Before every span-scoped math rule: a glued-shut delimiter pairs with the
+    # next formula's opener, and every span between reads as one runaway block.
+    seg_list = reclose_runaway_display_spans(seg_list)
+    seg_list = reclose_runaway_inline_spans(seg_list)
+    seg_list = fix_table_math(seg_list)
+    seg_list = defuse_false_math(seg_list)
+    # Before the normalization: a piece of a cut formula balances only once
+    # the pieces are joined.
+    seg_list = reunite_split_formulas(seg_list)
+    # Before every rule that reads span content, after the reunion so that it
+    # reads whole spans.
+    seg_list = strip_math_span_html(seg_list)
+    seg_list = normalize_math(seg_list)
+    # After the normalization, which decides what renders; before the tag fold,
+    # which would read a legend entry's punctuation as a formula's.
+    seg_list = lift_prose_from_display_math(seg_list)
+    # Before the tag fold, so a number under a promoted formula folds in as
+    # under any display block.
+    seg_list = promote_paragraph_formula(seg_list)
+    # After the reunion, which moves a number to the span's tail, and after the
+    # normalization, which clears `\label{...}` and turns `\eqno` into a tag.
+    seg_list = tag_equation_numbers(seg_list)
+    # After the tag fold: the lower part's number is its tag by then, and a
+    # paragraph formula promoted above is a display block of its own.
+    seg_list = join_wrapped_display_formulas(seg_list)
+    seg_list = unwrap_single_glyph_math(seg_list)
+    seg_list = drop_content_free_math_spans(seg_list)
+    # Before the pairing fix: an orphan sizer would throw off its count.
+    seg_list = drop_orphan_sizers(seg_list)
+    seg_list = close_unpaired_delimiters(seg_list)
+    # Last of the span rules: it moves every span bound after the insert.
+    return separate_glued_inline_spans(seg_list)
 
 
 def _fix_lists(seg_list: list[Segment], options: CleanOptions) -> list[Segment]:

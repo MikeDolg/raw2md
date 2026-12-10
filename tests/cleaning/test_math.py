@@ -7,10 +7,14 @@ recognition inside it.
 from __future__ import annotations
 
 from raw2md.cleaner import clean, clean_in_place
-from raw2md.cleaning.math import _DISPLAY_MATH_RE, _PROSE_SHARE_MIN
+from raw2md.cleaning.math import (
+    _DISPLAY_MATH_RE,
+    _PROSE_SHARE_MIN,
+    join_wrapped_display_formulas,
+)
 from raw2md.mdtext.formulas import is_valid_math
 from raw2md.mdtext.math_spans import math_span_content, math_spans
-from raw2md.mdtext.pages import page_mark
+from raw2md.mdtext.pages import page_mark, split_page_marks
 
 # ---- display math and setext -------------------------------------------------
 
@@ -666,6 +670,103 @@ def test_a_block_closing_on_a_printed_delimiter_joins_nothing() -> None:
 
 def test_joining_over_null_delimiters_is_idempotent() -> None:
     text = "$$M = \\left( a + \\right.$$\n\n$$\\left. \\  + b \\right)$$\n"
+    once = clean(text)
+    assert clean(once) == once
+
+
+# ---- a display formula wrapped across lines ------------------------------------
+
+
+def _join_wrapped(text: str) -> str:
+    seg_list = [(line, False) for line in text.split("\n")]
+    return "\n".join(line for line, _ in join_wrapped_display_formulas(seg_list))
+
+
+def test_a_paragraph_formula_wrapped_onto_a_display_line_is_joined() -> None:
+    # The upper line arrives as a paragraph formula, promoted after the cut
+    # formulas are rejoined; the sign repeated at the break proves the wrap.
+    text = (
+        "Text.\n\n"
+        "$F(x \\pm y) = n + \\frac{2x}{n+a} \\pm$\n\n"
+        "$$\\pm i \\frac{p+q}{2}$$\n"
+        ".\n\n"
+        "After.\n"
+    )
+    out = clean_in_place(text)
+    joined = (
+        "$$\\begin{aligned} & F(x \\pm y) = n + \\frac{2x}{n+a} \\pm \\\\ "
+        "& \\pm i \\frac{p+q}{2}. \\end{aligned}$$"
+    )
+    assert out == f"Text.\n\n{joined}\n\nAfter.\n"
+    assert is_valid_math(math_span_content(math_spans(out)[0]))
+
+
+def test_a_line_opening_on_a_relation_carries_on_the_formula_above() -> None:
+    text = "$$x = y^2 + z^2$$\n\n$$< w + 1$$\n"
+    joined = "$$\\begin{aligned} & x = y^2 + z^2 \\\\ & < w + 1 \\end{aligned}$$\n"
+    assert clean_in_place(text) == joined
+
+
+def test_a_sign_repeated_at_a_wrap_is_kept_as_printed() -> None:
+    text = "$$a = b + c -$$\n\n$$- d$$\n"
+    joined = "$$\\begin{aligned} & a = b + c - \\\\ & - d \\end{aligned}$$\n"
+    assert _join_wrapped(text) == joined
+
+
+def test_a_wrap_over_three_lines_is_one_block() -> None:
+    text = "$$a = b$$\n\n$$+ c$$\n\n$$= d$$\n"
+    joined = "$$\\begin{aligned} & a = b \\\\ & + c \\\\ & = d \\end{aligned}$$\n"
+    assert _join_wrapped(text) == joined
+
+
+def test_the_number_of_the_lower_part_tags_the_joined_block() -> None:
+    text = "$$a = b + c$$\n\n$$+ d \\tag{4}$$\n"
+    joined = "$$\\begin{aligned} & a = b + c \\\\ & + d \\end{aligned} \\tag{4}$$\n"
+    assert _join_wrapped(text) == joined
+
+
+def test_a_line_opening_on_a_minus_is_a_formula_of_its_own() -> None:
+    # A system prints one equation a line, and the next may open on a sign.
+    text = "$$x + y = 1$$\n\n$$-x + y = 2$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_an_upper_part_with_its_own_number_takes_no_wrap() -> None:
+    text = "$$a = b \\tag{1}$$\n\n$$= c + d$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_an_upper_part_closed_by_its_mark_takes_no_wrap() -> None:
+    for mark in (",", ".", ";"):
+        text = f"$$x = y{mark}$$\n\n$$= z + 1$$\n"
+        assert _join_wrapped(text) == text, mark
+
+
+def test_a_lone_sign_is_not_the_rest_of_a_formula() -> None:
+    text = "$$q_h$$\n\n$$\\leqslant$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_prose_between_two_blocks_stops_the_wrap() -> None:
+    text = "$$a = b$$\n\nwhere\n\n$$= c$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_a_wrap_that_would_not_render_is_left_alone() -> None:
+    text = "$$a = \\left( b$$\n\n$$+ c$$\n"
+    assert _join_wrapped(text) == text
+
+
+def test_page_marks_between_wrapped_lines_go_under_the_block() -> None:
+    plain = "Text.\n\n$$x = y^2 + z^2$$\n\n$$< w + 1$$\n\nAfter.\n"
+    marked = plain.replace("$$< w", f"{page_mark(2)}\n$$< w")
+    cleaned, pages = split_page_marks(clean_in_place(marked))
+    assert cleaned == clean_in_place(plain)
+    assert pages
+
+
+def test_joining_a_wrapped_formula_is_idempotent() -> None:
+    text = "$$x = y^2 + z^2.$$\n\n$$a = b$$\n\n$$< c + 1$$\n\n$$= d$$\n"
     once = clean(text)
     assert clean(once) == once
 

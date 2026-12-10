@@ -5,12 +5,12 @@ span that a trailing backslash glued shut, keep a table cell's display math on
 its row, defuse false math around a text-mode environment, rejoin a formula
 cut into several spans, drop HTML tags inside a span, normalize for KaTeX,
 lift a legend's prose out of a display span, promote a paragraph formula, fold
-an equation number into `\\tag{}`, unwrap a single-glyph span, drop a
-content-free span, drop an orphan sizing command, close an unpaired
-`\\left`/`\\right`, and clear the tail behind a display closer;
-`separate_glued_inline_spans` runs after every rule that reads span bounds.
-Each repairs markup only; recognition damage needs judgment and goes to the
-reporting pass.
+an equation number into `\\tag{}`, join a display formula wrapped across
+lines, unwrap a single-glyph span, drop a content-free span, drop an orphan
+sizing command, close an unpaired `\\left`/`\\right`, and clear the tail
+behind a display closer; `separate_glued_inline_spans` runs after every rule
+that reads span bounds. Each repairs markup only; recognition damage needs
+judgment and goes to the reporting pass.
 
 `collapse_repeated_spans`, `drop_loop_residue`, and
 `resolve_unclosed_environment_spans` serve the reporting pass instead. Span
@@ -283,6 +283,45 @@ _SEAM_COMMANDS = frozenset(
         "equiv",
     }
 )
+
+# Signs that open the second line of a wrapped display formula with no left
+# operand: an AMS page prints the sign of a break on the new line only. Minus
+# and plus-minus stay out, since a formula of its own can open on either.
+_WRAP_SYMBOLS = ("+", "=", "<", ">")
+_WRAP_COMMANDS = frozenset(
+    {
+        "cdot",
+        "times",
+        "div",
+        "le",
+        "leq",
+        "leqslant",
+        "ge",
+        "geq",
+        "geqslant",
+        "ne",
+        "neq",
+        "approx",
+        "equiv",
+        "sim",
+        "simeq",
+        "cong",
+        "propto",
+        "to",
+        "rightarrow",
+        "Rightarrow",
+        "Leftrightarrow",
+    }
+)
+
+# A Russian page repeats the sign on both ends of a break, and the repeat proves
+# the break for a sign a formula can open on as well.
+_WRAP_REPEAT_SYMBOLS = (*_WRAP_SYMBOLS, "-")
+_WRAP_REPEAT_COMMANDS = _WRAP_COMMANDS | {"pm", "mp"}
+
+# The environment a wrapped formula keeps its printed lines in.
+_ALIGNED_BEGIN = "\\begin{aligned}"
+_ALIGNED_END = "\\end{aligned}"
 
 # Null delimiters that hold one formula open across a printed line break.
 _NULL_RIGHT = "\\right."
@@ -1570,6 +1609,144 @@ def _match_number_line(text: str, pos: int) -> tuple[str | None, int]:
     if match is None:
         return None, pos
     return match.group(1), line_end
+
+
+def join_wrapped_display_formulas(seg_list: list[Segment]) -> list[Segment]:
+    r"""Join a display formula that a page wrapped onto two or more lines.
+
+    Two display blocks with only blank lines or page marks between them are one
+    formula when the upper is unfinished (no number, no closing `,`, `.`, `;`)
+    and the break is a typeset one: the lower repeats the sign the upper ends
+    on, or opens on a sign with no left operand. The lines stay as printed, in
+    `aligned`, and a `\tag{}` of the lower part tags the whole. The page marks
+    go under the joined block.
+    """
+    out: list[Segment] = []
+    idx = 0
+    total = len(seg_list)
+    joined = 0
+    while idx < total:
+        line, protected = seg_list[idx]
+        if protected or not _is_lone_display_span(line):
+            out.append((line, protected))
+            idx += 1
+            continue
+        content, last, marks = _join_wrapped_from(seg_list, idx)
+        if last == idx:
+            out.append((line, protected))
+            idx += 1
+            continue
+        indent = line[: len(line) - len(line.lstrip())]
+        out.append((f"{indent}$${content}$$", False))
+        out.extend((mark, False) for mark in marks)
+        joined += 1
+        idx = last + 1
+    if joined:
+        _logger.info("wrapped display formulas joined: %d", joined)
+    return out
+
+
+def _join_wrapped_from(
+    seg_list: list[Segment], start: int
+) -> tuple[str, int, list[str]]:
+    """The joined content of the wrap opening at `start`, its last line, its marks.
+
+    The last line is `start` when nothing wraps onto the block there.
+    """
+    pieces = [_trim_seam_piece(math_span_content(seg_list[start][0].strip()))]
+    content = ""
+    last = start
+    marks: list[str] = []
+    cursor = start + 1
+    pending: list[str] = []
+    while cursor < len(seg_list) and not _ends_its_statement(pieces[-1]):
+        line, protected = seg_list[cursor]
+        if not protected and page_mark_number(line) is not None:
+            pending.append(line)
+            cursor += 1
+            continue
+        if not protected and not line.strip():
+            cursor += 1
+            continue
+        if protected or not _is_lone_display_span(line):
+            break
+        piece = _trim_seam_piece(math_span_content(line.strip()))
+        if not _wraps_onto(pieces[-1], piece):
+            break
+        candidate = _aligned_rows([*pieces, piece])
+        if not is_valid_math(candidate):
+            break
+        pieces.append(piece)
+        content = candidate
+        last = cursor
+        marks.extend(pending)
+        pending = []
+        cursor += 1
+    return content, last, marks
+
+
+def _ends_its_statement(content: str) -> bool:
+    """True when `content` is numbered, closed by its sentence mark, or aligned.
+
+    A block set in `aligned` rows states its own line breaks.
+    """
+    body, number = _split_equation_number(content)
+    if number or _TAG_RE.search(content):
+        return True
+    return body.endswith((",", _ALIGNED_END)) or _closes_its_statement(body)
+
+
+def _wraps_onto(head: str, tail: str) -> bool:
+    """True when `tail` carries on `head` across a typeset line break.
+
+    Either `tail` opens on the sign `head` ends on, or it opens on a sign with
+    no left operand. Past the sign `tail` holds an operand: a lone sign is a
+    fragment, not the rest of a formula.
+    """
+    sign = _leading_sign(tail)
+    if sign is None or not _TAG_TAIL_RE.sub("", tail)[len(sign) :].strip():
+        return False
+    if sign == _trailing_sign(head) and _is_wrap_sign(sign, repeated=True):
+        return True
+    return _is_wrap_sign(sign, repeated=False)
+
+
+def _leading_sign(content: str) -> str | None:
+    """The command or the character `content` opens on."""
+    command = _COMMAND_HEAD_RE.match(content)
+    if command is not None:
+        return command.group(0)
+    return content[:1] or None
+
+
+def _trailing_sign(content: str) -> str | None:
+    """The command or the character `content` ends on."""
+    command = _COMMAND_TAIL_RE.search(content)
+    if command is not None:
+        return command.group(0)
+    return content[-1:] or None
+
+
+def _is_wrap_sign(sign: str, *, repeated: bool) -> bool:
+    """True when `sign` marks a wrap: repeated on both ends, or opening alone."""
+    symbols = _WRAP_REPEAT_SYMBOLS if repeated else _WRAP_SYMBOLS
+    commands = _WRAP_REPEAT_COMMANDS if repeated else _WRAP_COMMANDS
+    if sign.startswith("\\"):
+        return sign[1:] in commands
+    return sign in symbols
+
+
+def _aligned_rows(pieces: list[str]) -> str:
+    r"""`pieces` as the rows of one `aligned` block, the last row's tag outside."""
+    *rows, last = pieces
+    tag = _TAG_TAIL_RE.search(last)
+    if tag is not None:
+        rows.append(last[: tag.start()].rstrip())
+    else:
+        rows.append(last)
+    body = " \\\\ ".join(f"& {row}" for row in rows)
+    suffix = f" {tag.group(0).strip()}" if tag is not None else ""
+    return f"{_ALIGNED_BEGIN} {body} {_ALIGNED_END}{suffix}"
 
 
 def clear_display_span_tail(seg_list: list[Segment]) -> list[Segment]:
