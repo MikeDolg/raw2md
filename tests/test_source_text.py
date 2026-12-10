@@ -175,6 +175,19 @@ def test_a_line_is_attested_only_as_the_page_prints_it() -> None:
     assert witness.has_line("...") is False
 
 
+def test_a_line_break_is_attested_with_the_line_that_follows() -> None:
+    witness = SourceText(["Head line\n\nfirst words of\nmore\n", "Tail line\nnext"])
+
+    assert witness.breaks_line_after("**Head line**", "first words of the rest") is True
+    assert witness.breaks_line_after("Head line", "first words") is True
+    assert witness.breaks_line_after("first words of", "more and more") is True
+    assert witness.breaks_line_after("Head line", "more") is False
+    assert witness.breaks_line_after("Head", "line first") is False
+    # The next line is read on the same page only.
+    assert witness.breaks_line_after("more", "Tail line") is False
+    assert witness.breaks_line_after("Head line", "...") is False
+
+
 def test_an_empty_witness_attests_nothing() -> None:
     # With no text layer a rule that needs confirmation does not fire.
     witness = SourceText.empty()

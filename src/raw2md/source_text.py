@@ -5,10 +5,10 @@ is a layout break in one document and a real hyphen in another. `SourceText`
 lets a rule ask whether a form it wants to produce is attested by the source.
 
 The witness is shallow: it answers whether a token occurs, whether the
-source spells a word with a break inside it, and whether it prints a line
-whole, and it hands out page text. It has no page alignment with the body. An
-empty witness attests nothing, so a rule that needs confirmation does not
-fire.
+source spells a word with a break inside it, whether it prints a line
+whole, and which line follows it, and it hands out page text. It has no page
+alignment with the body. An empty witness attests nothing, so a rule that
+needs confirmation does not fire.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
 
 _logger = logging.getLogger("raw2md")
@@ -28,6 +29,9 @@ _DJVU_EXTENSION = ".djvu"
 # Punctuation splits a token: a word broken across two lines attests its
 # halves, not the joined form.
 _TOKEN_RE = re.compile(r"\w+")
+
+# How many tokens of the next printed line `breaks_line_after` compares.
+_LINE_HEAD_TOKENS = 3
 
 # A soft hyphen belongs to the layout, not the word.
 _SOFT_HYPHEN = "\u00ad"
@@ -50,18 +54,30 @@ _WORD_BREAK_SPLIT_RE = re.compile(rf"({_WORD_BREAK_CLASS}+)")
 class SourceText:
     """Per-page text layer of a source, or an empty witness when it has none."""
 
-    __slots__ = ("_hyphen_forms", "_line_tokens", "_page_tokens", "_pages")
+    __slots__ = (
+        "_hyphen_forms",
+        "_line_tokens",
+        "_next_heads",
+        "_page_tokens",
+        "_pages",
+    )
 
     def __init__(self, pages: Sequence[str] = ()) -> None:
         self._pages = tuple(pages)
         # Precomputed: a rule asks one word at a time.
         self._page_tokens = tuple(frozenset(tokenize(page)) for page in self._pages)
-        self._line_tokens = frozenset(
-            tokens
+        lines = [
+            [tokens for line in page.splitlines() if (tokens := tuple(tokenize(line)))]
             for page in self._pages
-            for line in page.splitlines()
-            if (tokens := tuple(tokenize(line)))
-        )
+        ]
+        self._line_tokens = frozenset(tokens for page in lines for tokens in page)
+        next_heads: dict[tuple[str, ...], set[tuple[str, ...]]] = {}
+        for page_lines in lines:
+            for tokens, following in pairwise(page_lines):
+                next_heads.setdefault(tokens, set()).add(following[:_LINE_HEAD_TOKENS])
+        self._next_heads = {
+            tokens: frozenset(heads) for tokens, heads in next_heads.items()
+        }
         # Held per document: a spelling is the document's convention.
         self._hyphen_forms = frozenset(
             form for page in self._pages for form in hyphen_forms(page)
@@ -132,6 +148,23 @@ class SourceText:
         """
         tokens = tuple(tokenize(text))
         return bool(tokens) and tokens in self._line_tokens
+
+    def breaks_line_after(self, lead: str, rest: str) -> bool:
+        """True when `lead` is a whole printed line and the next line opens `rest`.
+
+        `lead` matches as `has_line` reads it. The next line of the same page
+        opens with the tokens that open `rest`, compared up to the shorter of
+        the two heads, so a short next line or a short `rest` still answers.
+        Text without a token is not attested.
+        """
+        lead_tokens = tuple(tokenize(lead))
+        head = tuple(tokenize(rest)[:_LINE_HEAD_TOKENS])
+        if not lead_tokens or not head:
+            return False
+        return any(
+            following[: len(head)] == head[: len(following)]
+            for following in self._next_heads.get(lead_tokens, ())
+        )
 
     def has_hyphen_form(self, word: str) -> bool:
         """True when the source spells `word` with the same break inside it.

@@ -83,6 +83,7 @@ from raw2md.cleaning import (
     separate_glued_inline_spans,
     settle_compound_hyphens,
     split_glued_table_header,
+    split_printed_lead_lines,
     split_run_in_headings,
     split_stacked_rows,
     spread_crushed_runs,
@@ -248,6 +249,9 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     # column is the flattened join's, which reads its whole run.
     seg_list = join_cut_paragraphs(seg_list, options.method, options.keywords)
     seg_list = join_letter_spaced_runs(seg_list)
+    # After the paragraph joins, which would run a split lead back into its
+    # text; after heading recovery, so a split field stays a paragraph.
+    seg_list = split_printed_lead_lines(seg_list, options.source_text)
     # After the rejoin, whose joined spellings the counts must weigh.
     seg_list = settle_compound_hyphens(seg_list)
     # Last of the body-count rules: every join above spells words it weighs.

@@ -268,6 +268,7 @@ the other routes and the parts that the engine keeps apart.
 | A paragraph broken into lines: 6 short paragraphs or more in a row, where a phrase breaks off and continues with a lowercase letter | `The pump is started`, `only after the tank`, and so on | `The pump is started only after the tank …` |
 | A paragraph cut in two by a page, an image, or a caption; LLM-OCR and `md` input only | `The pump feeds the tank while the`, `![Pump](pump.png)`, `Figure 2. The pump.`, `valve stays closed.` | `The pump feeds the tank while the valve stays closed.`, then the image and the caption |
 | A paragraph in a script without letter case, such as Chinese, cut in two by a page; LLM-OCR only | `泵启动前，必须检查油位，确认阀门关闭，然后`, a page break, `打开电源。` | `泵启动前，必须检查油位，确认阀门关闭，然后打开电源。` |
+| Two fields of a title block in one paragraph: a bold lead, such as a name or a field label, and the text after it; the conditions are below the table | `**Ann Reed** Institute of Fluids, Eastport` | `**Ann Reed**`, then `Institute of Fluids, Eastport` as a paragraph of its own |
 | Consecutive blank lines and spaces at the end of a line | | one blank line; the spaces deleted |
 
 The join of a cut paragraph reads the text at the cut. The first half has 4
@@ -329,6 +330,12 @@ A word with two soft hyphens or more loses all of them. The rule also reads
 the cells of an HTML table. A word in a formula, in code, or in an address
 does not count as a spelling.
 
+A bold lead goes apart from its paragraph only when the source has a text
+layer that prints the lead as a line of its own and the text after the lead
+on the next line. The lead opens the paragraph, after a field code such as
+`(65)` at most, and holds at least 2 words with a letter. A number or one
+word in bold, such as `**4.10.**` or `**Note**`, stays with its text.
+
 The repair of a split number needs a witness, because a space after `.` alone
 proves nothing: `2. 4 bolts` is a list item, and `1969. 744 pages` is a year
 and a page count. The space goes when one of these witnesses is present:
@@ -361,6 +368,7 @@ change.
 | 2 times: a letter-spaced word without spaces in the text | `_SPACED_WITNESS_MIN` | `cleaning/prose.py` |
 | 6 paragraphs: a paragraph broken into lines | `FLATTENED_PARAGRAPH_MIN_RUN` | `cleaning/segments.py` |
 | 4 words: the first half of a cut paragraph | `_CUT_FIRST_HALF_MIN_WORDS` | `cleaning/prose.py` |
+| 2 words: the bold lead of a title field | `_PRINTED_LEAD_MIN_WORDS` | `cleaning/prose.py` |
 | 20 characters: the first half of a cut paragraph without letter case | `_CASELESS_MIN_CHARS` | `mdtext/seams.py` |
 
 ### 6. Repeats

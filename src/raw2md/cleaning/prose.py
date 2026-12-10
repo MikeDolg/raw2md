@@ -5,7 +5,8 @@ the whole body), invisible characters, junk lines, homoglyphs, glued emphasis,
 split numbers, heading spaces, page anchors, and the page band. After the
 structural passes come the rules the body's own spelling decides: hyphen
 rejoin, crushed paragraphs, paragraphs cut by a page or a figure,
-letter-spaced runs, whole-paragraph emphasis, and compound hyphens.
+letter-spaced runs, whole-paragraph emphasis, compound hyphens, and a bold
+lead line that the source prints apart from its paragraph.
 `collapse_blanks` closes every cleaning run.
 
 `letter_spaced_runs` and `spacing_witness` export the spacing reading for the
@@ -37,6 +38,7 @@ from raw2md.cleaning.segments import (
     declares_a_symbol,
     display_block_lines,
     flattened_paragraph_runs,
+    is_blank_at,
     is_image_only_line,
     is_standalone,
     prose_reading,
@@ -2208,6 +2210,64 @@ def _sentence_count(text: str) -> int:
     interior = len(_SENTENCE_BREAK_RE.findall(text))
     closed = text.rstrip().rstrip(_SENTENCE_CLOSERS).endswith((".", "!", "?"))
     return interior + int(closed)
+
+
+# ---- a printed lead line merged into its paragraph -------------------------
+
+# A bold lead that opens a paragraph, after at most a short field code such
+# as `(65)`, with the rest of the paragraph after it on the same line.
+_PRINTED_LEAD_RE = re.compile(
+    r"^(?P<lead>(?:\(\w{1,4}\) ?)?"
+    r"(?P<bold>\*\*(?=\S)[^*]+?(?<=\S)\*\*|__(?=\S)[^_]+?(?<=\S)__))"
+    r"[ \t]+(?P<rest>\S.*?)[ \t]*$"
+)
+
+# Words with a letter. A number or a single word in bold is a label
+# (`**4.10.**`, `**Note**`) that opens the text after it, even where the page
+# sets it on a line of its own.
+_PRINTED_LEAD_MIN_WORDS = 2
+
+
+def split_printed_lead_lines(
+    seg_list: list[Segment], source_text: SourceText
+) -> list[Segment]:
+    """Split a bold lead off its paragraph where the source prints it apart.
+
+    A layout box over a title block joins its fields into one paragraph: a
+    name and its affiliation, a label and its value. The bold lead becomes a
+    paragraph of its own when the text layer prints it as a whole line and the
+    next printed line opens the rest. Without a text layer nothing moves.
+    """
+    if not source_text.has_layer:
+        return seg_list
+    out: list[Segment] = []
+    split = 0
+    for idx, (line, protected) in enumerate(seg_list):
+        parts = None
+        if not protected and is_blank_at(seg_list, idx - 1):
+            parts = _printed_lead_split(line, source_text)
+        if parts is None:
+            out.append((line, protected))
+            continue
+        lead, rest = parts
+        out += [(lead, False), ("", False), (rest, False)]
+        split += 1
+    if split:
+        _logger.info("printed lead lines split off their paragraph: %d", split)
+    return out
+
+
+def _printed_lead_split(line: str, source_text: SourceText) -> tuple[str, str] | None:
+    """The `(lead, rest)` split of `line`, or None if the source does not attest it."""
+    match = _PRINTED_LEAD_RE.match(line)
+    if match is None:
+        return None
+    words = [t for t in tokenize(match["bold"]) if any(ch.isalpha() for ch in t)]
+    if len(words) < _PRINTED_LEAD_MIN_WORDS:
+        return None
+    if not source_text.breaks_line_after(match["lead"], match["rest"]):
+        return None
+    return match["lead"], match["rest"]
 
 
 def collapse_blanks(seg_list: list[Segment]) -> str:
