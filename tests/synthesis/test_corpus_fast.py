@@ -139,6 +139,26 @@ def test_layout_repairs_structure() -> None:
     assert clean_in_place(body) == body
 
 
+def test_layout_repairs_fields_structure() -> None:
+    """Tagged equations, a keyed table, and bold leads are canonical.
+
+    The number, table, and lead repairs act only on a number set apart, rows
+    left as text, or a lead that the text layer prints alone. None of these
+    shapes is one of them, so cleaning must leave the text unchanged.
+    """
+    body = _body("layout_repairs_fields")
+    counts = count_structure(body)
+    assert counts.headings_by_level == {1: 1, 2: 3}
+    assert counts.tables == 1
+    assert counts.images == 0
+    assert counts.display_formulas == 4
+    ev = evaluate(body)
+    assert ev.status is ResultStatus.OK, (
+        f"layout_repairs_fields evaluates {ev.status!r}"
+    )
+    assert clean_in_place(body) == body
+
+
 def test_distinct_corpus_pictures_of_one_page_stay(tmp_path: Path) -> None:
     """Two different figures under engine names are not nested in each other."""
     media = ("doc_page_0_Picture_0.png", "doc_page_0_Picture_1.png")
