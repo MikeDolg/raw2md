@@ -728,6 +728,11 @@ def test_a_number_paragraph_between_two_blocks_is_not_folded() -> None:
     assert clean_in_place(text) == text
 
 
+def test_a_page_mark_above_the_next_block_does_not_fold_the_number() -> None:
+    text = "$$a = b$$\n\n(3)\n\n" + page_mark(2) + "\n$$c = d$$\n"
+    assert clean_in_place(text) == text
+
+
 def test_a_number_opening_a_paragraph_is_not_folded() -> None:
     text = "$$a = b$$\n\n(3)\nmore prose\n"
     assert clean_in_place(text) == text
@@ -1771,3 +1776,8 @@ def test_a_sign_beside_a_spacing_command_is_kept() -> None:
 def test_dropping_a_spacing_only_span_is_idempotent() -> None:
     once = clean_in_place("Alpha $\\ $ beta.\n")
     assert clean_in_place(once) == once
+
+
+def test_a_second_condition_directly_below_a_conditioned_block_is_not_folded() -> None:
+    text = "$$a = b \\quad [x > 0]$$\n$$[x < 0]$$\n"
+    assert clean_in_place(text) == text

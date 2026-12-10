@@ -120,6 +120,12 @@ def test_a_list_item_or_heading_is_not_a_row() -> None:
         assert _absorbed(text) == text
 
 
+def test_a_pipe_in_a_recovered_row_is_escaped() -> None:
+    row = "K1003-70 ABC 70±5 grey -30 +120 `a|b`"
+    page = SourceText(["\n".join([row, "Further notes follow."])])
+    assert _absorbed(_text(row), page).endswith("| `a\\|b` |\n\n")
+
+
 def test_absorbing_text_rows_is_idempotent() -> None:
     options = CleanOptions(source_text=_PAGE)
     once = clean(_text(*_ROWS), options)

@@ -2244,17 +2244,30 @@ def split_printed_lead_lines(
     split = 0
     for idx, (line, protected) in enumerate(seg_list):
         parts = None
-        if not protected and is_blank_at(seg_list, idx - 1):
+        if not protected and _opens_block_past_marks(seg_list, idx):
             parts = _printed_lead_split(line, source_text)
         if parts is None:
             out.append((line, protected))
             continue
-        lead, rest = parts
-        out += [(lead, False), ("", False), (rest, False)]
-        split += 1
+        # The remainder may open with a further lead.
+        rest = line
+        while parts is not None:
+            lead, rest = parts
+            out += [(lead, False), ("", False)]
+            split += 1
+            parts = _printed_lead_split(rest, source_text)
+        out.append((rest, False))
     if split:
         _logger.info("printed lead lines split off their paragraph: %d", split)
     return out
+
+
+def _opens_block_past_marks(seg_list: list[Segment], idx: int) -> bool:
+    """True when a blank line or an edge lies above `idx`, page marks read through."""
+    above = idx - 1
+    while above >= 0 and page_mark_number(seg_list[above][0]) is not None:
+        above -= 1
+    return is_blank_at(seg_list, above)
 
 
 def _printed_lead_split(line: str, source_text: SourceText) -> tuple[str, str] | None:

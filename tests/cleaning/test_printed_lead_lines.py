@@ -93,3 +93,19 @@ def test_a_list_item_and_a_heading_stay() -> None:
         "## **BOARD OF THE GUILD** Chair, ODA RENN\n"
     )
     assert _split(text) == text
+
+
+def test_a_lead_after_a_page_mark_splits_as_without_it() -> None:
+    plain = "**BOARD OF THE GUILD** Chair, ODA RENN\n"
+    marked = "<!-- raw2md:page 2 -->\n" + plain
+    assert _split(marked) == "<!-- raw2md:page 2 -->\n" + _split(plain)
+
+
+def test_successive_leads_split_in_one_pass() -> None:
+    source = SourceText(["Notes on the Model\nBOARD OF THE GUILD\nChair, ODA RENN"])
+    text = "**Notes on the Model** **BOARD OF THE GUILD** Chair, ODA RENN\n"
+    once = _split(text, source)
+    assert once == (
+        "**Notes on the Model**\n\n**BOARD OF THE GUILD**\n\nChair, ODA RENN\n"
+    )
+    assert _split(once, source) == once

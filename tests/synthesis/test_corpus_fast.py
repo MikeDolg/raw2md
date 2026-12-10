@@ -151,7 +151,7 @@ def test_layout_repairs_fields_structure() -> None:
     assert counts.headings_by_level == {1: 1, 2: 3}
     assert counts.tables == 1
     assert counts.images == 0
-    assert counts.display_formulas == 4
+    assert counts.display_formulas == 6
     ev = evaluate(body)
     assert ev.status is ResultStatus.OK, (
         f"layout_repairs_fields evaluates {ev.status!r}"

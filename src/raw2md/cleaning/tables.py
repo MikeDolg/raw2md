@@ -1654,7 +1654,7 @@ def _text_row_cells(line: str, width: int, forms: ColumnForms) -> list[str] | No
     cells = words[:keyed]
     if keyed < width:
         cells.append(" ".join(words[keyed:]))
-    return cells
+    return [cell.replace("|", "\\|") for cell in cells]
 
 
 def keep_table_delimiter_under_header(

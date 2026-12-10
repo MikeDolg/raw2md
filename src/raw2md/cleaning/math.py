@@ -1321,8 +1321,8 @@ def _fold_stranded_line(span: str, text: str, pos: int) -> tuple[str, int, bool]
     head, tail_from, indent = _match_stranded_head(text, pos)
     if head is not None:
         return _fold_stranded_mark(span, head) + "\n" + indent, tail_from, False
-    if _skip_blank_lines(text, pos) != pos and _HOLDS_CONDITION_RE.search(span[2:-2]):
-        # Set off by a blank line, a second condition is a branch of its own.
+    if _HOLDS_CONDITION_RE.search(span[2:-2]):
+        # A second condition is a branch of its own.
         return span, pos, False
     condition, condition_end = _match_stranded_condition(text, pos)
     if condition is not None:
@@ -1532,12 +1532,26 @@ def _match_number_paragraph(text: str, pos: int) -> tuple[str | None, int]:
     if after == number_end and after < len(text):
         # The number opens a paragraph that goes on below it.
         return None, pos
-    next_start = after + 1
-    next_end = text.find("\n", next_start)
-    next_line = text[next_start : len(text) if next_end == -1 else next_end]
-    if next_line.lstrip().startswith("$$"):
+    if _next_line_opens_display(text, after):
         return None, pos
     return number, number_end
+
+
+def _next_line_opens_display(text: str, newline: int) -> bool:
+    """True when the first line under `text[newline:]`, past page marks, opens `$$`.
+
+    Page marks exist only with inspection on and must not change the outcome.
+    """
+    while newline < len(text):
+        start = newline + 1
+        end = text.find("\n", start)
+        line = text[start : len(text) if end == -1 else end]
+        if page_mark_number(line) is None:
+            return line.lstrip().startswith("$$")
+        if end == -1:
+            return False
+        newline = end
+    return False
 
 
 def _match_number_line(text: str, pos: int) -> tuple[str | None, int]:

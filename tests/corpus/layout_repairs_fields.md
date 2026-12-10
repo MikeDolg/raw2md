@@ -16,6 +16,14 @@ $$\sigma = \frac{F}{A} \tag{2}$$
 
 where $A$ is the area and $F$ is the load.
 
+A number set between two blocks may belong to either, so it stays:
+
+$$z = x + y$$
+
+(3)
+
+$$w = x - y$$
+
 A condition that the equation itself closes stays inside it:
 
 $$x = \begin{cases} 1, & t > 0, \\ 0, & t \le 0. \end{cases}$$
