@@ -105,7 +105,11 @@ SPLIT_WIDTH = 0.5
 SPLIT_PART = 0.5
 
 # The boxes that cover a text box as its parts, such as the items of a list.
-CONTAINED_LABELS = frozenset({"Text", "ListItem"})
+# Their frames span this share of the text box width, and the gaps between
+# them are at most CONTAINER_PAD pixels: V4 padding, not a line of text.
+CONTAINED_LABELS = frozenset({"Text", "ListItem", "Code", "Form"})
+CONTAINER_WIDTH = 0.8
+CONTAINER_PAD = 6.0
 
 # The engine label of each V4 class. None: no block, because a text line
 # carries an inline formula. FORMULA_NUMBER goes to its equation instead.
@@ -364,13 +368,15 @@ def _owner(donor: DonorBox, boxes: list[PageBox]) -> int | None:
     return min(held)[1] if held else None
 
 
-def _best_per_query(donors: list[DonorBox]) -> list[DonorBox]:
-    """The best eligible label of each donor box.
+def _owned_donors(
+    donors: list[DonorBox], boxes: list[PageBox]
+) -> list[tuple[DonorBox, int]]:
+    """The eligible donor boxes with their text box, best box of one item.
 
     The donor post-processing can return one query under several labels, and
     two queries can find one item with frames a pixel apart. Two such boxes
     would count as two parts of a text box, so the one of the higher score
-    stays.
+    stays. Only a box that has a text box can displace another.
     """
     eligible = sorted(
         (
@@ -380,10 +386,12 @@ def _best_per_query(donors: list[DonorBox]) -> list[DonorBox]:
         ),
         key=lambda donor: -donor.score,
     )
-    best: list[DonorBox] = []
+    best: list[tuple[DonorBox, int]] = []
     for donor in eligible:
-        if not any(_same_box(donor.box, kept.box) for kept in best):
-            best.append(donor)
+        index = _owner(donor, boxes)
+        if index is None or any(_same_box(donor.box, kept.box) for kept, _ in best):
+            continue
+        best.append((donor, index))
     return best
 
 
@@ -408,9 +416,8 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     outside every text box drops.
     """
     parts: dict[int, list[DonorBox]] = {}
-    for donor in _best_per_query(donors):
-        if (index := _owner(donor, boxes)) is not None:
-            parts.setdefault(index, []).append(donor)
+    for donor, index in _owned_donors(donors, boxes):
+        parts.setdefault(index, []).append(donor)
     result: list[PageBox] = []
     for index, text in enumerate(boxes):
         held = parts.get(index, [])
@@ -431,9 +438,9 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
 
 
 def _inside(
-    text: Bbox, boxes: list[PageBox], labels: Callable[[str], bool]
+    text: Bbox, boxes: list[PageBox], labels: Callable[[str], bool], width: float
 ) -> list[Bbox]:
-    """The boxes of the labels that lie in the text box and span its width."""
+    """The boxes of the labels in the text box that span `width` of its width."""
     x0, _, x1, _ = text
     return sorted(
         (
@@ -441,16 +448,23 @@ def _inside(
             for box in boxes
             if labels(box.label)
             and _share_inside(box.box, text) >= INSIDE_TEXT
-            and box.box[2] - box.box[0] >= SPLIT_WIDTH * (x1 - x0)
+            and box.box[2] - box.box[0] >= width * (x1 - x0)
         ),
         key=lambda box: box[1],
     )
 
 
-def _free_strips(text: Bbox, inside: list[Bbox]) -> list[tuple[float, float]]:
-    """The strips of the text box above, between, and below the boxes inside."""
+def _free_strips(
+    text: Bbox, inside: list[Bbox], pad: float | None = None
+) -> list[tuple[float, float]]:
+    """The strips of the text box above, between, and below the boxes inside.
+
+    A strip lower than half the lowest box inside, or than `pad`, is padding.
+    """
     _, top, _, bottom = text
     thin = SPLIT_PART * min(box[3] - box[1] for box in inside)
+    if pad is not None:
+        thin = min(thin, pad)
     edges: list[tuple[float, float]] = []
     for box in inside:
         if box[1] - top >= thin:
@@ -465,7 +479,7 @@ def _split(text: PageBox, boxes: list[PageBox]) -> list[PageBox]:
     """The parts of a text box above, between, and below the boxes inside it."""
     if text.label != "Text":
         return [text]
-    inside = _inside(text.box, boxes, lambda label: label != "Text")
+    inside = _inside(text.box, boxes, lambda label: label != "Text", SPLIT_WIDTH)
     if not inside:
         return [text]
     x0, _, x1, _ = text.box
@@ -490,9 +504,13 @@ def split_texts(boxes: list[PageBox]) -> list[PageBox]:
 def _holds_items(text: PageBox, boxes: list[PageBox]) -> bool:
     if text.label != "Text":
         return False
-    smaller = [box for box in boxes if _area(box.box) < _area(text.box)]
-    inside = _inside(text.box, smaller, CONTAINED_LABELS.__contains__)
-    return bool(inside) and not _free_strips(text.box, inside)
+    parts = [
+        box
+        for box in boxes
+        if _area(box.box) < _area(text.box) or box.label == "ListItem"
+    ]
+    inside = _inside(text.box, parts, CONTAINED_LABELS.__contains__, CONTAINER_WIDTH)
+    return bool(inside) and not _free_strips(text.box, inside, CONTAINER_PAD)
 
 
 def drop_containers(boxes: list[PageBox]) -> list[PageBox]:

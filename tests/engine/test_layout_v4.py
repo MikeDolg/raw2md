@@ -390,6 +390,21 @@ def test_donor_boxes_of_one_item_are_one_part(engine: Loader) -> None:
     assert _page(engine, raw, donors) == [("ListItem", 0, list(item))]
 
 
+def test_donor_box_without_a_text_box_does_not_displace_another(
+    engine: Loader,
+) -> None:
+    # The higher score holds 0.65 of its height in the text box, so it has no
+    # owner; the lower one holds 0.73 and stands for the text box.
+    unowned: _Box = (50.0, 65.0, 550.0, 165.0)
+    owned: _Box = (50.0, 73.0, 550.0, 173.0)
+    raw = [_raw(engine, "text", _TEXT, 0)]
+    donors = [
+        _donor(engine, "list_item", unowned, score=0.95),
+        _donor(engine, "list_item", owned, score=0.8),
+    ]
+    assert _page(engine, raw, donors) == [("ListItem", 0, list(owned))]
+
+
 def test_donor_box_standing_in_table_drops(engine: Loader) -> None:
     # 70 % of the text box lies in the table, so it stays; the donor box
     # covers that part, replaces the text box, and lies wholly in the table.
@@ -609,6 +624,46 @@ def test_text_with_a_line_beside_its_items_stays(engine: Loader) -> None:
     # Text boxes inside leave a strip of 100 at the bottom, over half their
     # height, so the outer box can hold a line there.
     items: list[_Box] = [(50.0, 100.0, 550.0, 200.0), (50.0, 200.0, 550.0, 300.0)]
+    raw = [_raw(engine, "text", _BODY, 0)]
+    raw += [_raw(engine, "text", box, n + 1) for n, box in enumerate(items)]
+    assert ("Text", 0, list(_BODY)) in _page(engine, raw)
+
+
+def test_text_that_code_and_items_inside_cover_drops(engine: Loader) -> None:
+    raw = [
+        _raw(engine, "reference", _TEXT, 0),
+        _raw(engine, "text", _ITEM_TOP, 1),
+        _raw(engine, "text", _ITEM_BOTTOM, 2),
+    ]
+    donors = [
+        _donor(engine, "code", _DONOR_ITEMS[0]),
+        _donor(engine, "list_item", _DONOR_ITEMS[1]),
+    ]
+    assert _page(engine, raw, donors) == [
+        ("Code", 1, list(_DONOR_ITEMS[0])),
+        ("ListItem", 2, list(_DONOR_ITEMS[1])),
+    ]
+
+
+def test_text_that_a_larger_list_item_covers_drops(engine: Loader) -> None:
+    text: _Box = (60.0, 100.0, 540.0, 140.0)
+    item: _Box = (58.0, 98.0, 542.0, 142.0)
+    raw = [_raw(engine, "text", text, 0), _raw(engine, "reference_content", item, 1)]
+    assert _page(engine, raw) == [("ListItem", 1, list(item))]
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        # A box over half the width leaves prose beside it.
+        [(50.0, 100.0, 300.0, 400.0)],
+        # A tall box makes a gap of a line look like padding.
+        [(50.0, 100.0, 550.0, 320.0)],
+    ],
+)
+def test_text_with_room_beside_its_items_stays(
+    engine: Loader, items: list[_Box]
+) -> None:
     raw = [_raw(engine, "text", _BODY, 0)]
     raw += [_raw(engine, "text", box, n + 1) for n, box in enumerate(items)]
     assert ("Text", 0, list(_BODY)) in _page(engine, raw)
