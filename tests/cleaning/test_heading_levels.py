@@ -16,6 +16,7 @@ from raw2md.cleaner import CleanOptions, clean, clean_in_place
 from raw2md.cleaning import drop_contents_continuation_headings, printed_outline
 from raw2md.cleaning.headings import (
     _contents_entry,
+    _contents_series_copies,
     _level_vote_occurrences,
     _vote_groups,
     close_section_level_gaps,
@@ -998,6 +999,64 @@ def test_the_early_series_settle_is_idempotent() -> None:
         parts.append(f"## 1.{chapter} Section one\n")
         parts.append("Body.\n")
     once = clean("\n".join(parts))
+    assert clean(once) == once
+
+
+_SERIES_NUMBERS = ["I", "II", "III", "IV", "V", "VI", "VII"]
+_SERIES_TOPICS = ["GEARS", "CAMS", "LINKS", "BELTS", "TRAINS", "SCREWS", "PULLEYS"]
+
+
+def _book_with_contents_copies(*, body_series: bool = True) -> str:
+    """A contents page that marks each chapter line as a heading a rank deeper."""
+    parts = ["## A BOOK ON GEARS\n", "Preface text.\n", "### CONTENTS.\n"]
+    for number in _SERIES_NUMBERS:
+        parts.append(f"#### CHAPTER {number}.\n")
+        parts.append("Topic of the chapter . . . . . 12\n")
+    parts.append("## A BOOK ON GEARS.\n")
+    for n, number in enumerate(_SERIES_NUMBERS):
+        if body_series:
+            parts.append(f"{'####' if n in (2, 5) else '###'} CHAPTER {number}.\n")
+        parts.append(f"#### {_SERIES_TOPICS[n]}.\n")
+        parts.append("Body of the chapter.\n")
+    return "\n".join(parts)
+
+
+def test_contents_copies_of_a_series_do_not_outvote_its_chapters() -> None:
+    cleaned = clean_in_place(_book_with_contents_copies())
+    headings = [line for line in cleaned.splitlines() if line.startswith("#")]
+
+    body = headings[headings.index("## A BOOK ON GEARS.") + 1 :]
+    assert body == [
+        line
+        for number, topic in zip(_SERIES_NUMBERS, _SERIES_TOPICS, strict=True)
+        for line in (f"### CHAPTER {number}.", f"#### {topic}.")
+    ]
+    assert headings[2:9] == [f"#### CHAPTER {number}." for number in _SERIES_NUMBERS]
+
+
+def test_contents_copies_are_the_run_after_the_contents_heading() -> None:
+    seg_list = segments(_book_with_contents_copies())
+    copies = _contents_series_copies(seg_list, KEYWORDS)
+
+    titles = sorted(seg_list[idx][0] for idx in copies)
+    assert titles == sorted(f"#### CHAPTER {number}." for number in _SERIES_NUMBERS)
+
+
+def test_contents_copies_need_the_series_in_the_body() -> None:
+    seg_list = segments(_book_with_contents_copies(body_series=False))
+    assert _contents_series_copies(seg_list, KEYWORDS) == frozenset()
+
+
+def test_a_chapter_right_under_the_contents_heading_is_no_copy() -> None:
+    text = "### CONTENTS.\n" + "".join(
+        f"## CHAPTER {number}.\n### {topic}.\nBody.\n"
+        for number, topic in zip(_SERIES_NUMBERS, _SERIES_TOPICS, strict=True)
+    )
+    assert _contents_series_copies(segments(text), KEYWORDS) == frozenset()
+
+
+def test_the_contents_copies_rule_is_idempotent() -> None:
+    once = clean(_book_with_contents_copies())
     assert clean(once) == once
 
 

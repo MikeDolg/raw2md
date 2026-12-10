@@ -2158,9 +2158,14 @@ def _is_numbered_series(occurrences: list[_HeadingOccurrence]) -> bool:
 
     Enough members and distinct numbers, not all of them single roman letters.
     """
-    numbers = {found[1] for occ in occurrences if (found := heading_class(occ.title))}
+    return _is_series_of([occ.title for occ in occurrences])
+
+
+def _is_series_of(titles: list[str]) -> bool:
+    """True when `titles`, of one class prefix, pass the bars of a series."""
+    numbers = {found[1] for title in titles if (found := heading_class(title))}
     return (
-        len(occurrences) >= _HEADING_CLASS_MIN_SIZE
+        len(titles) >= _HEADING_CLASS_MIN_SIZE
         and len(numbers) >= _HEADING_CLASS_MIN_NUMBERS
         and not all(is_single_letter_roman(number) for number in numbers)
     )
@@ -2527,12 +2532,76 @@ def headings_settled_before_nesting(
 def _level_vote_occurrences(
     seg_list: list[Segment], keywords: Keywords, stated: frozenset[int]
 ) -> list[_HeadingOccurrence]:
-    """The occurrences a level vote reads: unsettled, and short enough to be titles."""
+    """The occurrences a level vote reads: unsettled, and short enough to be titles.
+
+    The contents copies of a series (`_contents_series_copies`) do not vote.
+    """
+    copies = _contents_series_copies(seg_list, keywords)
     return [
         occ
         for occ in _unnumbered_heading_occurrences(seg_list, keywords, stated)
-        if len(occ.title) <= _HEADING_MAX_LENGTH
+        if len(occ.title) <= _HEADING_MAX_LENGTH and occ.idx not in copies
     ]
+
+
+def _contents_series_copies(
+    seg_list: list[Segment], keywords: Keywords
+) -> frozenset[int]:
+    """The members of a series that a printed contents lists as headings.
+
+    A layout model can mark each `CHAPTER N` line of a contents page as a
+    heading, a rank under the body's own chapters. Counted with the body's
+    members, the copies outvote them and pull the series onto the rank of the
+    chapters' sections. A run of copies follows a contents heading with no
+    other heading between, passes the bars of a series, and ends where its
+    first number comes back; the body must carry a series of the same class
+    after it.
+    """
+    contents = word_pattern(keywords.contents_heading)
+    headings = [
+        (idx, _heading_title(line))
+        for idx, (line, protected) in enumerate(seg_list)
+        if not protected and _ATX_LEVEL_RE.match(line) is not None
+    ]
+    copies: set[int] = set()
+    for pos, (_, title) in enumerate(headings):
+        if not _is_contents_title(title, contents):
+            continue
+        found = _contents_run(headings[pos + 1 :])
+        if found is None:
+            continue
+        prefix, run = found
+        after = [
+            title
+            for idx, title in headings
+            if idx > run[-1]
+            and (member := heading_class(title)) is not None
+            and member[0] == prefix
+        ]
+        if _is_series_of(after):
+            copies.update(run)
+    return frozenset(copies)
+
+
+def _contents_run(headings: list[tuple[int, str]]) -> tuple[str, list[int]] | None:
+    """The class prefix and the leading headings of that class, up to a restart.
+
+    None unless the run passes the bars of a series.
+    """
+    first = heading_class(headings[0][1]) if headings else None
+    if first is None:
+        return None
+    run: list[tuple[int, str]] = []
+    for idx, title in headings:
+        found = heading_class(title)
+        if found is None or found[0] != first[0]:
+            break
+        if run and found[1] == first[1]:
+            break
+        run.append((idx, title))
+    if not _is_series_of([title for _, title in run]):
+        return None
+    return first[0], [idx for idx, _ in run]
 
 
 def normalize_repeated_heading_levels(
