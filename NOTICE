@@ -348,7 +348,11 @@ of the repository holds each change with its diff.
   `surya/layout/v4.py`, `surya/layout/__init__.py`, `surya/settings.py`,
   `marker/models.py`, and `marker/builders/layout.py`. Removed file:
   `surya/layout/label.py`.
+- The new layout predictor cuts a picture box off a text box that reaches
+  into one of its sides by at most a quarter of the side, so the text of
+  that box stays in the body and not in the picture (2026-12-10). Changed
+  file, under src/raw2md_engine/surya/: `layout/v4.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-06.
+Last change: 2026-12-10.

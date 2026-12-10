@@ -308,6 +308,79 @@ def test_empty_formula_number_does_not_grow_equation(engine: Loader) -> None:
     assert _page(engine, raw) == [("Equation", 0, list(_EQUATION))]
 
 
+_PICTURE: _Box = (100.0, 100.0, 500.0, 500.0)
+
+
+@pytest.mark.parametrize("picture_class", ["image", "chart"])
+def test_picture_gives_up_bottom_strip_to_caption(
+    engine: Loader, picture_class: str
+) -> None:
+    caption: _Box = (200.0, 460.0, 400.0, 490.0)
+    raw = [
+        _raw(engine, picture_class, _PICTURE, 0),
+        _raw(engine, "figure_title", caption, 1),
+    ]
+    boxes = engine("surya.layout.v4").page_boxes(raw, [])
+    assert [(box.label, box.bbox) for box in boxes][1] == ("Caption", list(caption))
+    assert boxes[0].bbox == [100.0, 100.0, 500.0, 460.0]
+    assert boxes[0].polygon == [
+        [100.0, 100.0],
+        [500.0, 100.0],
+        [500.0, 460.0],
+        [100.0, 460.0],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "picture"),
+    [
+        # Reaches into the top side from above the picture.
+        ((80.0, 60.0, 520.0, 130.0), [100.0, 130.0, 500.0, 500.0]),
+        # Reaches into the left side from beside the picture.
+        ((20.0, 150.0, 160.0, 450.0), [160.0, 100.0, 500.0, 500.0]),
+        # Lies at the right side of the picture.
+        ((420.0, 300.0, 500.0, 330.0), [100.0, 100.0, 420.0, 500.0]),
+    ],
+)
+def test_picture_gives_up_the_side_a_text_box_reaches_least(
+    engine: Loader, text: _Box, picture: list[float]
+) -> None:
+    raw = [_raw(engine, "image", _PICTURE, 0), _raw(engine, "text", text, 1)]
+    assert _page(engine, raw) == [("Picture", 0, picture), ("Text", 1, list(text))]
+
+
+def test_picture_gives_up_strips_on_opposite_sides(engine: Loader) -> None:
+    top: _Box = (150.0, 100.0, 300.0, 140.0)
+    bottom: _Box = (150.0, 470.0, 300.0, 500.0)
+    raw = [
+        _raw(engine, "image", _PICTURE, 0),
+        _raw(engine, "paragraph_title", top, 1),
+        _raw(engine, "figure_title", bottom, 2),
+    ]
+    assert _page(engine, raw)[0] == ("Picture", 0, [100.0, 140.0, 500.0, 470.0])
+
+
+@pytest.mark.parametrize(
+    ("v4_class", "box"),
+    [
+        # A label in the middle of the drawing.
+        ("text", (250.0, 250.0, 300.0, 270.0)),
+        # A text box over the whole picture.
+        ("text", (90.0, 90.0, 510.0, 510.0)),
+        # A box beside the picture that only touches it.
+        ("text", (500.0, 150.0, 600.0, 200.0)),
+        # A box on the side whose lines the body does not render.
+        ("header", (150.0, 100.0, 300.0, 130.0)),
+        ("display_formula", (150.0, 460.0, 300.0, 490.0)),
+    ],
+)
+def test_picture_keeps_box_it_does_not_cut_off(
+    engine: Loader, v4_class: str, box: _Box
+) -> None:
+    raw = [_raw(engine, "image", _PICTURE, 0), _raw(engine, v4_class, box, 1)]
+    assert _page(engine, raw)[0] == ("Picture", 0, list(_PICTURE))
+
+
 @dataclass
 class _Pixels:
     images: list[Image.Image]

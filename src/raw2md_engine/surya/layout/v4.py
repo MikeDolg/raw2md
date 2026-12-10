@@ -6,8 +6,8 @@ list item, so a donor model gives them. The box rules are plain functions over
 the raw boxes of one page, applied in this order: one label per query,
 empty boxes dropped, the class map, formula numbers into their equation, boxes
 inside a table dropped, donor boxes into the text boxes, boxes inside a table
-dropped again. A box inside another box
-stays unless the outer box is a table.
+dropped again, pictures cut off the text boxes on their sides. A box inside
+another box stays unless the outer box is a table.
 """
 
 from __future__ import annotations
@@ -41,6 +41,26 @@ INSIDE_TABLE = 0.8
 # box; a smaller lone box marks a part of a paragraph, which stays text.
 DONOR_IN_TEXT = 0.7
 DONOR_COVERS_TEXT = 0.7
+# The engine can give a line inside a picture and a text box to the picture,
+# which renders none of its lines. A picture gives up the strip of each side
+# that a text box reaches into by at most this share of the picture side; a
+# box deeper inside is a label of the drawing. Most figure captions inside a
+# picture box reach 0.2 of its height or less.
+PICTURE_EDGE = 0.25
+PICTURE_LABELS = frozenset({"Picture", "Figure"})
+# The labels whose lines the body renders.
+TEXT_LABELS = frozenset(
+    {
+        "Text",
+        "ListItem",
+        "SectionHeader",
+        "Caption",
+        "Footnote",
+        "Code",
+        "Form",
+        "TableOfContents",
+    }
+)
 
 FORMULA_NUMBER = "formula_number"
 
@@ -246,6 +266,54 @@ def apply_donor(boxes: list[PageBox], donors: list[DonorBox]) -> list[PageBox]:
     return result
 
 
+def _side_cut(text: Bbox, picture: Bbox) -> tuple[int, float] | None:
+    """The bbox index and the new value that cut the picture off the text box.
+
+    The cut takes the side that the text box reaches least deep into, and only
+    when that depth is at most PICTURE_EDGE of the picture side.
+    """
+    if _share_inside(text, picture) == 0:
+        return None
+    width = picture[2] - picture[0]
+    height = picture[3] - picture[1]
+    depth, index, value = min(
+        ((text[3] - picture[1]) / height, 1, text[3]),
+        ((picture[3] - text[1]) / height, 3, text[1]),
+        ((text[2] - picture[0]) / width, 0, text[2]),
+        ((picture[2] - text[0]) / width, 2, text[0]),
+    )
+    return (index, value) if depth <= PICTURE_EDGE else None
+
+
+def cut_pictures(boxes: list[PageBox]) -> list[PageBox]:
+    """Cut each picture off the text boxes that reach into its sides.
+
+    The text of such a box would go to the picture, and the strip it takes
+    holds that text. Each cut takes at most PICTURE_EDGE of a side, so the
+    cuts of opposite sides never cross.
+    """
+    texts = [box.box for box in boxes if box.label in TEXT_LABELS]
+    result: list[PageBox] = []
+    for box in boxes:
+        if box.label not in PICTURE_LABELS:
+            result.append(box)
+            continue
+        edges = list(box.box)
+        for text in texts:
+            if (cut := _side_cut(text, box.box)) is None:
+                continue
+            index, value = cut
+            edges[index] = (
+                max(edges[index], value) if index < 2 else min(edges[index], value)
+            )
+        if edges == list(box.box):
+            result.append(box)
+            continue
+        cut_box: Bbox = (edges[0], edges[1], edges[2], edges[3])
+        result.append(replace(box, box=cut_box, polygon=_rectangle(cut_box)))
+    return result
+
+
 def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
     """The engine boxes of one page from its raw V4 and donor boxes."""
     boxes: list[PageBox] = []
@@ -261,6 +329,7 @@ def page_boxes(raw: list[RawBox], donors: list[DonorBox]) -> list[LayoutBox]:
         boxes = attach_number(boxes, number)
     # A donor box can stand in a table even when its text box did not.
     boxes = drop_inside_tables(apply_donor(drop_inside_tables(boxes), donors))
+    boxes = cut_pictures(boxes)
     # The sort is stable, so the parts of a split text box keep their order.
     return [
         LayoutBox(
