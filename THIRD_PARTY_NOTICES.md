@@ -86,17 +86,38 @@ not distribute them.
 
 The model weights of `raw2md-engine` are not part of the raw2md package.
 raw2md downloads them into `~/.raw2md/models` from the Hugging Face repository
-<https://huggingface.co/MikeDolg/raw2md-models>. The repository holds an
-unchanged copy of the five checkpoints that `surya-ocr` 0.17.1 uses. Datalab
-created and trained the models.
+<https://huggingface.co/MikeDolg/raw2md-models>. The repository holds
+unchanged copies of the checkpoints from two kinds of source, and each source
+has its own license. The GPL-3.0-or-later license of raw2md does not apply to
+the weights.
 
-The weights are licensed by Datalab under a modified AI Pubs OpenRAIL-M
+### Layout models
+
+`raw2md-engine` finds the page layout with two models under the Apache-2.0
+license:
+
+| Model | Author | Folder | Hub repository |
+|---|---|---|---|
+| PP-DocLayoutV4 | PaddlePaddle | `layout/pp-doclayoutv4-2026_12_03` | <https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors> |
+| `docling-layout-heron` | the Docling project | `layout/docling-heron-2026_02_09` | <https://huggingface.co/docling-project/docling-layout-heron> |
+
+Each folder is a copy of its Hub repository at a fixed revision. raw2md added
+`manifest.json`, the list of the files, and `LICENSE`, the text of the Apache
+License 2.0. PaddlePaddle and the Docling project do not endorse or support
+raw2md.
+
+### surya models
+
+raw2md downloads four more checkpoints: the ones that `surya-ocr` 0.17.1
+uses for text recognition, text detection, table recognition, and the check of
+the text layer. Datalab created and trained these models.
+
+The `surya` weights are licensed by Datalab under a modified AI Pubs OpenRAIL-M
 license. The repository and the weights folder carry its full text as
 `DATALAB_MODEL_LICENSE`. It is the file `MODEL_LICENSE` of `surya-ocr` 0.17.1:
 <https://github.com/datalab-to/surya/blob/v0.17.1/MODEL_LICENSE>
 
-The terms of later `surya` versions can differ. The GPL-3.0-or-later license
-of raw2md does not apply to the weights.
+The terms of later `surya` versions can differ.
 
 In short, and the license text governs:
 

@@ -604,7 +604,7 @@ the copy does not have stays empty, and the rule of that section finds nothing.
 
 ### Weights
 
-`raw2md-engine` reads its model weights, about 3.3 GB, from
+`raw2md-engine` reads its model weights, about 2.3 GB, from
 `~/.raw2md/models`. The tool downloads them from the
 [raw2md-models](https://huggingface.co/MikeDolg/raw2md-models) repository on
 Hugging Face, at the fixed revision that each raw2md release names. A new
