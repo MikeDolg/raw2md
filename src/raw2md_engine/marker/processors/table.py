@@ -21,7 +21,12 @@ from raw2md_engine.marker.util import (
 from raw2md_engine.marker.utils.image import is_blank_image
 from raw2md_engine.pdftext.extraction import table_output
 from raw2md_engine.surya.detection import DetectionPredictor, TextDetectionResult
-from raw2md_engine.surya.recognition import RecognitionPredictor, TextLine
+from raw2md_engine.surya.recognition.schema import TextLine
+from raw2md_engine.surya.recognition.xiaomi import (
+    TEXT_TASK,
+    XiaomiRecognitionPredictor,
+    to_tag_stream,
+)
 from raw2md_engine.surya.table_rec import TableRecPredictor
 from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
@@ -47,7 +52,7 @@ class TableProcessor(BaseProcessor):
     ] = None
     recognition_batch_size: Annotated[
         int,
-        "The batch size to use for the table recognition model.",
+        "The number of cell crops that the recognition model reads at once.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
     contained_block_types: Annotated[
@@ -66,11 +71,7 @@ class TableProcessor(BaseProcessor):
         bool,
         "Whether to disable the tqdm progress bar.",
     ] = False
-    drop_repeated_table_text: Annotated[bool, "Drop repeated text in OCR results."] = (
-        False
-    )
     filter_tag_list = ["p", "table", "td", "tr", "th", "tbody"]
-    disable_ocr_math: Annotated[bool, "Disable inline math recognition in OCR"] = False
     disable_ocr: Annotated[bool, "Disable OCR entirely."] = False
     wrap_gap: Annotated[
         float,
@@ -80,7 +81,7 @@ class TableProcessor(BaseProcessor):
 
     def __init__(
         self,
-        recognition_model: RecognitionPredictor,
+        recognition_model: XiaomiRecognitionPredictor,
         table_rec_model: TableRecPredictor,
         detection_model: DetectionPredictor,
         config=None,
@@ -715,16 +716,14 @@ class TableProcessor(BaseProcessor):
                 filtered_table_polys.append(polygon)
             filtered_polys.append(filtered_table_polys)
 
-        ocr_results = self.recognition_model(
-            images=table_images,
-            task_names=["ocr_with_boxes"] * len(table_images),
-            recognition_batch_size=self.get_recognition_batch_size(),
-            drop_repeated_text=self.drop_repeated_table_text,
-            polygons=filtered_polys,
-            filter_tag_list=self.filter_tag_list,
-            max_tokens=2048,
-            max_sliding_window=2148,
-            math_mode=not self.disable_ocr_math,
+        ocr_results = to_tag_stream(
+            self.recognition_model(
+                images=table_images,
+                polygons=filtered_polys,
+                recognition_batch_size=self.recognition_batch_size,
+            ),
+            TEXT_TASK,
+            self.filter_tag_list,
         )
 
         # Re-align the predictions to the original length, since we skipped some predictions
@@ -739,8 +738,6 @@ class TableProcessor(BaseProcessor):
                             polygon=[[0, 0], [0, 0], [0, 0], [0, 0]],
                             confidence=1,
                             chars=[],
-                            original_text_good=False,
-                            words=None,
                         )
                     )
                 else:
@@ -783,15 +780,6 @@ class TableProcessor(BaseProcessor):
         if settings.TORCH_DEVICE_MODEL == "cuda":
             return 14
         return 6
-
-    def get_recognition_batch_size(self):
-        if self.recognition_batch_size is not None:
-            return self.recognition_batch_size
-        if settings.TORCH_DEVICE_MODEL == "mps":
-            return 32
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 48
-        return 32
 
     def get_detection_batch_size(self):
         if self.detection_batch_size is not None:

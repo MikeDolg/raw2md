@@ -56,18 +56,6 @@ class Settings:
     )
     COMPILE_DETECTOR: bool = False
 
-    # Text recognition
-    FOUNDATION_MODEL_CHECKPOINT: str = "s3://text_recognition/2025_09_23"
-    FOUNDATION_MAX_TOKENS: int | None = None
-    FOUNDATION_CHUNK_SIZE: int | None = None
-    FOUNDATION_PAD_TO_NEAREST: int = 256
-    COMPILE_FOUNDATION: bool = False
-    FOUNDATION_MULTI_TOKEN_MIN_CONFIDENCE: float = 0.9
-
-    RECOGNITION_MODEL_CHECKPOINT: str = "s3://text_recognition/2025_09_23"
-    RECOGNITION_BATCH_SIZE: int | None = (
-        None  # Defaults to 8 for CPU/MPS, 256 otherwise
-    )
     RECOGNITION_PAD_VALUE: int = 255  # Should be 0 or 255
 
     # Table Rec
@@ -89,20 +77,6 @@ class Settings:
         return (
             self.COMPILE_ALL
             or self.COMPILE_DETECTOR
-            or self.TORCH_DEVICE_MODEL == "xla"
-        )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
-
-    @property
-    def FOUNDATION_XLA(self) -> bool:
-        return (
-            self.TORCH_DEVICE_MODEL == "xla"
-        )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
-
-    @property
-    def FOUNDATION_STATIC_CACHE(self) -> bool:
-        return (
-            self.COMPILE_ALL
-            or self.COMPILE_FOUNDATION
             or self.TORCH_DEVICE_MODEL == "xla"
         )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
 

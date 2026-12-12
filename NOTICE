@@ -380,6 +380,21 @@ of the repository holds each change with its diff.
   returns the raw read of each crop, and a function after the call turns
   its Markdown and LaTeX into the tag stream of the copy (2026-12-13).
   Added file, under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
+- The model dictionary builds the new recognition predictor. The OCR
+  builder reads each block whole, and the lines of a block only on a page
+  whose blocks overlap by more than half; the limits on the count and the
+  height of the lines of a block go. The OCR builder, the equation
+  processor, and the table processor hand their `recognition_batch_size`
+  to the predictor and turn its reads into the tag stream. The recognition
+  predictor of the copy, its foundation model, its model code, its
+  settings, and the options that only it read go (2026-12-13). Changed
+  files, under src/raw2md_engine/: `marker/models.py`,
+  `marker/builders/ocr.py`, `marker/processors/equation.py`,
+  `marker/processors/table.py`, `surya/recognition/__init__.py`,
+  `surya/recognition/schema.py`, `surya/recognition/util.py`,
+  `surya/common/util.py`, `surya/common/xla.py`, and `surya/settings.py`.
+  Removed files: `surya/foundation/`, `surya/common/surya/`,
+  `surya/input/processing.py`, and `surya/recognition/postprocessing.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

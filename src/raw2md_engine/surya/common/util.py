@@ -223,46 +223,6 @@ def get_top_scripts(text: str, max_scripts: int = 5):
     return top_scripts[:max_scripts]
 
 
-def is_flash_attn_2_supported(device: str | torch.device) -> bool:
-    if not torch.cuda.is_available():
-        return False
-
-    if "cuda" not in str(device):
-        return False
-
-    # Check CUDA version >= 12.0
-    cuda_version_str = torch.version.cuda
-    if cuda_version_str is None:
-        return False
-    cuda_version = tuple(map(int, cuda_version_str.split(".")))
-    if cuda_version < (12, 0):
-        return False
-
-    # Check GPU compute capability (Ampere, Ada, Hopper GPUs)
-    major, minor = torch.cuda.get_device_capability()
-    compute_capability = major + minor / 10
-    if compute_capability < 8.0:
-        return False
-
-    return True
-
-
-def pad_to_batch_size_repeat(tensor: torch.Tensor, batch_size: int):
-    current_batch_size = tensor.shape[0]
-    if current_batch_size >= batch_size:
-        return tensor
-
-    pad_size = batch_size - current_batch_size
-    if pad_size < 0:
-        return tensor
-
-    # Repeat the last row pad_size times
-    last_row = tensor[-1:].repeat(pad_size, 1, 1)
-
-    # Concatenate original tensor with repeated last rows
-    return torch.cat([tensor, last_row], dim=0)
-
-
 def pad_to_batch_size(tensor: torch.Tensor, batch_size: int):
     current_batch_size = tensor.shape[0]
     if current_batch_size >= batch_size:

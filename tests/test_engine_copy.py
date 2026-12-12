@@ -280,8 +280,6 @@ def _torch() -> Any:
 def _buffer_builders() -> dict[str, Callable[[], Any]]:
     """Return a small instance of each module that owns a non-persistent buffer."""
     from raw2md_engine.surya.common.adetr.decoder import SuryaADETRDecoderModel
-    from raw2md_engine.surya.common.surya.decoder import Qwen2RotaryEmbedding
-    from raw2md_engine.surya.common.surya.decoder.config import SuryaDecoderConfig
     from raw2md_engine.surya.ocr_error.model.config import DistilBertConfig
     from raw2md_engine.surya.ocr_error.model.encoder import Embeddings
     from raw2md_engine.surya.table_rec.model.config import SuryaTableRecDecoderConfig
@@ -294,13 +292,9 @@ def _buffer_builders() -> dict[str, Callable[[], Any]]:
         num_attention_heads=2,
         num_key_value_heads=1,
     )
-    text_config = SuryaDecoderConfig(
-        hidden_size=16, num_attention_heads=2, max_position_embeddings=64
-    )
     ocr_config = DistilBertConfig(vocab_size=10, dim=8, max_position_embeddings=16)
     return {
         "table decoder": lambda: SuryaADETRDecoderModel(table_config),
-        "text rotary": lambda: Qwen2RotaryEmbedding(text_config),
         "ocr embeddings": lambda: Embeddings(ocr_config),
     }
 
@@ -314,7 +308,7 @@ def _non_persistent(model: Any) -> dict[str, tuple[Any, str]]:
 
 
 @pytest.mark.parametrize("damage", ["garbage", "meta"])
-@pytest.mark.parametrize("name", ["table decoder", "text rotary", "ocr embeddings"])
+@pytest.mark.parametrize("name", ["table decoder", "ocr embeddings"])
 def test_restore_rebuilds_buffers(name: str, damage: str) -> None:
     torch = _torch()
     from raw2md_engine.surya.common.load import restore_buffers
@@ -342,31 +336,6 @@ def test_restore_rebuilds_buffers(name: str, damage: str) -> None:
         assert torch.equal(buffer, expected[key]), key
         if hasattr(module, "original_inv_freq"):
             assert module.original_inv_freq is buffer, key
-
-
-def test_vision_rotary_builds_on_cpu_under_meta() -> None:
-    torch = _torch()
-    from raw2md_engine.surya.common.surya.encoder import (
-        Qwen2_5_VisionRotaryEmbedding,
-    )
-
-    with torch.device("meta"):
-        rotary = Qwen2_5_VisionRotaryEmbedding(8)
-    assert rotary.inv_freq.device.type == "cpu"
-    assert torch.equal(rotary.inv_freq, Qwen2_5_VisionRotaryEmbedding(8).inv_freq)
-
-
-def test_text_rotary_default_frequencies() -> None:
-    torch = _torch()
-    from raw2md_engine.surya.common.surya.decoder import Qwen2RotaryEmbedding
-    from raw2md_engine.surya.common.surya.decoder.config import SuryaDecoderConfig
-
-    config = SuryaDecoderConfig(hidden_size=16, num_attention_heads=2, rope_theta=100.0)
-    rotary = Qwen2RotaryEmbedding(config)
-
-    expected = 1.0 / (100.0 ** (torch.tensor([0.0, 2.0, 4.0, 6.0]) / 8))
-    assert torch.equal(rotary.inv_freq, expected)
-    assert rotary.attention_scaling == 1.0
 
 
 def test_encoder_head_mask() -> None:

@@ -141,7 +141,6 @@ def _tag_line(line: TextLine, task: str, filter_tag_list: list[str] | None) -> T
         polygon=_copy(line.polygon),
         chars=chars,
         confidence=1,
-        original_text_good=False,
     )
 
 
@@ -249,7 +248,6 @@ class XiaomiRecognitionPredictor:
                         polygon=box,
                         chars=[],
                         confidence=1,
-                        original_text_good=False,
                     )
                     for box in page_boxes
                 ],

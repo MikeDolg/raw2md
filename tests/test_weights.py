@@ -18,6 +18,7 @@ from raw2md.engines import weights
 _SURYA = Path(__file__).resolve().parent.parent / "src" / "raw2md_engine" / "surya"
 _SURYA_SETTINGS = _SURYA / "settings.py"
 _LAYOUT_PREDICTOR = _SURYA / "layout" / "v4.py"
+_RECOGNITION_PREDICTOR = _SURYA / "recognition" / "xiaomi.py"
 
 
 class FakeHub:
@@ -113,6 +114,34 @@ def test_every_layout_checkpoint_has_its_files() -> None:
     for checkpoint in checkpoints:
         for name in ("manifest.json", "config.json", "model.safetensors", "LICENSE"):
             assert f"{checkpoint}/{name}" in weights.FILES
+
+
+def test_the_recognition_checkpoint_has_its_files() -> None:
+    tree = ast.parse(_RECOGNITION_PREDICTOR.read_text(encoding="utf-8"))
+    checkpoints = [
+        node.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        and any(
+            isinstance(target, ast.Name) and target.id == "CHECKPOINT"
+            for target in node.targets
+        )
+    ]
+    assert len(checkpoints) == 1
+    names = (
+        "LICENSE",
+        "manifest.json",
+        "config.json",
+        "model.safetensors",
+        "processor_config.json",
+        "chat_template.jinja",
+        "tokenizer.json",
+        "tokenizer_config.json",
+    )
+    for name in names:
+        assert f"{checkpoints[0]}/{name}" in weights.FILES
 
 
 def test_the_download_counter_file_is_at_the_root() -> None:

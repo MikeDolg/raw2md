@@ -14,7 +14,7 @@ from pathlib import Path
 REPO_ID = "MikeDolg/raw2md-models"
 
 # The full commit hash: a branch name would let the files change under a release.
-REVISION = "c1c980d89529039a604a7d1a2ad27a37693f4bfa"
+REVISION = "22bdc98706517b03503a5eddc91fb85d7383c05e"
 
 STAMP_NAME = "revision"
 
@@ -69,20 +69,19 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
         "preprocessor_config.json",
         "training_args.bin",
     ),
-    "text_recognition/surya-2025_09_23": (
+    # The checkpoint keeps the images and the evaluation records of its model
+    # card, which the engine does not read.
+    "text_recognition/xiaomi-ocr-0-2026_10_29": (
         ".gitattributes",
+        "LICENSE",
         "README.md",
+        "chat_template.jinja",
         "config.json",
         "manifest.json",
         "model.safetensors",
-        "preprocessor_config.json",
         "processor_config.json",
-        "special_tokens_map.json",
-        "specials.json",
-        "specials_dict.json",
+        "tokenizer.json",
         "tokenizer_config.json",
-        "training_args.bin",
-        "vocab_math.json",
     ),
 }
 

@@ -9,9 +9,13 @@ from PIL import Image
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.document import Document
-from raw2md_engine.marker.settings import settings
 from raw2md_engine.marker.util import fix_text_keep_width
-from raw2md_engine.surya.recognition import OCRResult, RecognitionPredictor
+from raw2md_engine.surya.recognition.schema import OCRResult
+from raw2md_engine.surya.recognition.xiaomi import (
+    FORMULA_TASK,
+    XiaomiRecognitionPredictor,
+    to_tag_stream,
+)
 
 MATH_TAG_PATTERN = re.compile(r"<math[^>]*>(.*?)</math>")
 # The model may open or close a formula with a literal `\n`; `\nabla` stays.
@@ -39,35 +43,20 @@ class EquationProcessor(BaseProcessor):
         tuple[BlockTypes],
         "The block types to process.",
     ] = (BlockTypes.Equation,)
-    model_max_length: Annotated[
+    recognition_batch_size: Annotated[
         int,
-        "The maximum number of tokens to allow for the Recognition model.",
-    ] = 1024
-    equation_batch_size: Annotated[
-        int,
-        "The batch size to use for the recognition model while processing equations.",
+        "The number of crops that the recognition model reads at once.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
     disable_tqdm: Annotated[
         bool,
         "Whether to disable the tqdm progress bar.",
     ] = False
-    drop_repeated_text: Annotated[bool, "Drop repeated text in OCR results."] = False
 
-    def __init__(self, recognition_model: RecognitionPredictor, config=None):
+    def __init__(self, recognition_model: XiaomiRecognitionPredictor, config=None):
         super().__init__(config)
 
         self.recognition_model = recognition_model
-
-    def get_batch_size(self):
-        # Set to 1/4th of OCR batch size due to sequence length with tiling
-        if self.equation_batch_size is not None:
-            return self.equation_batch_size
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 32
-        if settings.TORCH_DEVICE_MODEL == "mps":
-            return 6
-        return 6
 
     def __call__(self, document: Document):
         images = []
@@ -178,15 +167,13 @@ class EquationProcessor(BaseProcessor):
         bboxes: list[list[list[float]]],
     ):
         self.recognition_model.disable_tqdm = self.disable_tqdm
-        predictions: list[OCRResult] = self.recognition_model(
-            images=page_images,
-            bboxes=bboxes,
-            task_names=["ocr_with_boxes"] * len(page_images),
-            recognition_batch_size=self.get_batch_size(),
-            sort_lines=False,
-            drop_repeated_text=self.drop_repeated_text,
-            max_tokens=2048,
-            max_sliding_window=2148,
+        predictions: list[OCRResult] = to_tag_stream(
+            self.recognition_model(
+                images=page_images,
+                bboxes=bboxes,
+                recognition_batch_size=self.recognition_batch_size,
+            ),
+            FORMULA_TASK,
         )
 
         equation_predictions = [

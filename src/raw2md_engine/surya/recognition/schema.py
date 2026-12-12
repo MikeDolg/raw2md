@@ -22,14 +22,8 @@ class TextChar(BaseChar):
     bbox_valid: bool = True  # This is false when the given bbox is not valid
 
 
-class TextWord(BaseChar):
-    bbox_valid: bool = True
-
-
 class TextLine(BaseChar):
     chars: list[TextChar]  # Individual characters in the line
-    original_text_good: bool = False
-    words: list[TextWord] | None = None
 
 
 class OCRResult(BaseModel):

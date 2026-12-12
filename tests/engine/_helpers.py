@@ -27,13 +27,8 @@ _HIDDEN = ("torch", _ENGINE)
 _SURYA_PREDICTORS = {
     "detection": "DetectionPredictor",
     "ocr_error": "OCRErrorPredictor",
-    "recognition": "RecognitionPredictor",
     "table_rec": "TableRecPredictor",
 }
-
-# The `__init__` of this package builds the model; the builders need only a
-# plain submodule of it.
-_SURYA_PLAIN_PACKAGES = ("common.surya", "common.surya.decoder")
 
 Loader = Callable[[str], types.ModuleType]
 
@@ -84,8 +79,6 @@ def _register_package_stub(root: Path, package: str) -> types.ModuleType:
 
 
 def _register_surya_stubs(root: Path) -> None:
-    for package in _SURYA_PLAIN_PACKAGES:
-        _register_package_stub(root, package)
     for package, predictor in _SURYA_PREDICTORS.items():
         stub = _register_package_stub(root, package)
         name = stub.__name__

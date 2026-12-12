@@ -17,18 +17,16 @@ from raw2md_engine.marker.schema.registry import get_block_class
 from raw2md_engine.marker.schema.text.char import Char
 from raw2md_engine.marker.schema.text.line import Line
 from raw2md_engine.marker.schema.text.span import Span
-from raw2md_engine.marker.settings import settings
 from raw2md_engine.marker.util import (
     fix_text_keep_width,
     get_closing_tag_type,
     get_opening_tag_type,
 )
-from raw2md_engine.surya.common.surya.schema import TaskNames
-from raw2md_engine.surya.recognition import (
-    OCRResult,
-    RecognitionPredictor,
-    TextChar,
-    TextLine,
+from raw2md_engine.surya.recognition.schema import OCRResult, TextChar, TextLine
+from raw2md_engine.surya.recognition.xiaomi import (
+    TEXT_TASK,
+    XiaomiRecognitionPredictor,
+    to_tag_stream,
 )
 
 LAYER_BAD_MARKS = ("^", chr(0xFFFD))
@@ -89,7 +87,7 @@ class OcrBuilder(BaseBuilder):
 
     recognition_batch_size: Annotated[
         int,
-        "The batch size to use for the recognition model.",
+        "The number of crops that the recognition model reads at once.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
     disable_tqdm: Annotated[
@@ -110,38 +108,12 @@ class OcrBuilder(BaseBuilder):
         BlockTypes.Form,
         BlockTypes.TableOfContents,
     ]
-    full_ocr_block_types: Annotated[
-        list[BlockTypes],
-        "Blocktypes for which OCR is done at the **block level** instead of line-level."
-        "This feature is still in beta, and should be used sparingly.",
-    ] = [
-        BlockTypes.SectionHeader,
-        BlockTypes.ListItem,
-        BlockTypes.Footnote,
-        BlockTypes.Text,
-        BlockTypes.TextInlineMath,
-        BlockTypes.Code,
-        BlockTypes.Caption,
-    ]
-    ocr_task_name: Annotated[
-        str,
-        "The OCR mode to use, see surya for details.  Set to 'ocr_without_boxes' for potentially better performance, at the expense of formatting.",
-    ] = TaskNames.ocr_with_boxes
     keep_chars: Annotated[bool, "Keep individual characters."] = False
-    disable_ocr_math: Annotated[bool, "Disable inline math recognition in OCR"] = False
-    drop_repeated_text: Annotated[bool, "Drop repeated text in OCR results."] = False
     block_mode_intersection_thresh: Annotated[
         float, "Max intersection before falling back to line mode"
     ] = 0.5
-    block_mode_max_lines: Annotated[
-        int, "Max lines within a block before falling back to line mode"
-    ] = 15
-    block_mode_max_height_frac: Annotated[
-        float,
-        "Max height of a block as a percentage of the page before falling back to line mode",
-    ] = 0.5
 
-    def __init__(self, recognition_model: RecognitionPredictor, config=None):
+    def __init__(self, recognition_model: XiaomiRecognitionPredictor, config=None):
         super().__init__(config)
 
         self.recognition_model = recognition_model
@@ -150,16 +122,11 @@ class OcrBuilder(BaseBuilder):
         pages_to_ocr = [
             page for page in document.pages if page.text_extraction_method == "surya"
         ]
-        ocr_page_images, block_polygons, block_ids, block_original_texts = (
-            self.get_ocr_images_polygons_ids(document, pages_to_ocr, provider)
+        ocr_page_images, block_polygons, block_ids = self.get_ocr_images_polygons_ids(
+            document, pages_to_ocr, provider
         )
         self.ocr_extraction(
-            document,
-            pages_to_ocr,
-            ocr_page_images,
-            block_polygons,
-            block_ids,
-            block_original_texts,
+            document, pages_to_ocr, ocr_page_images, block_polygons, block_ids
         )
         self.reread_layer_lines(document, provider)
 
@@ -212,17 +179,14 @@ class OcrBuilder(BaseBuilder):
                 ]
                 for page, image in zip(pages, images, strict=True)
             ]
-            results: list[OCRResult] = self.recognition_model(
-                images=images,
-                task_names=[self.ocr_task_name] * len(images),
-                polygons=polygons,
-                input_text=[["" for _ in page_polygons] for page_polygons in polygons],
-                recognition_batch_size=int(self.get_recognition_batch_size()),
-                sort_lines=False,
-                math_mode=not self.disable_ocr_math,
-                drop_repeated_text=self.drop_repeated_text,
-                max_sliding_window=2148,
-                max_tokens=max_tokens,
+            results: list[OCRResult] = to_tag_stream(
+                self.recognition_model(
+                    images=images,
+                    polygons=polygons,
+                    recognition_batch_size=self.recognition_batch_size,
+                    max_tokens=max_tokens,
+                ),
+                TEXT_TASK,
             )
             for page, image, page_result in zip(pages, images, results, strict=True):
                 for line, line_result in zip(
@@ -263,46 +227,24 @@ class OcrBuilder(BaseBuilder):
         self.replace_line_spans(document, page, line, spans)
         line.text_extraction_method = "surya"
 
-    def get_recognition_batch_size(self):
-        if self.recognition_batch_size is not None:
-            return self.recognition_batch_size
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 48
-        if settings.TORCH_DEVICE_MODEL == "mps":
-            return 16
-        return 32
-
     def select_ocr_blocks_by_mode(
-        self,
-        page: PageGroup,
-        block: Block,
-        block_lines: list[Block],
-        page_max_intersection_pct: float,
+        self, block: Block, block_lines: list[Block], page_max_intersection_pct: float
     ):
-        if any(
-            [
-                page_max_intersection_pct > self.block_mode_intersection_thresh,
-                block.block_type not in self.full_ocr_block_types,
-                len(block_lines) > self.block_mode_max_lines,
-                block.polygon.height
-                >= self.block_mode_max_height_frac * page.polygon.height,
-            ]
-        ):
-            # Line mode
+        # The model reads each block whole. On a page whose blocks overlap, a
+        # block crop would take in the text of its neighbour, so the detected
+        # lines are read one by one instead.
+        if page_max_intersection_pct > self.block_mode_intersection_thresh:
             return block_lines
-
-        # Block mode
         return [block]
 
     def get_ocr_images_polygons_ids(
         self, document: Document, pages: list[PageGroup], provider: PdfProvider
     ):
-        highres_images, highres_polys, block_ids, block_original_texts = [], [], [], []
+        highres_images, highres_polys, block_ids = [], [], []
         for document_page in pages:
             page_highres_image = document_page.get_image(highres=True)
             page_highres_polys = []
             page_block_ids = []
-            page_block_original_texts = []
 
             page_size = provider.get_page_bbox(document_page.page_id).size
             image_size = page_highres_image.size
@@ -316,7 +258,7 @@ class OcrBuilder(BaseBuilder):
 
                 block_lines = block.contained_blocks(document, [BlockTypes.Line])
                 blocks_to_ocr = self.select_ocr_blocks_by_mode(
-                    document_page, block, block_lines, max_intersection_pct
+                    block, block_lines, max_intersection_pct
                 )
 
                 block.text_extraction_method = "surya"
@@ -334,14 +276,12 @@ class OcrBuilder(BaseBuilder):
 
                     page_highres_polys.append(block_bbox_rescaled)
                     page_block_ids.append(block.id)
-                    page_block_original_texts.append("")
 
             highres_images.append(page_highres_image)
             highres_polys.append(page_highres_polys)
             block_ids.append(page_block_ids)
-            block_original_texts.append(page_block_original_texts)
 
-        return highres_images, highres_polys, block_ids, block_original_texts
+        return highres_images, highres_polys, block_ids
 
     def ocr_extraction(
         self,
@@ -350,23 +290,18 @@ class OcrBuilder(BaseBuilder):
         images: list[any],
         block_polygons: list[list[list[list[int]]]],  # polygons
         block_ids: list[list[BlockId]],
-        block_original_texts: list[list[str]],
     ):
         if sum(len(b) for b in block_polygons) == 0:
             return
 
         self.recognition_model.disable_tqdm = self.disable_tqdm
-        recognition_results: list[OCRResult] = self.recognition_model(
-            images=images,
-            task_names=[self.ocr_task_name] * len(images),
-            polygons=block_polygons,
-            input_text=block_original_texts,
-            recognition_batch_size=int(self.get_recognition_batch_size()),
-            sort_lines=False,
-            math_mode=not self.disable_ocr_math,
-            drop_repeated_text=self.drop_repeated_text,
-            max_sliding_window=2148,
-            max_tokens=2048,
+        recognition_results: list[OCRResult] = to_tag_stream(
+            self.recognition_model(
+                images=images,
+                polygons=block_polygons,
+                recognition_batch_size=self.recognition_batch_size,
+            ),
+            TEXT_TASK,
         )
 
         assert (
@@ -380,8 +315,6 @@ class OcrBuilder(BaseBuilder):
             for block_id, block_ocr_result in zip(
                 page_block_ids, page_recognition_result.text_lines
             ):
-                if block_ocr_result.original_text_good:
-                    continue
                 if not fix_text(block_ocr_result.text):
                     continue
 

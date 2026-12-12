@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import types
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -76,7 +75,7 @@ def test_token_limit_steps(ocr: types.ModuleType, length: int, limit: int) -> No
 
 
 def test_accepts_clean_text(ocr: types.ModuleType) -> None:
-    assert ocr.accept_reread("## Installation Guide")
+    assert ocr.accept_reread("Installation Guide")
 
 
 @pytest.mark.parametrize("text", ["", "   "])
@@ -125,7 +124,7 @@ _LONG_MARKED = "Step two: ^onnect the cab1e to the p0rt and t^rn the key"
 
 
 class _Model:
-    """Returns the reading set for the top edge of each polygon, in order."""
+    """Returns the raw reading set for the top edge of each polygon, in order."""
 
     def __init__(self, recognition: types.ModuleType, readings: dict[int, str]):
         self.recognition = recognition
@@ -145,11 +144,7 @@ class _Model:
     def _line(self, polygon: list[list[int]]) -> Any:
         text = self.readings[polygon[0][1]]
         corners = [[float(x), float(y)] for x, y in polygon]
-        chars = [
-            self.recognition.TextChar(text=part, polygon=corners)
-            for part in re.findall(r"</?b>|[^<]+", text)
-        ]
-        return self.recognition.TextLine(text=text, polygon=corners, chars=chars)
+        return self.recognition.TextLine(text=text, polygon=corners, chars=[])
 
 
 class _Builder:
@@ -250,10 +245,10 @@ def test_accepted_reading_replaces_the_line(engine: Loader) -> None:
     builder = _Builder(engine)
     page = builder.text_page({120: _MARKED})
 
-    builder.run({120: "## Installation Guide"}, {0})
+    builder.run({120: "Installation Guide"}, {0})
 
     line = _first_line(page, builder)
-    assert builder.text(line) == "## Installation Guide\n"
+    assert builder.text(line) == "Installation Guide\n"
     assert line.text_extraction_method == "surya"
 
 
@@ -261,7 +256,7 @@ def test_page_keeps_the_layer_method(engine: Loader) -> None:
     builder = _Builder(engine)
     page = builder.text_page({120: _MARKED})
 
-    builder.run({120: "## Installation Guide"}, {0})
+    builder.run({120: "Installation Guide"}, {0})
 
     assert page.text_extraction_method == "pdftext"
 
@@ -270,7 +265,7 @@ def test_rejected_reading_keeps_the_layer(engine: Loader) -> None:
     builder = _Builder(engine)
     page = builder.text_page({120: _MARKED})
 
-    model = builder.run({120: "## Insta^lation Guide"}, {0})
+    model = builder.run({120: "Insta^lation Guide"}, {0})
 
     line = _first_line(page, builder)
     assert len(model.calls) == 1
@@ -316,17 +311,17 @@ def test_line_with_character_blocks_is_read(engine: Loader) -> None:
     )
     span.add_structure(char)
 
-    model = builder.run({120: "## Installation Guide"}, {0})
+    model = builder.run({120: "Installation Guide"}, {0})
 
     assert len(model.calls) == 1
-    assert builder.text(_first_line(page, builder)) == "## Installation Guide\n"
+    assert builder.text(_first_line(page, builder)) == "Installation Guide\n"
 
 
 def test_only_marked_lines_go_to_the_model(engine: Loader) -> None:
     builder = _Builder(engine)
     builder.text_page({120: "A clean invented line", 160: _MARKED})
 
-    model = builder.run({160: "## Installation Guide"}, {0})
+    model = builder.run({160: "Installation Guide"}, {0})
 
     line_polygon = [[40, 160], [560, 160], [560, 178], [40, 178]]
     assert [call["polygons"] for call in model.calls] == [[[line_polygon]]]
@@ -375,7 +370,7 @@ def test_line_in_an_equation_is_read(engine: Loader) -> None:
     equation = builder.block(page, "Equation", (40.0, 100.0, 560.0, 200.0))
     builder.line(page, equation, 120, _MARKED)
 
-    model = builder.run({120: "## Installation Guide"}, {0})
+    model = builder.run({120: "Installation Guide"}, {0})
 
     assert len(model.calls) == 1
 
@@ -386,7 +381,7 @@ def test_one_call_for_each_token_limit(engine: Loader) -> None:
     builder.text_page({200: _MARKED})
 
     model = builder.run(
-        {120: "Step two", 160: "## Installation Guide", 200: "## Setup Guide"},
+        {120: "Step two", 160: "Installation Guide", 200: "Setup Guide"},
         {0, 1},
     )
 
@@ -401,7 +396,7 @@ def test_readings_return_to_their_lines(engine: Loader) -> None:
     second = builder.text_page({200: _MARKED})
 
     builder.run(
-        {120: "Step two", 160: "## Installation Guide", 200: "## Setup Guide"},
+        {120: "Step two", 160: "Installation Guide", 200: "Setup Guide"},
         {0, 1},
     )
 
@@ -411,4 +406,4 @@ def test_readings_return_to_their_lines(engine: Loader) -> None:
         for page in (first, second)
         for line in page.contained_blocks(builder.document, [line_type])
     ]
-    assert texts == ["Step two\n", "## Installation Guide\n", "## Setup Guide\n"]
+    assert texts == ["Step two\n", "Installation Guide\n", "Setup Guide\n"]

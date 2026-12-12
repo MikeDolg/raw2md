@@ -47,16 +47,11 @@ def _page_with_block(engine: Loader) -> tuple[Any, Any, list[Any]]:
 
 
 def _ocr(engine: Loader, page: Any, block_ids: list[Any], texts: list[str]) -> None:
-    """Run the OCR builder with a model that returns `texts`, one per id."""
+    """Run the OCR builder with a model that reads `texts`, one per id."""
     recognition = engine("surya.recognition")
     corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
     text_lines = [
-        recognition.TextLine(
-            text=text,
-            polygon=corners,
-            chars=[recognition.TextChar(text=text, polygon=corners)],
-        )
-        for text in texts
+        recognition.TextLine(text=text, polygon=corners, chars=[]) for text in texts
     ]
     result = recognition.OCRResult(text_lines=text_lines, image_bbox=[0, 0, *_PAGE])
     builder = engine("marker.builders.ocr").OcrBuilder(
@@ -70,7 +65,6 @@ def _ocr(engine: Loader, page: Any, block_ids: list[Any], texts: list[str]) -> N
         [image],
         [[corners for _ in block_ids]],
         [block_ids],
-        [["" for _ in block_ids]],
     )
 
 
