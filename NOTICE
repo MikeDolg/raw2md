@@ -371,7 +371,16 @@ of the repository holds each change with its diff.
   its width, with gaps of padding only, drops. One item then has one box,
   not two (2026-12-10). Changed file, under
   src/raw2md_engine/surya/: `layout/v4.py`.
+- A new recognition predictor reads text and formulas with Xiaomi-OCR-0
+  behind the call of the recognition predictor of the copy. It crops each
+  box or polygon and reads the crop whole: a box with the formula prompt, a
+  polygon with the text prompt. Generation is greedy with the key-value
+  cache on, at most 768 new tokens, in BF16 from compute capability 8 and
+  FP16 below it; a crop thinner than 32 px gets a white margin. The call
+  returns the raw read of each crop, and a function after the call turns
+  its Markdown and LaTeX into the tag stream of the copy (2026-12-13).
+  Added file, under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-10.
+Last change: 2026-12-13.

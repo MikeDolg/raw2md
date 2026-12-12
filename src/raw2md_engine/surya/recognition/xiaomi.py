@@ -1,0 +1,299 @@
+"""Text and formula reading with Xiaomi-OCR-0, a vision-language model.
+
+`XiaomiRecognitionPredictor` reads the polygons or the boxes of page images.
+It crops each one and reads the crop whole with the prompt of its task: boxes
+take the formula prompt, polygons take the text prompt. It returns the raw
+text of the model, one `TextLine` per crop, so that a record of the model
+dictionary holds the model output itself. `to_tag_stream` then turns that
+Markdown with LaTeX into the tag stream of surya: `<math>`, `<b>`, `<br>`, and
+one character per text character, each with the box of its crop.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from raw2md_engine.surya.recognition.schema import OCRResult, TextChar, TextLine
+from raw2md_engine.surya.recognition.util import (
+    clean_math_tags,
+    filter_blacklist_tags,
+    unwrap_math,
+)
+
+# The checkpoint folder under the weights folder of the engine.
+CHECKPOINT = "text_recognition/xiaomi-ocr-0-2026_10_29"
+
+TEXT_TASK = "text"
+FORMULA_TASK = "formula"
+PROMPTS = {
+    TEXT_TASK: "Extract the text in the image.",
+    FORMULA_TASK: (
+        "Identify the formula in the image and represent it using LATEX format."
+    ),
+}
+# A smaller limit of the caller holds, such as the limit of a short line.
+MAX_NEW_TOKENS = 768
+# The vision encoder merges 2 x 2 patches of 16 px; a thinner crop gets a
+# white margin up to one merged patch.
+MIN_SIDE = 32
+DEFAULT_BATCH_SIZE = 4
+
+_DELIMITED_MATH = re.compile(
+    r"\\\[(?P<d1>.+?)\\\]|\$\$(?P<d2>.+?)\$\$|\\\((?P<i1>.+?)\\\)"
+    r"|(?<![\\$])\$(?P<i2>[^\s$](?:[^$\n]*[^\s$\\])?)\$(?!\$)",
+    re.DOTALL,
+)
+_HEADING_MARK = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
+_BOLD = re.compile(r"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*")
+_TAG = re.compile(r"(<math display=\"block\">|<math>|</math>|<b>|</b>|<br>)")
+
+
+def dtype_name(device: str, capability: tuple[int, int] | None) -> str:
+    """The precision of the model: BF16 needs compute capability 8 or more."""
+    if not device.startswith("cuda") or capability is None:
+        return "float32"
+    return "bfloat16" if capability[0] >= 8 else "float16"
+
+
+def vlm_to_html(text: str, task: str) -> str:
+    """The model output as surya tags: math spans, bold, and line breaks.
+
+    A formula read without delimiters is one display formula.
+    """
+    text = text.strip()
+    if task == FORMULA_TASK and not _DELIMITED_MATH.search(text):
+        return f'<math display="block">{text}</math>' if text else ""
+    parts: list[str] = []
+    last = 0
+    for match in _DELIMITED_MATH.finditer(text):
+        parts.append(_prose_to_html(text[last : match.start()]))
+        display = match.group("d1") or match.group("d2")
+        if display is not None:
+            parts.append(f'<math display="block">{display.strip()}</math>')
+        else:
+            inline = match.group("i1") or match.group("i2")
+            parts.append(f"<math>{inline.strip()}</math>")
+        last = match.end()
+    parts.append(_prose_to_html(text[last:]))
+    return "".join(parts)
+
+
+def _prose_to_html(text: str) -> str:
+    text = _HEADING_MARK.sub("", text)
+    text = _BOLD.sub(r"<b>\1</b>", text)
+    return text.replace("\r\n", "\n").replace("\n", "<br>")
+
+
+def html_to_chars(html: str, polygon: list[list[float]]) -> list[TextChar]:
+    """One `TextChar` per tag and per character; each carries the crop box."""
+    chars = []
+    for piece in _TAG.split(html):
+        if not piece:
+            continue
+        if _TAG.fullmatch(piece):
+            chars.append(
+                TextChar(
+                    text=piece, polygon=_copy(polygon), confidence=1, bbox_valid=False
+                )
+            )
+            continue
+        chars.extend(
+            TextChar(text=char, polygon=_copy(polygon), confidence=1, bbox_valid=True)
+            for char in piece
+        )
+    return chars
+
+
+def _copy(polygon: list[list[float]]) -> list[list[float]]:
+    # A box edit of the engine changes a polygon in place.
+    return [list(point) for point in polygon]
+
+
+def to_tag_stream(
+    results: list[OCRResult], task: str, filter_tag_list: list[str] | None = None
+) -> list[OCRResult]:
+    """The raw reads of the predictor as the tag stream of surya.
+
+    `task` is the task of the call that gave the reads; `filter_tag_list`
+    names the tags to drop, as for the surya recognizer.
+    """
+    return [
+        OCRResult(
+            text_lines=[
+                _tag_line(line, task, filter_tag_list) for line in result.text_lines
+            ],
+            image_bbox=result.image_bbox,
+        )
+        for result in results
+    ]
+
+
+def _tag_line(line: TextLine, task: str, filter_tag_list: list[str] | None) -> TextLine:
+    chars = html_to_chars(vlm_to_html(line.text, task), line.polygon)
+    chars = filter_blacklist_tags(chars, filter_tag_list)
+    text = clean_math_tags(unwrap_math("".join(char.text for char in chars)))
+    return TextLine(
+        text=text,
+        polygon=_copy(line.polygon),
+        chars=chars,
+        confidence=1,
+        original_text_good=False,
+    )
+
+
+def crop(
+    image: Image.Image, polygon: list[list[float]]
+) -> tuple[Image.Image, list[list[float]]]:
+    """The crop of the box around `polygon`, and that box in image pixels."""
+    xs = [point[0] for point in polygon]
+    ys = [point[1] for point in polygon]
+    x0 = min(max(0, int(min(xs))), image.width - 1)
+    y0 = min(max(0, int(min(ys))), image.height - 1)
+    x1 = min(image.width, max(int(max(xs)), x0 + 1))
+    y1 = min(image.height, max(int(max(ys)), y0 + 1))
+    piece = image.crop((x0, y0, x1, y1))
+    if piece.width < MIN_SIDE or piece.height < MIN_SIDE:
+        padded = Image.new(
+            "RGB", (max(piece.width, MIN_SIDE), max(piece.height, MIN_SIDE)), "white"
+        )
+        padded.paste(piece, (0, 0))
+        piece = padded
+    box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    return piece, box
+
+
+class XiaomiRecognitionPredictor:
+    """Reads the crops of the engine with one vision-language model.
+
+    The call returns the raw read of each crop as the text of its `TextLine`,
+    with no characters; `to_tag_stream` gives the lines that the engine uses.
+    Generation is greedy with the key-value cache on, which the configuration
+    of the model turns off.
+    """
+
+    def __init__(self, model: Any, processor: Any, device: str):
+        self.model = model
+        self.processor = processor
+        self.device = device
+        self.disable_tqdm = True
+
+    @classmethod
+    def load(
+        cls, device: str | None = None, dtype: Any = None
+    ) -> XiaomiRecognitionPredictor:
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        from raw2md_engine.surya.settings import settings
+
+        if settings.MODEL_DIR is None:
+            raise RuntimeError("the folder of the engine weights is not set")
+        path = Path(settings.MODEL_DIR) / CHECKPOINT
+        device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        if dtype is None:
+            capability = (
+                torch.cuda.get_device_capability(device)
+                if device.startswith("cuda")
+                else None
+            )
+            dtype = getattr(torch, dtype_name(device, capability))
+        processor = AutoProcessor.from_pretrained(path)
+        processor.tokenizer.padding_side = "left"
+        model = AutoModelForImageTextToText.from_pretrained(path, dtype=dtype)
+        return cls(model.to(device).eval(), processor, device)
+
+    def __call__(
+        self,
+        images: list[Image.Image],
+        bboxes: list[list[list[float]]] | None = None,
+        polygons: list[list[list[list[float]]]] | None = None,
+        recognition_batch_size: int | None = None,
+        max_tokens: int | None = None,
+    ) -> list[OCRResult]:
+        """One `OCRResult` per image, one raw `TextLine` per box or polygon."""
+        task = FORMULA_TASK if bboxes is not None else TEXT_TASK
+        if bboxes is not None:
+            polygons = [
+                [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] for b in page]
+                for page in bboxes
+            ]
+        if polygons is None:
+            raise ValueError("the predictor reads given boxes or polygons")
+        images = [image.convert("RGB") for image in images]
+        limit = min(max_tokens or MAX_NEW_TOKENS, MAX_NEW_TOKENS)
+
+        pieces: list[Image.Image] = []
+        boxes: list[list[list[list[float]]]] = []
+        for image, page_polygons in zip(images, polygons, strict=True):
+            page_boxes = []
+            for polygon in page_polygons:
+                piece, box = crop(image, polygon)
+                pieces.append(piece)
+                page_boxes.append(box)
+            boxes.append(page_boxes)
+
+        reads = iter(
+            self._read(
+                pieces, task, limit, recognition_batch_size or DEFAULT_BATCH_SIZE
+            )
+        )
+        return [
+            OCRResult(
+                text_lines=[
+                    TextLine(
+                        text=next(reads),
+                        polygon=box,
+                        chars=[],
+                        confidence=1,
+                        original_text_good=False,
+                    )
+                    for box in page_boxes
+                ],
+                image_bbox=[0, 0, image.size[0], image.size[1]],
+            )
+            for image, page_boxes in zip(images, boxes, strict=True)
+        ]
+
+    def _read(
+        self, pieces: list[Image.Image], task: str, limit: int, batch_size: int
+    ) -> list[str]:
+        import torch
+
+        order = sorted(
+            range(len(pieces)), key=lambda i: pieces[i].width * pieces[i].height
+        )
+        texts = [""] * len(pieces)
+        for start in range(0, len(order), batch_size):
+            part = order[start : start + batch_size]
+            messages = [
+                [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "image", "image": pieces[i]},
+                            {"type": "text", "text": PROMPTS[task]},
+                        ],
+                    }
+                ]
+                for i in part
+            ]
+            inputs = self.processor.apply_chat_template(
+                messages,
+                add_generation_prompt=True,
+                tokenize=True,
+                return_dict=True,
+                return_tensors="pt",
+                processor_kwargs={"padding": True},
+            ).to(self.device)
+            with torch.inference_mode():
+                out = self.model.generate(
+                    **inputs, max_new_tokens=limit, do_sample=False, use_cache=True
+                )
+            new = out[:, inputs["input_ids"].shape[-1] :]
+            for i, row in zip(part, new, strict=True):
+                texts[i] = self.processor.decode(row, skip_special_tokens=True)
+        return texts

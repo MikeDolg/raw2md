@@ -1,0 +1,362 @@
+"""The Xiaomi-OCR-0 predictor: prompts, crops, generation, and the tag stream."""
+
+from __future__ import annotations
+
+import contextlib
+import sys
+import types
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from ._helpers import Loader
+
+_PROMPT_LENGTH = 3
+
+
+@pytest.fixture
+def xiaomi(engine: Loader) -> types.ModuleType:
+    return engine("surya.recognition.xiaomi")
+
+
+@pytest.fixture
+def fake_torch(engine: Loader) -> Iterator[None]:
+    # Not monkeypatch: its undo would run after `engine` restores the real
+    # torch and remove it.
+    torch = types.ModuleType("torch")
+    torch.inference_mode = contextlib.nullcontext  # type: ignore[attr-defined]
+    sys.modules["torch"] = torch
+    try:
+        yield
+    finally:
+        del sys.modules["torch"]
+
+
+class _Inputs(dict[str, Any]):
+    devices: list[str]
+
+    def to(self, device: str) -> _Inputs:
+        self.devices.append(device)
+        return self
+
+
+@dataclass
+class _Processor:
+    """Gives each message one id; the read of an id names its crop size."""
+
+    batches: list[list[tuple[str, tuple[int, int]]]] = field(default_factory=list)
+    crops: list[Image.Image] = field(default_factory=list)
+    devices: list[str] = field(default_factory=list)
+
+    def apply_chat_template(self, messages: list[Any], **options: Any) -> _Inputs:
+        assert options == {
+            "add_generation_prompt": True,
+            "tokenize": True,
+            "return_dict": True,
+            "return_tensors": "pt",
+            "processor_kwargs": {"padding": True},
+        }
+        batch = []
+        ids = []
+        for message in messages:
+            (turn,) = message
+            assert turn["role"] == "user"
+            image, prompt = turn["content"]
+            assert image["type"] == "image"
+            assert prompt["type"] == "text"
+            batch.append((prompt["text"], image["image"].size))
+            ids.append([0, 0, len(self.crops)])
+            self.crops.append(image["image"])
+        self.batches.append(batch)
+        inputs = _Inputs(input_ids=np.array(ids))
+        inputs.devices = self.devices
+        return inputs
+
+    def decode(self, row: Any, skip_special_tokens: bool) -> str:
+        assert skip_special_tokens
+        width, height = self.crops[int(row[0])].size
+        return f"{width}x{height}"
+
+
+@dataclass
+class _Model:
+    """Echoes the id of each message as its one new token."""
+
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def generate(self, input_ids: Any, **options: Any) -> Any:
+        self.calls.append(options)
+        return np.concatenate([input_ids, input_ids[:, -1:]], axis=1)
+
+
+def _predictor(xiaomi: types.ModuleType) -> tuple[Any, _Model, _Processor]:
+    model, processor = _Model(), _Processor()
+    return xiaomi.XiaomiRecognitionPredictor(model, processor, "cpu"), model, processor
+
+
+def _box(x0: int, y0: int, x1: int, y1: int) -> list[list[int]]:
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def test_polygons_take_the_text_prompt(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    predictor, _model, processor = _predictor(xiaomi)
+    page = Image.new("RGB", (400, 300), "white")
+
+    predictor([page], polygons=[[_box(10, 10, 210, 60)]])
+
+    assert processor.batches == [[(xiaomi.PROMPTS["text"], (200, 50))]]
+    assert processor.devices == ["cpu"]
+
+
+def test_boxes_take_the_formula_prompt(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    predictor, _model, processor = _predictor(xiaomi)
+    page = Image.new("RGB", (400, 300), "white")
+
+    predictor([page], bboxes=[[[10.0, 20.0, 110.0, 70.0]]])
+
+    assert processor.batches == [[(xiaomi.PROMPTS["formula"], (100, 50))]]
+
+
+def test_reads_keep_the_order_of_the_polygons(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    predictor, _model, processor = _predictor(xiaomi)
+    pages = [Image.new("L", (400, 300), "white"), Image.new("RGB", (500, 600))]
+    polygons = [
+        [_box(0, 0, 300, 100), _box(0, 100, 50, 140)],
+        [_box(10, 10, 110, 60)],
+    ]
+
+    results = predictor(pages, polygons=polygons, recognition_batch_size=2)
+
+    assert [[line.text for line in result.text_lines] for result in results] == [
+        ["300x100", "50x40"],
+        ["100x50"],
+    ]
+    assert [result.image_bbox for result in results] == [
+        [0, 0, 400, 300],
+        [0, 0, 500, 600],
+    ]
+    line = results[0].text_lines[1]
+    assert line.polygon == _box(0, 100, 50, 140)
+    assert line.chars == []
+    # The smallest crops go first, two to a batch.
+    assert [[size for _, size in batch] for batch in processor.batches] == [
+        [(50, 40), (100, 50)],
+        [(300, 100)],
+    ]
+
+
+def test_batch_size_defaults_to_four(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    predictor, _model, processor = _predictor(xiaomi)
+    page = Image.new("RGB", (400, 300), "white")
+    polygons = [[_box(0, 10 * i, 100 + i, 10 * i + 40) for i in range(6)]]
+
+    predictor([page], polygons=polygons)
+
+    assert [len(batch) for batch in processor.batches] == [4, 2]
+
+
+@pytest.mark.parametrize(("max_tokens", "limit"), [(None, 768), (2048, 768), (40, 40)])
+def test_generation_is_greedy_with_cache_and_a_token_limit(
+    xiaomi: types.ModuleType, fake_torch: None, max_tokens: int | None, limit: int
+) -> None:
+    predictor, model, _processor = _predictor(xiaomi)
+    page = Image.new("RGB", (400, 300), "white")
+
+    predictor([page], polygons=[[_box(0, 0, 100, 50)]], max_tokens=max_tokens)
+
+    assert model.calls == [
+        {"max_new_tokens": limit, "do_sample": False, "use_cache": True}
+    ]
+
+
+def test_no_polygons_reads_nothing(xiaomi: types.ModuleType, fake_torch: None) -> None:
+    predictor, model, _processor = _predictor(xiaomi)
+    page = Image.new("RGB", (400, 300), "white")
+
+    results = predictor([page], polygons=[[]])
+
+    assert results[0].text_lines == []
+    assert model.calls == []
+
+
+def test_call_without_boxes_is_an_error(xiaomi: types.ModuleType) -> None:
+    predictor, _model, _processor = _predictor(xiaomi)
+    with pytest.raises(ValueError, match="boxes or polygons"):
+        predictor([Image.new("RGB", (40, 40))])
+
+
+def test_thin_crop_gets_a_white_margin(xiaomi: types.ModuleType) -> None:
+    page = Image.new("RGB", (400, 300), "black")
+
+    piece, box = xiaomi.crop(page, _box(10, 10, 110, 22))
+
+    assert piece.size == (100, 32)
+    assert piece.getpixel((5, 5)) == (0, 0, 0)
+    assert piece.getpixel((5, 20)) == (255, 255, 255)
+    assert box == _box(10, 10, 110, 22)
+
+
+def test_crop_stays_inside_the_image(xiaomi: types.ModuleType) -> None:
+    page = Image.new("RGB", (400, 300), "white")
+
+    piece, box = xiaomi.crop(page, _box(-20, 250, 450, 330))
+
+    assert piece.size == (400, 50)
+    assert box == _box(0, 250, 400, 300)
+
+
+def test_crop_outside_the_image_keeps_one_pixel(xiaomi: types.ModuleType) -> None:
+    page = Image.new("RGB", (400, 300), "white")
+
+    _piece, box = xiaomi.crop(page, _box(500, 10, 520, 40))
+
+    assert box == _box(399, 10, 400, 40)
+
+
+@pytest.mark.parametrize(
+    ("device", "capability", "name"),
+    [
+        ("cpu", None, "float32"),
+        ("cuda", (7, 5), "float16"),
+        ("cuda:1", (8, 6), "bfloat16"),
+        ("cuda", (9, 0), "bfloat16"),
+    ],
+)
+def test_precision_follows_compute_capability(
+    xiaomi: types.ModuleType,
+    device: str,
+    capability: tuple[int, int] | None,
+    name: str,
+) -> None:
+    assert xiaomi.dtype_name(device, capability) == name
+
+
+@pytest.mark.parametrize(
+    ("read", "task", "html"),
+    [
+        ("E = mc^2", "formula", '<math display="block">E = mc^2</math>'),
+        ("$$a+b$$", "formula", '<math display="block">a+b</math>'),
+        ("Sum \\[ a+b \\] end", "text", 'Sum <math display="block">a+b</math> end'),
+        (
+            "Let $x+1$ and \\(y^2\\).",
+            "text",
+            "Let <math>x+1</math> and <math>y^2</math>.",
+        ),
+        ("## Setup\nPress **Start** now", "text", "Setup<br>Press <b>Start</b> now"),
+        ("Cost $5 and $6", "text", "Cost $5 and $6"),
+        ("  ", "formula", ""),
+        ("plain words", "text", "plain words"),
+    ],
+)
+def test_model_output_becomes_surya_tags(
+    xiaomi: types.ModuleType, read: str, task: str, html: str
+) -> None:
+    assert xiaomi.vlm_to_html(read, task) == html
+
+
+def _raw(engine: Loader, *reads: str) -> Any:
+    schema = engine("surya.recognition.schema")
+    lines = [
+        schema.TextLine(text=read, polygon=_box(5, 5, 85, 45), chars=[], confidence=1)
+        for read in reads
+    ]
+    return schema.OCRResult(text_lines=lines, image_bbox=[0, 0, 100, 50])
+
+
+def test_tag_stream_gives_one_char_per_character_and_tag(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    raw = _raw(engine, "A **b**\n$x^2$")
+
+    (result,) = xiaomi.to_tag_stream([raw], "text")
+
+    (line,) = result.text_lines
+    assert line.text == "A <b>b</b><br><math>x^2</math>"
+    assert [char.text for char in line.chars] == [
+        "A",
+        " ",
+        "<b>",
+        "b",
+        "</b>",
+        "<br>",
+        "<math>",
+        "x",
+        "^",
+        "2",
+        "</math>",
+    ]
+    assert [char.bbox_valid for char in line.chars] == [
+        True,
+        True,
+        False,
+        True,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert {tuple(map(tuple, char.polygon)) for char in line.chars} == {
+        ((5, 5), (85, 5), (85, 45), (5, 45))
+    }
+    assert line.polygon == _box(5, 5, 85, 45)
+    assert result.image_bbox == [0, 0, 100, 50]
+
+
+def test_tag_stream_chars_own_their_boxes(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    (result,) = xiaomi.to_tag_stream([_raw(engine, "ab")], "text")
+
+    first, second = result.text_lines[0].chars
+    first.polygon[0][0] = 0
+
+    assert second.polygon[0][0] == 5
+    assert result.text_lines[0].polygon[0][0] == 5
+
+
+def test_tag_stream_reads_a_bare_formula_as_display_math(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    raw = _raw(engine, "\\frac{a}{b}", "x")
+
+    (result,) = xiaomi.to_tag_stream([raw], "formula")
+
+    assert [line.text for line in result.text_lines] == [
+        '<math display="block">\\frac{a}{b}</math>',
+        '<math display="block">x</math>',
+    ]
+
+
+def test_tag_stream_unwraps_a_short_inline_read_without_math(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    raw = _raw(engine, "$x$", "$x+1$")
+
+    (result,) = xiaomi.to_tag_stream([raw], "text")
+
+    assert [line.text for line in result.text_lines] == ["x", "<math>x+1</math>"]
+
+
+def test_tag_stream_drops_the_filtered_tags(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    raw = _raw(engine, "**12**\nkg")
+
+    (result,) = xiaomi.to_tag_stream([raw], "text", filter_tag_list=["b"])
+
+    assert result.text_lines[0].text == "12<br>kg"
