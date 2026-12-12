@@ -217,6 +217,16 @@ def test_crop_stays_inside_the_image(xiaomi: types.ModuleType) -> None:
     assert box == _box(0, 250, 400, 300)
 
 
+def test_crop_whitens_outside_a_slanted_polygon(xiaomi: types.ModuleType) -> None:
+    page = Image.new("RGB", (100, 100), "black")
+
+    piece, box = xiaomi.crop(page, [[10, 10], [90, 10], [90, 50], [10, 90]])
+
+    assert box == _box(10, 10, 90, 90)
+    assert piece.getpixel((5, 5)) == (0, 0, 0)
+    assert piece.getpixel((75, 70)) == (255, 255, 255)
+
+
 def test_crop_outside_the_image_keeps_one_pixel(xiaomi: types.ModuleType) -> None:
     page = Image.new("RGB", (400, 300), "white")
 
@@ -256,6 +266,7 @@ def test_precision_follows_compute_capability(
         ),
         ("## Setup\nPress **Start** now", "text", "Setup<br>Press <b>Start</b> now"),
         ("Cost $5 and $6", "text", "Cost $5 and $6"),
+        ("**Use $x+1$ here**", "text", "<b>Use <math>x+1</math> here</b>"),
         ("  ", "formula", ""),
         ("plain words", "text", "plain words"),
     ],

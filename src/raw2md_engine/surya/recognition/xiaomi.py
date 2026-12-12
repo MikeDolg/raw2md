@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from raw2md_engine.surya.recognition.schema import OCRResult, TextChar, TextLine
 from raw2md_engine.surya.recognition.util import (
@@ -67,6 +67,8 @@ def vlm_to_html(text: str, task: str) -> str:
     text = text.strip()
     if task == FORMULA_TASK and not _DELIMITED_MATH.search(text):
         return f'<math display="block">{text}</math>' if text else ""
+    # Bold goes first: its markers may enclose a math span.
+    text = _BOLD.sub(r"<b>\1</b>", text)
     parts: list[str] = []
     last = 0
     for match in _DELIMITED_MATH.finditer(text):
@@ -84,7 +86,6 @@ def vlm_to_html(text: str, task: str) -> str:
 
 def _prose_to_html(text: str) -> str:
     text = _HEADING_MARK.sub("", text)
-    text = _BOLD.sub(r"<b>\1</b>", text)
     return text.replace("\r\n", "\n").replace("\n", "<br>")
 
 
@@ -154,7 +155,7 @@ def crop(
     y0 = min(max(0, int(min(ys))), image.height - 1)
     x1 = min(image.width, max(int(max(xs)), x0 + 1))
     y1 = min(image.height, max(int(max(ys)), y0 + 1))
-    piece = image.crop((x0, y0, x1, y1))
+    piece = _white_outside(image.crop((x0, y0, x1, y1)), polygon, x0, y0)
     if piece.width < MIN_SIDE or piece.height < MIN_SIDE:
         padded = Image.new(
             "RGB", (max(piece.width, MIN_SIDE), max(piece.height, MIN_SIDE)), "white"
@@ -163,6 +164,19 @@ def crop(
         piece = padded
     box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     return piece, box
+
+
+def _white_outside(
+    piece: Image.Image, polygon: list[list[float]], x0: int, y0: int
+) -> Image.Image:
+    """Whiten what lies outside a slanted polygon, so a neighbor line stays out."""
+    if len({p[0] for p in polygon}) <= 2 and len({p[1] for p in polygon}) <= 2:
+        return piece
+    mask = Image.new("L", piece.size, 0)
+    ImageDraw.Draw(mask).polygon([(p[0] - x0, p[1] - y0) for p in polygon], fill=255)
+    out = Image.new("RGB", piece.size, "white")
+    out.paste(piece, mask=mask)
+    return out
 
 
 class XiaomiRecognitionPredictor:
@@ -192,7 +206,7 @@ class XiaomiRecognitionPredictor:
         if settings.MODEL_DIR is None:
             raise RuntimeError("the folder of the engine weights is not set")
         path = Path(settings.MODEL_DIR) / CHECKPOINT
-        device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        device = device or settings.TORCH_DEVICE_MODEL
         if dtype is None:
             capability = (
                 torch.cuda.get_device_capability(device)
@@ -222,7 +236,9 @@ class XiaomiRecognitionPredictor:
             ]
         if polygons is None:
             raise ValueError("the predictor reads given boxes or polygons")
-        images = [image.convert("RGB") for image in images]
+        images = [
+            image if image.mode == "RGB" else image.convert("RGB") for image in images
+        ]
         limit = min(max_tokens or MAX_NEW_TOKENS, MAX_NEW_TOKENS)
 
         pieces: list[Image.Image] = []
