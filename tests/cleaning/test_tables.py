@@ -250,6 +250,38 @@ def test_a_delimiterless_block_with_a_math_pipe_is_left_alone() -> None:
     assert clean_in_place(text) == text
 
 
+# A display formula written over lines of its own whose rows carry a modulus:
+# two rows of three cells each, read line by line.
+_MULTILINE_DISPLAY = (
+    "Intro paragraph.\n\n"
+    "$$\\begin{array}{rl}\n"
+    "1.1. & y = \\ln | x | + c \\\\\n"
+    "& = \\ln | t | - c\n"
+    "\\end{array}$$\n"
+)
+
+
+def test_rows_of_a_multiline_display_formula_get_no_delimiter() -> None:
+    assert clean_in_place(_MULTILINE_DISPLAY) == _MULTILINE_DISPLAY
+
+
+def test_rows_below_a_multiline_display_formula_are_still_mended() -> None:
+    text = (
+        "Intro paragraph.\n\n"
+        "$$\\begin{array}{l}\n"
+        "a + b \\\\\n"
+        "\\end{array}$$\n"
+        "| 1 | 2 |\n"
+        "| 3 | 4 |\n"
+    )
+    assert clean_in_place(text).split("\n")[-4:] == [
+        "| 1 | 2 |",
+        "|---|---|",
+        "| 3 | 4 |",
+        "",
+    ]
+
+
 def test_list_items_holding_pipes_are_not_made_a_table() -> None:
     text = (
         "Intro paragraph.\n\n"

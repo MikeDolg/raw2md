@@ -21,7 +21,7 @@ from itertools import pairwise
 
 from raw2md.cleaning.headings import contents_zones
 from raw2md.cleaning.math import unescape_math_pipes
-from raw2md.cleaning.segments import LIST_MARKER_RE
+from raw2md.cleaning.segments import LIST_MARKER_RE, display_block_lines
 from raw2md.keywords import Keywords
 from raw2md.mdtext.lines import ATX_HEADING_RE, is_table_separator
 from raw2md.mdtext.links import mask_addresses
@@ -1753,9 +1753,12 @@ def mend_pipe_block_missing_delimiter(seg_list: list[Segment]) -> list[Segment]:
     `_DELIMITERLESS_MIN_WIDTH` columns. Where the table above declares this
     width, the block joins it, and page marks move below. Otherwise the first
     row becomes the header over a plain delimiter. A cell edge inside math
-    refuses the block.
+    refuses the block, and so does a row of a display formula written over
+    lines of its own: an `array` row with a modulus `| x |` splits into
+    cells like a table row.
     """
     out: list[Segment] = []
+    in_display = display_block_lines(seg_list)
     count = len(seg_list)
     idx = 0
     while idx < count:
@@ -1764,7 +1767,7 @@ def mend_pipe_block_missing_delimiter(seg_list: list[Segment]) -> list[Segment]:
             out.extend(seg_list[idx:table_end])
             idx = table_end
             continue
-        block = _delimiterless_block(seg_list, idx)
+        block = _delimiterless_block(seg_list, idx, in_display)
         if block is None:
             out.append(seg_list[idx])
             idx += 1
@@ -1799,7 +1802,7 @@ def _pass_through_table_end(seg_list: list[Segment], idx: int) -> int | None:
 
 
 def _delimiterless_block(
-    seg_list: list[Segment], idx: int
+    seg_list: list[Segment], idx: int, in_display: list[bool]
 ) -> tuple[int, list[int], list[Segment]] | None:
     """`(block end, row indices, page marks)` of a delimiter-less block at `idx`.
 
@@ -1843,7 +1846,7 @@ def _delimiterless_block(
         len(table_cells(seg_list[row][0])) != width for row in rows[1:]
     ):
         return None
-    if any(_cell_edge_inside_math(seg_list[row][0]) for row in rows):
+    if any(in_display[row] or _cell_edge_inside_math(seg_list[row][0]) for row in rows):
         return None
     if any(LIST_MARKER_RE.match(seg_list[row][0].lstrip()) for row in rows):
         return None

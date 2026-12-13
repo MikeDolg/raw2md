@@ -134,6 +134,15 @@ def test_a_pipe_block_an_edit_wrote_joins_the_table_above_it() -> None:
     assert result.mended == 1
 
 
+def test_rows_of_a_display_formula_an_edit_wrote_get_no_delimiter_row() -> None:
+    body = "$$\\begin{array}{rl}\nu = | a | + b \\\\\n& = | c | - d\n\\end{array}$$\n"
+
+    result = accept(body, TouchedLines(edited=frozenset({1, 2})))
+
+    assert result.body == body
+    assert result.mended == 0
+
+
 def test_a_delimiterless_block_no_edit_touched_is_left_alone() -> None:
     body = "| A | 3.5 |\n| B | 4.0 |\n\nThe seal is measured cold.\n"
 
