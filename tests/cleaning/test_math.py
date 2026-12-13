@@ -524,6 +524,28 @@ def test_plain_tex_equation_number_becomes_a_tag() -> None:
     assert clean_in_place(r"$$a = b \eqno(43)$$" + "\n") == r"$$a = b \tag{43}$$" + "\n"
 
 
+def test_a_bracketed_plain_tex_mark_becomes_a_starred_tag_in_math_mode() -> None:
+    text = r"$$a = b. \eqno[\mathrm{See}\ 12.3_{a}]$$" + "\n"
+    expected = r"$$a = b. \tag*{\([\mathrm{See}\ 12.3_{a}]\)}$$" + "\n"
+    assert clean_in_place(text) == expected
+    assert is_valid_math(math_span_content(expected.strip()))
+
+
+def test_a_bracketed_mark_with_nested_brackets_is_taken_whole() -> None:
+    text = r"$$a = b \eqno[x_{[1]}]$$" + "\n"
+    assert clean_in_place(text) == r"$$a = b \tag*{\([x_{[1]}]\)}$$" + "\n"
+
+
+def test_a_bracketed_mark_before_more_formula_is_left_alone() -> None:
+    text = r"$$a = b \eqno[1] + c$$" + "\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_bracketed_mark_beside_a_tag_is_left_alone() -> None:
+    text = r"$$a \tag{2} = b \eqno[1]$$" + "\n"
+    assert clean_in_place(text) == text
+
+
 # ---- a display formula cut across spans ---------------------------------------
 
 
@@ -969,6 +991,76 @@ def test_a_tail_that_states_no_number_keeps_every_character_it_has() -> None:
 def test_a_tail_beside_an_already_tagged_block_takes_its_own_line() -> None:
     text = "$$a = b \\tag{10}$$ (11)\n"
     assert clean_in_place(text) == "$$a = b \\tag{10}$$\n\n(11)\n"
+
+
+# ---- a number read at the formula's head ---------------------------------------
+
+
+def test_a_head_equation_number_becomes_the_tag() -> None:
+    text = "Text.\n\n$$(3)\\quad a = b + c.$$\n\nMore text.\n"
+    assert clean_in_place(text) == "Text.\n\n$$a = b + c. \\tag{3}$$\n\nMore text.\n"
+
+
+def test_a_spaced_qquad_head_number_with_a_letter_becomes_the_tag() -> None:
+    text = "$$( 2.4b ) \\qquad a = b$$\n"
+    assert clean_in_place(text) == "$$a = b \\tag{2.4b}$$\n"
+
+
+def test_a_head_number_with_a_closing_dot_becomes_the_tag() -> None:
+    assert clean_in_place("$$(12.) \\quad a = b$$\n") == "$$a = b \\tag{12}$$\n"
+
+
+def test_a_head_number_of_a_multiline_block_tags_its_last_line() -> None:
+    text = "$$\n(5)\\quad a = b\n$$\n"
+    assert clean_in_place(text) == "$$\na = b \\tag{5}\n$$\n"
+
+
+def test_a_head_number_of_a_tagged_block_goes_above_it() -> None:
+    text = "Text.\n\n$$(4)\\quad a = b \\tag{7}$$\n"
+    assert clean_in_place(text) == "Text.\n\n(4)\n$$a = b \\tag{7}$$\n"
+
+
+def test_a_head_number_beside_a_tail_number_goes_above_the_block() -> None:
+    text = "$$(4)\\quad a = b \\quad (7)$$\n"
+    assert clean_in_place(text) == "(4)\n$$a = b \\tag{7}$$\n"
+
+
+def test_a_head_entry_number_goes_on_a_line_above_the_block() -> None:
+    text = "Text.\n\n$$12.3. \\quad a = b.$$\n\n$$14.\\quad c = d.$$\n"
+    expected = "Text.\n\n12.3.\n$$a = b.$$\n\n14.\n$$c = d.$$\n"
+    assert clean_in_place(text) == expected
+
+
+def test_an_indented_block_keeps_its_indent_under_the_entry_number() -> None:
+    text = "- item\n\n  $$12.3.\\quad a = b$$\n"
+    assert clean_in_place(text) == "- item\n\n  12.3.\n  $$a = b$$\n"
+
+
+def test_a_head_number_without_a_quad_stays_formula() -> None:
+    # Without the spacer, `(2) x` can be a product.
+    text = "$$(2) x = y$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_an_enumeration_inside_the_formula_is_left_alone() -> None:
+    text = "$$2) \\quad s = 1; \\quad 3) t = 2.$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_head_number_of_a_span_in_prose_is_left_alone() -> None:
+    text = "Text $$(3)\\quad a = b$$ more.\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_lone_head_number_is_left_alone() -> None:
+    text = "$$(3)\\quad$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_head_number_moves_are_idempotent() -> None:
+    text = "Text.\n\n$$(4)\\quad a = b \\tag{7}$$\n\n$$12.3.\\quad c = d$$\n"
+    once = clean(text)
+    assert clean(once) == once
 
 
 def test_a_span_embedded_in_prose_keeps_the_text_behind_it() -> None:

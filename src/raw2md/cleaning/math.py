@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 
 from raw2md.cleaning.segments import LIST_ITEM_RE, is_blank_at
 from raw2md.mdtext.formulas import (
@@ -257,8 +258,17 @@ _RELATION_RE = re.compile(
 _PARAGRAPH_FORMULA_MIN = 16
 
 # A `\tag{}` anywhere, and one at the very end: both say the equation is closed.
-_TAG_RE = re.compile(r"\\tag\{")
-_TAG_TAIL_RE = re.compile(r"[ \t]*\\tag\{[^{}]*\}[ \t]*$")
+# The starred form, which prints its mark without parentheses, counts too.
+_TAG_RE = re.compile(r"\\tag\*?\{")
+_TAG_TAIL_RE = re.compile(r"[ \t]*\\tag\*?\{[^{}]*\}[ \t]*$")
+
+# The number a recognizer reads at the head of a display formula, held off by
+# a quad: an equation number (`(12b)`, `(12.)`) or an entry number (`64.2.`)
+# of a page that prints it on the left.
+_HEAD_NUMBER_RE = re.compile(
+    rf"(?P<lead>\s*)(?P<head>\([ \t]*(?P<number>{_NUMBERING})\.?[ \t]*\)"
+    r"|\d+(?:\.\d+)*\.)[ \t]*\\q?quad(?![A-Za-z])[ \t]*"
+)
 
 # A LaTeX command at the head of a span's content and at its tail -- the two
 # positions a seam puts an operator in.
@@ -333,6 +343,11 @@ _NULL_LEFT = "\\left."
 # What plain TeX writes an equation number with, and what KaTeX understands
 # instead: the same number in the same place, in a command a browser renders.
 _EQNO_RE = re.compile(r"[ \t]*\\eqno[ \t]*\(([^()]*)\)")
+
+# A bracketed mark in the same place, such as a cross-reference. Plain TeX sets
+# it in math mode, so it keeps math mode inside the starred tag, which adds no
+# parentheses of its own.
+_EQNO_BRACKET_RE = re.compile(r"[ \t]*\\eqno[ \t]*\[")
 
 # A straight double quote standing for a double prime, in two shapes: after a
 # single-letter symbol or a command (`t"`, `\alpha"`), and opening a
@@ -1249,12 +1264,14 @@ def tag_equation_numbers(seg_list: list[Segment]) -> list[Segment]:
     the remainder of an opening-mark line stays a paragraph. A block already
     tagged takes no second number. A mark counts only on the line directly
     under the block; a number also as a paragraph of its own that no display
-    follows, and a condition across blank lines too. Runs per run of plain lines.
+    follows, and a condition across blank lines too. A number read at the
+    formula's head becomes its tag, or a line above it when it is an entry
+    number or the block has a tag already. Runs per run of plain lines.
     """
     out: list[Segment] = []
     idx = 0
     count = len(seg_list)
-    tail_count = line_count = strand_count = condition_count = 0
+    counts: Counter[str] = Counter()
     while idx < count:
         line, protected = seg_list[idx]
         if protected:
@@ -1265,37 +1282,37 @@ def tag_equation_numbers(seg_list: list[Segment]) -> list[Segment]:
         while idx < count and not seg_list[idx][1]:
             idx += 1
         run_text = "\n".join(seg_list[i][0] for i in range(start, idx))
-        fixed_text, tail_n, line_n, strand_n, condition_n = _tag_zones(run_text)
-        tail_count += tail_n
-        line_count += line_n
-        strand_count += strand_n
-        condition_count += condition_n
+        fixed_text = _tag_zones(run_text, counts)
         out.extend((fixed_line, False) for fixed_line in fixed_text.split("\n"))
-    if tail_count or line_count:
+    if counts["tail"] or counts["line"]:
         _logger.info(
             "equation numbers tagged: %d under the block, %d inside the span",
-            line_count,
-            tail_count,
+            counts["line"],
+            counts["tail"],
         )
-    if strand_count:
-        _logger.info("stranded sentence marks rejoined: %d", strand_count)
-    if condition_count:
-        _logger.info("stranded conditions rejoined: %d", condition_count)
+    if counts["head_tag"] or counts["head_line"]:
+        _logger.info(
+            "numbers moved off the formula head: %d to the tag, %d above the block",
+            counts["head_tag"],
+            counts["head_line"],
+        )
+    if counts["strand"]:
+        _logger.info("stranded sentence marks rejoined: %d", counts["strand"])
+    if counts["condition"]:
+        _logger.info("stranded conditions rejoined: %d", counts["condition"])
     return out
 
 
-def _tag_zones(text: str) -> tuple[str, int, int, int, int]:
+def _tag_zones(text: str, counts: Counter[str]) -> str:
     r"""Fold every free-standing display span's equation number in `text`.
 
     A span stands free when only indentation lies between it and a line boundary
     on both sides, so a span in prose or a table row is skipped. The number is
-    folded first, then the stranded line under what remains. Returns the text
-    and the counts of tail numbers, number lines, sentence marks, and
-    conditions.
+    folded first, then the head number, then the stranded line under what
+    remains. Adds each fold to `counts`.
     """
     pieces: list[str] = []
     last = 0
-    tail_count = line_count = strand_count = condition_count = 0
     for match in _DISPLAY_MATH_RE.finditer(text):
         start, end = match.start(), match.end()
         if start < last:
@@ -1311,42 +1328,80 @@ def _tag_zones(text: str) -> tuple[str, int, int, int, int]:
         ends_block = not text[end:close_line_end].strip()
         if not (starts_block and ends_block):
             continue
-        content = match.group(1)
-        span_out = match.group(0)
-        consumed = end
+        span_out, number_end = _fold_equation_number(
+            match.group(0), text, close_line_end, counts
+        )
+        consumed = end if number_end is None else number_end
         # A stranded mark sits right under the closer, or one line lower once a
         # number line took the first.
-        mark_from = close_line_end
-        if not _TAG_RE.search(content):
-            folded = _fold_tail_number(content)
-            if folded is not None:
-                span_out = f"$${folded}$$"
-                tail_count += 1
-            else:
-                number, number_end = _match_number_line(text, close_line_end)
-                if number is None:
-                    number, number_end = _match_number_paragraph(text, close_line_end)
-                if number is not None:
-                    span_out = f"$${_insert_tag(content, number)}$$"
-                    consumed = number_end
-                    mark_from = number_end
-                    line_count += 1
+        mark_from = close_line_end if number_end is None else number_end
+        span_out, head_line, head_tagged = _move_head_number(span_out)
+        if head_line is not None:
+            counts["head_line"] += 1
+        if head_tagged:
+            counts["head_tag"] += 1
         span_out, folded_to, was_condition = _fold_stranded_line(
             span_out, text, mark_from
         )
         if folded_to != mark_from:
             consumed = folded_to
-            if was_condition:
-                condition_count += 1
-            else:
-                strand_count += 1
+            counts["condition" if was_condition else "strand"] += 1
         if span_out == match.group(0) and consumed == end:
             continue
         pieces.append(text[last:start])
+        if head_line is not None:
+            indent = text[max(open_line_start, last) : start]
+            pieces.append(f"{head_line}\n{indent}")
         pieces.append(span_out)
         last = consumed
     pieces.append(text[last:])
-    return "".join(pieces), tail_count, line_count, strand_count, condition_count
+    return "".join(pieces)
+
+
+def _fold_equation_number(
+    span: str, text: str, close_line_end: int, counts: Counter[str]
+) -> tuple[str, int | None]:
+    """`span` with its tail number or the number line under it as its tag.
+
+    Returns the span and the end of the number line it took, or None.
+    """
+    content = span[2:-2]
+    if _TAG_RE.search(content):
+        return span, None
+    folded = _fold_tail_number(content)
+    if folded is not None:
+        counts["tail"] += 1
+        return f"$${folded}$$", None
+    number, number_end = _match_number_line(text, close_line_end)
+    if number is None:
+        number, number_end = _match_number_paragraph(text, close_line_end)
+    if number is None:
+        return span, None
+    counts["line"] += 1
+    return f"$${_insert_tag(content, number)}$$", number_end
+
+
+def _move_head_number(span: str) -> tuple[str, str | None, bool]:
+    r"""`span` with the number it opens on moved off the formula's head.
+
+    An equation number becomes the tag of an untagged block. An entry number,
+    or a number of a block tagged already, goes on a line of its own above the
+    block, where the page prints it. Returns the span, that line or None, and
+    whether the number became the tag.
+    """
+    inner = span[2:-2]
+    match = _HEAD_NUMBER_RE.match(inner)
+    if match is None:
+        return span, None, False
+    rest = match.group("lead") + inner[match.end() :]
+    if not rest.strip():
+        return span, None, False
+    number = match.group("number")
+    if number is not None and _TAG_RE.search(rest) is None:
+        tagged = f"$${_insert_tag(rest, number)}$$"
+        if _keeps_its_validity(span, tagged):
+            return tagged, None, True
+    return f"$${rest}$$", match.group("head"), False
 
 
 def _fold_stranded_line(span: str, text: str, pos: int) -> tuple[str, int, bool]:
@@ -1949,12 +2004,49 @@ def _fix_math_content(content: str) -> str:
     content = _balance_environments(content)
     content = _drop_unmatched_environment(content)
     content = _EQNO_RE.sub(r" \\tag{\1}", content)
+    content = _tag_bracket_eqno(content)
     content = content.replace("\\mbox{", "\\text{")
     content = content.replace("\\textsc{", "\\text{")
     content = _LABEL_RE.sub("", content)
     content = _prime_straight_quotes(content)
     content = _disarm_double_subscripts(content)
     return _trim_math_tail(content)
+
+
+def _tag_bracket_eqno(content: str) -> str:
+    r"""`content` with a closing `\eqno[...]` written as `\tag*{\([...]\)}`.
+
+    Only a mark that ends the formula and a formula with no tag yet: KaTeX
+    takes one tag, set where the formula ends.
+    """
+    match = _EQNO_BRACKET_RE.search(content)
+    if match is None or _TAG_RE.search(content):
+        return content
+    open_idx = match.end() - 1
+    close = _matching_bracket(content, open_idx)
+    if close is None or content[close + 1 :].strip():
+        return content
+    mark = content[open_idx : close + 1]
+    return f"{content[: match.start()]} \\tag*{{\\({mark}\\)}}{content[close + 1 :]}"
+
+
+def _matching_bracket(text: str, open_idx: int) -> int | None:
+    """Index of the `]` matching the `[` at `open_idx`, or None; escapes skipped."""
+    depth = 0
+    i = open_idx
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
 
 
 def _prime_straight_quotes(content: str) -> str:
