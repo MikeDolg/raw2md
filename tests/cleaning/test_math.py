@@ -1036,6 +1036,18 @@ def test_an_indented_block_keeps_its_indent_under_the_entry_number() -> None:
     assert clean_in_place(text) == "- item\n\n  12.3.\n  $$a = b$$\n"
 
 
+def test_numbered_cases_inside_the_formula_are_left_alone() -> None:
+    text = "$$(1)\\quad x > 0, \\qquad (2)\\quad x = 0, \\qquad (3)\\quad x < 0$$\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_moved_number_is_set_apart_from_the_block_above() -> None:
+    text = "$$a = b$$\n$$(4)\\quad c = d \\tag{7}$$\n"
+    once = clean(text)
+    assert once == "$$a = b$$\n\n(4)\n$$c = d \\tag{7}$$\n"
+    assert clean(once) == once
+
+
 def test_a_head_number_without_a_quad_stays_formula() -> None:
     # Without the spacer, `(2) x` can be a product.
     text = "$$(2) x = y$$\n"

@@ -1348,7 +1348,13 @@ def _tag_zones(text: str, counts: Counter[str]) -> str:
             counts["condition" if was_condition else "strand"] += 1
         if span_out == match.group(0) and consumed == end:
             continue
-        pieces.append(text[last:start])
+        if head_line is not None and _abuts_a_line(text, open_line_start, last):
+            # A number directly under a block would read as that block's own.
+            pieces.append(text[last:open_line_start])
+            pieces.append("\n")
+            pieces.append(text[open_line_start:start])
+        else:
+            pieces.append(text[last:start])
         if head_line is not None:
             indent = text[max(open_line_start, last) : start]
             pieces.append(f"{head_line}\n{indent}")
@@ -1356,6 +1362,11 @@ def _tag_zones(text: str, counts: Counter[str]) -> str:
         last = consumed
     pieces.append(text[last:])
     return "".join(pieces)
+
+
+def _abuts_a_line(text: str, line_start: int, last: int) -> bool:
+    """True when a text line, not a blank one, ends right above `line_start`."""
+    return line_start - 1 >= last and not text[:line_start].endswith("\n\n")
 
 
 def _fold_equation_number(
@@ -1392,6 +1403,12 @@ def _move_head_number(span: str) -> tuple[str, str | None, bool]:
     inner = span[2:-2]
     match = _HEAD_NUMBER_RE.match(inner)
     if match is None:
+        return span, None, False
+    if match.group("number") is not None and any(
+        later.group("number") is not None
+        for later in _HEAD_NUMBER_RE.finditer(inner, match.end())
+    ):
+        # Labels repeat down the formula: they number its cases, not the block.
         return span, None, False
     rest = match.group("lead") + inner[match.end() :]
     if not rest.strip():

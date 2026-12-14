@@ -364,8 +364,8 @@ def _in_latin_context(prose: str, runs: list[re.Match[str]], index: int) -> bool
     """True when the run at `index` joins a hyphen or a Latin word.
 
     A hyphen makes the run part of a compound (`Ex-zone`), whose Latin part is
-    a deliberate code. Only a blank gap joins a neighbour: a cell border or a
-    tag such as `<br>` ends the phrase.
+    a deliberate code. Only blanks and sentence marks join a neighbour: a cell
+    border or a tag such as `<br>` ends the phrase.
     """
     run = runs[index]
     if (
@@ -385,8 +385,8 @@ def _in_latin_context(prose: str, runs: list[re.Match[str]], index: int) -> bool
 
 
 def _joins(gap: str, neighbour: str) -> bool:
-    """True when a Latin word stands across a blank `gap`."""
-    return not gap.strip() and _is_latin_word(neighbour)
+    """True when a Latin word stands across a gap of blanks and sentence marks."""
+    return not gap.strip(" \t,;:.!?") and _is_latin_word(neighbour)
 
 
 def _is_latin_word(token: str) -> bool:

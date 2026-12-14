@@ -383,6 +383,14 @@ def test_look_alike_word_beside_a_latin_word_is_left_alone() -> None:
     assert clean_in_place(text, _ATTESTED) == text
 
 
+def test_look_alike_word_before_a_comma_and_a_latin_word_is_left_alone() -> None:
+    text = _body(
+        "Ответ: " + _repeated("не", 5) + ".",
+        "Цитата: He, however, said so.",
+    )
+    assert clean_in_place(text) == text
+
+
 def test_single_latin_letter_beside_a_look_alike_word_is_a_label() -> None:
     text = _body(
         "Ответ: " + _repeated("то", 5) + ".",
