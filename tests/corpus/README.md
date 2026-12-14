@@ -77,6 +77,7 @@ command uses a new temporary folder.
 | `math_legend.md` | a Russian calculation page: a `\begin{cases}` environment, an equation with a text condition, a prose symbol legend beside formulas, escaped sums `\$` | the prose stays in the environment; a text condition without a dash stays part of the equation; a prose legend next to a formula stays out of it; `\$` does not open a formula |
 | `layout_repairs.md` | lists of lowercase entries after a colon and after a closed sentence, a numbered series of claims, items that end in a semicolon | the split-list-item repair leaves a list entry alone when the line above closes its sentence; the fast tests also check that two distinct corpus images of one page are not nested |
 | `layout_repairs_fields.md` | tagged display equations, a display equation that closes its own condition, a table of keyed rows, bold leads that open a paragraph | the number, table-row, and field-split repairs leave these shapes alone: no number set apart, no rows left as text, no lead printed alone by a text layer |
+| `recognition_repairs.md` | a display formula of two rows with moduli, a product and a numbered list in a formula head, a bracketed mark set as a starred tag, a dangling hyphen half, Latin words that look like Cyrillic ones | the pipe-row, head-number, mid-line hyphen, and look-alike repairs leave these shapes alone: no delimiter row inside the formula, no number moved out of it, no break joined, no Latin word turned Cyrillic |
 
 ## Assets
 

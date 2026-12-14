@@ -159,6 +159,27 @@ def test_layout_repairs_fields_structure() -> None:
     assert clean_in_place(body) == body
 
 
+def test_recognition_repairs_structure() -> None:
+    """Shapes that a block reader can get wrong, in their legitimate form.
+
+    The multi-line formula, head-number, hyphen, and look-alike repairs act on
+    a table row inside a formula, a number set off by a spacer, an attested
+    break, and a witnessed Cyrillic twin. None of these shapes is one of them,
+    so cleaning must leave the text unchanged.
+    """
+    body = _body("recognition_repairs")
+    counts = count_structure(body)
+    assert counts.headings_by_level == {1: 1, 2: 3}
+    assert counts.tables == 0
+    assert counts.images == 0
+    assert counts.display_formulas == 5
+    ev = evaluate(body)
+    assert ev.status is ResultStatus.OK, f"recognition_repairs evaluates {ev.status!r}"
+    for check in (CheckId.FORMULAS, CheckId.RUNAWAY_MATH, CheckId.TABLES):
+        assert not _fired(ev, check), f"recognition_repairs fired {check}"
+    assert clean_in_place(body) == body
+
+
 def test_distinct_corpus_pictures_of_one_page_stay(tmp_path: Path) -> None:
     """Two different figures under engine names are not nested in each other."""
     media = ("doc_page_0_Picture_0.png", "doc_page_0_Picture_1.png")
