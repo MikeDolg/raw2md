@@ -52,6 +52,7 @@ from raw2md.cleaning import (
     join_cut_paragraphs,
     join_dollar_columns,
     join_flattened_paragraphs,
+    join_inline_hyphen_breaks,
     join_letter_spaced_headings,
     join_letter_spaced_runs,
     join_wrapped_contents_entries,
@@ -227,6 +228,9 @@ def clean_in_place(text: str, options: CleanOptions | None = None) -> str:
     seg_list = split_printed_lead_lines(seg_list, options.source_text)
     # After the rejoin, whose joined spellings the counts must weigh.
     seg_list = settle_compound_hyphens(seg_list)
+    # After the compound vote: a mid-line break that the vote drops does not
+    # stand as a hyphenated convention against a break left inside a line.
+    seg_list = join_inline_hyphen_breaks(seg_list, options.source_text)
     # Last of the body-count rules: every join above spells words it weighs.
     seg_list = repair_attested_tokens(seg_list, options.method, options.witness_min)
     # Postcondition on every table block: several passes drop a junk header

@@ -407,6 +407,89 @@ def test_a_seam_reopened_under_another_marker_is_not_rejoined() -> None:
     assert clean_in_place(text) == text
 
 
+# ---- in-place fix: hyphen break inside a line --------------------------------
+
+_INLINE_WITNESS = (
+    "The transmission starts here.\n"
+    "Each transmission ends there.\n"
+    "Every protocol has a header.\n"
+    "Each protocol has a footer.\n"
+    "\n"
+)
+
+
+def test_a_break_inside_a_line_joins_when_the_body_repeats_the_word() -> None:
+    text = _INLINE_WITNESS + "The trans- mission of the proto- col fails.\n"
+    assert clean_in_place(text) == (
+        _INLINE_WITNESS + "The transmission of the protocol fails.\n"
+    )
+
+
+def test_a_joined_break_inside_a_line_is_idempotent() -> None:
+    once = clean_in_place(_INLINE_WITNESS + "The trans- mission fails.\n")
+    assert clean_in_place(once) == once
+
+
+def test_a_break_inside_a_line_joins_when_the_source_text_attests_it() -> None:
+    options = CleanOptions(source_text=SourceText(["The transmission fails."]))
+    text = "A trans- mission ends.\n"
+    assert clean_in_place(text, options) == "A transmission ends.\n"
+
+
+def test_a_break_inside_a_line_stays_on_a_single_occurrence() -> None:
+    text = "One transmission here.\n\nThe trans- mission fails.\n"
+    assert clean_in_place(text) == text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # A dangling half of two compounds has no joined witness.
+        "Both pre- and post-transmission checks run.\n",
+        # A hyphen beside a half makes a chain, not a pair.
+        "The trans- mission-line fails.\n",
+        "The co-trans- mission fails.\n",
+        # A capital opens another word.
+        "The trans- Mission fails.\n",
+        # A space before the hyphen makes a dash.
+        "The trans - mission fails.\n",
+        # Code and math are not prose.
+        "The `trans- mission` call and $trans- mission$ fail.\n",
+    ],
+)
+def test_a_break_inside_a_line_stays_outside_the_shape(line: str) -> None:
+    text = _INLINE_WITNESS + line
+    assert clean_in_place(text) == text
+
+
+def test_a_break_inside_a_line_stays_with_a_digit_in_a_half() -> None:
+    text = "Model M5200 here.\nModel M5200 there.\n\nThe M5- 200 fails.\n"
+    assert clean_in_place(text) == text
+
+
+def test_a_break_inside_a_line_stays_when_the_hyphen_is_a_convention() -> None:
+    text = (
+        _INLINE_WITNESS
+        + "A trans-mission, a trans-mission, and a trans-mission.\n"
+        + "\n"
+        + "The trans- mission fails.\n"
+    )
+    assert clean_in_place(text) == text
+
+
+def test_a_break_inside_a_line_joins_when_the_vote_drops_the_hyphen() -> None:
+    # Nine joined against three hyphenated: the compound vote drops the hyphen
+    # first, so the three are no convention any more.
+    witness = "".join(f"The transmission {n} starts.\n" for n in range(9))
+    hyphenated = "A trans-mission, a trans-mission, and a trans-mission.\n"
+    text = witness + hyphenated + "\nThe trans- mission fails.\n"
+    assert clean_in_place(text) == (
+        witness
+        + "A transmission, a transmission, and a transmission.\n"
+        + "\nThe transmission fails.\n"
+    )
+
+
 # ---- in-place fix: soft hyphen decision --------------------------------------
 
 # A converter writes it where it met a line-end hyphen it did not judge.

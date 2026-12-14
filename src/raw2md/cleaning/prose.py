@@ -1047,6 +1047,79 @@ def _seam_markers_reopen(line: str, head: str, next_line: str, tail: str) -> boo
     return closing[::-1] == opening
 
 
+# A line-end hyphen that a reader kept when it joined the lines of a block:
+# `trans- mission`. Both halves are whole letter runs; a hyphen beside either
+# marks a chain such as `pre- and post-processing`.
+_INLINE_BREAK_RE = re.compile(r"(?<![\w-])([^\W\d_]+)- ([^\W\d_]+)(?![\w-])")
+
+
+def join_inline_hyphen_breaks(
+    seg_list: list[Segment], source_text: SourceText
+) -> list[Segment]:
+    """Join a line-end break that stands inside a line, where attested.
+
+    The witnesses and the guards are those of `rejoin_hyphenation`: the joined
+    form in the source text layer or `_MERGED_FORM_MIN_COUNT` times in the
+    body, a lowercase second half, and no hyphenated convention. A dangling
+    half (`pre- and post-`) finds no witness and stays. Prose only.
+    """
+    prose = prose_reading(seg_list)
+    plain = [line for line, protected in seg_list if not protected]
+    body_tokens = Counter(token for line in plain for token in tokenize(line))
+    spellings = _hyphenated_spellings(plain)
+    out: list[Segment] = []
+    joins = 0
+    for (line, protected), text in zip(seg_list, prose, strict=True):
+        if text is None or "- " not in text:
+            out.append((line, protected))
+            continue
+        gaps = [
+            match.end(1)
+            for match in _INLINE_BREAK_RE.finditer(text)
+            if _inline_break_is_attested(
+                line[match.start(1) : match.end(1)],
+                line[match.start(2) : match.end(2)],
+                body_tokens,
+                spellings,
+                source_text,
+            )
+        ]
+        joins += len(gaps)
+        out.append((_drop_breaks(line, gaps), protected))
+    if joins:
+        # A joined word carries no mark, so the log is the only record.
+        _logger.info("hyphen breaks inside a line joined: %d", joins)
+    return out
+
+
+def _drop_breaks(line: str, gaps: list[int]) -> str:
+    """`line` without the `- ` that starts at each offset of `gaps`."""
+    for gap in reversed(gaps):
+        line = line[:gap] + line[gap + 2 :]
+    return line
+
+
+def _inline_break_is_attested(
+    frag1: str,
+    frag2: str,
+    body_tokens: Counter[str],
+    spellings: Counter[_SpellingKey],
+    source_text: SourceText,
+) -> bool:
+    if frag2[0].isupper():
+        return False
+    if spellings[_spelling_key(frag1, frag2)] >= _HYPHEN_FORM_BLOCK_THRESHOLD:
+        return False
+    merged = frag1 + frag2
+    tokens = tokenize(merged)
+    if len(tokens) != 1:
+        return False
+    return (
+        source_text.has_token(merged)
+        or body_tokens[tokens[0]] >= _MERGED_FORM_MIN_COUNT
+    )
+
+
 # Word runs joined by single hyphens; each adjacent pair is one spelling.
 _HYPHEN_CHAIN_RE = re.compile(r"\w+(?:-\w+)+")
 
