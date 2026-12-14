@@ -1,7 +1,8 @@
 """Rules for the tokens a recognition route got wrong.
 
 `repair_attested_tokens` repairs what the body itself decides: a lower-cased
-code and a one-letter misspelling, each against a frequent attested form.
+code, a Cyrillic word read as Latin look-alikes, and a one-letter misspelling,
+each against a frequent attested form.
 
 `strip_ocr_fabrications` removes what the LLM-OCR route invents: the only
 media it extracts are its own figure crops, so any other image link, an
@@ -14,8 +15,10 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
+from raw2md.cleaning.prose import HOMOGLYPH_LATIN_TO_CYRILLIC
 from raw2md.cleaning.segments import WORD_RUN_RE, body_word_counts, prose_reading
 from raw2md.header import ConversionMethod
 from raw2md.keywords import Keywords
@@ -210,6 +213,15 @@ _MIN_REPAIRABLE_WORD = 6
 # can be the whole difference between two labels.
 _MIN_CODE_LETTERS = 2
 
+# A twin of look-alike small letters only, such as a point label `Oa` gone
+# Cyrillic, is no witness: the body may spell it in Cyrillic by the same
+# error. So a word of small Latin letters is never repaired.
+_LOOK_ALIKE_CYRILLIC = frozenset(HOMOGLYPH_LATIN_TO_CYRILLIC.values())
+
+# A neighbour word of two Latin letters or more, one of them without a
+# Cyrillic twin, puts the look-alike word in a Latin phrase (`He said`).
+_LATIN_CONTEXT_RE = re.compile(r"[A-Za-z]{2,}")
+
 # Two words one letter apart share exactly one blurred key. U+FFFE is a
 # Unicode noncharacter, so no body carries it.
 _BLUR = "\ufffe"
@@ -235,6 +247,8 @@ def repair_attested_tokens(
     `djvu+raw2md-engine`; any other route, and no route, leaves the body as
     it is. A code (a digit and at least `_MIN_CODE_LETTERS` letters) becomes the
     capitalised form the body spells `witness_min` times and more often. A word
+    of Latin look-alikes only becomes its Cyrillic twin when the body spells
+    the twin `witness_min` times and more often, outside a Latin phrase. A word
     of at least `_MIN_REPAIRABLE_WORD` letters standing once becomes its only
     neighbour one substitution away that the body spells `witness_min` times.
     An inflection has two frequent neighbours, so it stays. Price: a real word
@@ -245,30 +259,42 @@ def repair_attested_tokens(
     prose = prose_reading(seg_list)
     literal = _literal_counts(prose)
     folded = body_word_counts(prose)
-    case_repairs = _case_repairs(literal, witness_min)
-    spelling_repairs = _spelling_repairs(folded, literal, witness_min)
-    if not case_repairs and not spelling_repairs:
+    repairs = _Repairs(
+        cases=_case_repairs(literal, witness_min),
+        look_alikes=_look_alike_repairs(literal, folded, witness_min),
+        spellings=_spelling_repairs(folded, literal, witness_min),
+    )
+    if not (repairs.cases or repairs.look_alikes or repairs.spellings):
         return seg_list
     out: list[Segment] = []
-    cases = spellings = 0
+    counts: Counter[str] = Counter()
     for (line, protected), text in zip(seg_list, prose, strict=True):
         if text is None:
             out.append((line, protected))
             continue
-        fixed, line_cases, line_spellings = _repair_line(
-            line, text, case_repairs, spelling_repairs
-        )
-        cases += line_cases
-        spellings += line_spellings
-        out.append((fixed, protected))
-    if cases or spellings:
+        out.append((_repair_line(line, text, repairs, counts), protected))
+    if counts:
         # A repaired token carries no mark, so the log is the only record.
         _logger.info(
-            "tokens repaired by the body's own witness: %d code, %d spelling",
-            cases,
-            spellings,
+            "tokens repaired by the body's own witness: "
+            "%d code, %d look-alike, %d spelling",
+            counts["code"],
+            counts["look-alike"],
+            counts["spelling"],
         )
     return out
+
+
+@dataclass(frozen=True)
+class _Repairs:
+    """The repairs a body attests, keyed by the token each one replaces.
+
+    `spellings` is keyed case-blind; the other two by the literal token.
+    """
+
+    cases: dict[str, str]
+    look_alikes: dict[str, str]
+    spellings: dict[str, str]
 
 
 def _literal_counts(prose: list[str | None]) -> Counter[str]:
@@ -297,6 +323,77 @@ def _is_code(form: str) -> bool:
     """True when `form` reads as an alphanumeric code rather than a word."""
     letters = sum(1 for char in form if char.isalpha())
     return letters >= _MIN_CODE_LETTERS and any(char.isdigit() for char in form)
+
+
+def _look_alike_repairs(
+    literal: Counter[str], folded: Counter[str], witness_min: int
+) -> dict[str, str]:
+    """Literal Latin look-alike spelling -> its Cyrillic twin the body attests.
+
+    The twin outnumbers the Latin spelling, case-blind: a body that writes the
+    Latin word as often is a body in both scripts. The twin needs a small
+    letter without a Latin twin. The repair takes the case of the token's
+    first letter only: a small Cyrillic `te` prints like a Latin capital `T`,
+    so `HeT` stands for a capitalised word.
+    """
+    repairs: dict[str, str] = {}
+    for form in literal:
+        if not _is_look_alike_word(form):
+            continue
+        twin = "".join(HOMOGLYPH_LATIN_TO_CYRILLIC[char] for char in form).casefold()
+        if all(char in _LOOK_ALIKE_CYRILLIC for char in twin):
+            continue
+        witness = folded[twin]
+        if witness >= witness_min and witness > folded[form.casefold()]:
+            repairs[form] = _matching_case(form, twin)
+    return repairs
+
+
+def _is_look_alike_word(form: str) -> bool:
+    """True when `form` is a word of Latin look-alikes only.
+
+    A capital-only run (`CP`, `PC`) is as often a Latin abbreviation as a
+    Cyrillic one, so it is no candidate.
+    """
+    if len(form) < 2 or form.isupper():
+        return False
+    return all(char in HOMOGLYPH_LATIN_TO_CYRILLIC for char in form)
+
+
+def _in_latin_context(prose: str, runs: list[re.Match[str]], index: int) -> bool:
+    """True when the run at `index` joins a hyphen or a Latin word.
+
+    A hyphen makes the run part of a compound (`Ex-zone`), whose Latin part is
+    a deliberate code. Only a blank gap joins a neighbour: a cell border or a
+    tag such as `<br>` ends the phrase.
+    """
+    run = runs[index]
+    if (
+        prose[run.start() - 1 : run.start()] == "-"
+        or prose[run.end() : run.end() + 1] == "-"
+    ):
+        return True
+    if index > 0:
+        before = runs[index - 1]
+        if _joins(prose[before.end() : run.start()], before.group()):
+            return True
+    if index + 1 < len(runs):
+        after = runs[index + 1]
+        if _joins(prose[run.end() : after.start()], after.group()):
+            return True
+    return False
+
+
+def _joins(gap: str, neighbour: str) -> bool:
+    """True when a Latin word stands across a blank `gap`."""
+    return not gap.strip() and _is_latin_word(neighbour)
+
+
+def _is_latin_word(token: str) -> bool:
+    """True when `token` is a Latin word with a letter that has no Cyrillic twin."""
+    if _LATIN_CONTEXT_RE.fullmatch(token) is None:
+        return False
+    return any(char not in HOMOGLYPH_LATIN_TO_CYRILLIC for char in token)
 
 
 def _spelling_repairs(
@@ -344,33 +441,30 @@ def _literal_form(word: str, literal: Counter[str]) -> str:
     return max(forms, key=lambda form: (literal[form], form))
 
 
-def _repair_line(
-    line: str,
-    prose: str,
-    case_repairs: dict[str, str],
-    spelling_repairs: dict[str, str],
-) -> tuple[str, int, int]:
-    """`line` with its attested repairs applied, and the count of each kind.
+def _repair_line(line: str, prose: str, repairs: _Repairs, counts: Counter[str]) -> str:
+    """`line` with its attested repairs applied; `counts` tallies each kind.
 
-    The two maps never claim one token: a code has a digit, a word has none.
+    A code has a digit and a word has none, so a code repair never competes
+    with the other two. A look-alike repair goes before a spelling one.
     """
     edits: list[tuple[int, int, str]] = []
-    cases = spellings = 0
-    for match in WORD_RUN_RE.finditer(prose):
+    runs = list(WORD_RUN_RE.finditer(prose))
+    for index, match in enumerate(runs):
         token = match.group()
-        capitalised = case_repairs.get(token)
-        if capitalised is not None:
-            edits.append((match.start(), match.end(), capitalised))
-            cases += 1
-            continue
-        attested = spelling_repairs.get(token.casefold())
-        if attested is None:
-            continue
-        edits.append((match.start(), match.end(), _matching_case(token, attested)))
-        spellings += 1
+        kind, repaired = "code", repairs.cases.get(token)
+        twin = repairs.look_alikes.get(token)
+        if twin is not None and not _in_latin_context(prose, runs, index):
+            kind, repaired = "look-alike", twin
+        if repaired is None:
+            attested = repairs.spellings.get(token.casefold())
+            if attested is None:
+                continue
+            kind, repaired = "spelling", _matching_case(token, attested)
+        edits.append((match.start(), match.end(), repaired))
+        counts[kind] += 1
     for start, end, text in reversed(edits):
         line = f"{line[:start]}{text}{line[end:]}"
-    return line, cases, spellings
+    return line
 
 
 def _matching_case(token: str, attested: str) -> str:

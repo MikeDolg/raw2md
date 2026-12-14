@@ -10,7 +10,8 @@ lead line that the source prints apart from its paragraph.
 `collapse_blanks` closes every cleaning run.
 
 `letter_spaced_runs` and `spacing_witness` export the spacing reading for the
-findings report; `is_caption_label` exports the caption vocabulary.
+findings report; `is_caption_label` exports the caption vocabulary;
+`HOMOGLYPH_LATIN_TO_CYRILLIC` exports the look-alike pairs.
 """
 
 from __future__ import annotations
@@ -90,7 +91,7 @@ _INVISIBLE_FORMAT_RE = re.compile(f"[{_INVISIBLE_FORMAT_CHARS}]")
 # Latin letters and their identical Cyrillic look-alikes, which OCR confuses
 # letter by letter: `Tаблица` for `Таблица`.  # noqa: RUF003
 # The map reads both ways: `MОDEL` for `MODEL`.  # noqa: RUF003
-_HOMOGLYPH_LATIN_TO_CYRILLIC = {
+HOMOGLYPH_LATIN_TO_CYRILLIC = {
     "A": chr(0x0410),
     "B": chr(0x0412),
     "E": chr(0x0415),
@@ -113,11 +114,11 @@ _HOMOGLYPH_LATIN_TO_CYRILLIC = {
 
 # Proves no script. A Cyrillic letter outside this set, such as
 # `б`, `л`, `и`, is an anchor that proves the word Cyrillic.  # noqa: RUF003
-_HOMOGLYPH_AMBIGUOUS_CYRILLIC = frozenset(_HOMOGLYPH_LATIN_TO_CYRILLIC.values())
+_HOMOGLYPH_AMBIGUOUS_CYRILLIC = frozenset(HOMOGLYPH_LATIN_TO_CYRILLIC.values())
 
 # Each look-alike maps to exactly one Latin letter, so the inverse is defined.
 _HOMOGLYPH_CYRILLIC_TO_LATIN = {
-    cyrillic: latin for latin, cyrillic in _HOMOGLYPH_LATIN_TO_CYRILLIC.items()
+    cyrillic: latin for latin, cyrillic in HOMOGLYPH_LATIN_TO_CYRILLIC.items()
 }
 
 _LATIN_LETTERS = frozenset(string.ascii_letters)
@@ -508,7 +509,7 @@ def _normalize_homoglyph_word(word: str) -> str:
     has_cyrillic_anchor = False
     for ch in word:
         if ch in _LATIN_LETTERS:
-            if ch in _HOMOGLYPH_LATIN_TO_CYRILLIC:
+            if ch in HOMOGLYPH_LATIN_TO_CYRILLIC:
                 has_latin_doubler = True
             else:
                 has_latin_anchor = True
@@ -517,7 +518,7 @@ def _normalize_homoglyph_word(word: str) -> str:
         else:
             has_cyrillic_anchor = True
     if has_latin_doubler and not has_latin_anchor and has_cyrillic_anchor:
-        return "".join(_HOMOGLYPH_LATIN_TO_CYRILLIC.get(ch, ch) for ch in word)
+        return "".join(HOMOGLYPH_LATIN_TO_CYRILLIC.get(ch, ch) for ch in word)
     if has_cyrillic_doubler and not has_cyrillic_anchor and has_latin_anchor:
         return "".join(_HOMOGLYPH_CYRILLIC_TO_LATIN.get(ch, ch) for ch in word)
     return word

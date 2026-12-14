@@ -16,8 +16,11 @@ import pytest
 
 from raw2md.cleaner import CleanOptions, clean, clean_in_place
 from raw2md.cleaning import DEFAULT_WITNESS_MIN
+from raw2md.cleaning.prose import HOMOGLYPH_LATIN_TO_CYRILLIC
 from raw2md.header import ConversionMethod
 from raw2md.keywords import default_keywords
+
+_TO_CYRILLIC = str.maketrans(HOMOGLYPH_LATIN_TO_CYRILLIC)
 
 # ---- --engine <model>: dropping fabricated links and placeholders -------------
 
@@ -328,6 +331,86 @@ def test_the_default_bar_is_the_rules_own() -> None:
     assert clean_in_place(text, options) == text
 
 
+def test_look_alike_word_becomes_its_attested_cyrillic_twin() -> None:
+    # A small Cyrillic `te` prints like a Latin capital, so the twin keeps
+    # only the case of the first letter.
+    text = _body(
+        "Ответ: " + _repeated("нет", 5) + ".",
+        "| Режим | HeT |",
+    )
+    fixed = clean_in_place(text, _ATTESTED)
+    assert "| Режим | Нет |" in fixed.split("\n")
+
+
+def test_look_alike_word_with_a_small_head_gets_a_small_twin() -> None:
+    text = _body(
+        "Время: " + _repeated("сек", 5) + ".",
+        "Интервал 5 ceK между замерами.",
+    )
+    assert "Интервал 5 сек между замерами." in clean_in_place(text, _ATTESTED)
+
+
+def test_look_alike_word_below_the_witness_bar_is_left_alone() -> None:
+    text = _body(
+        "Ответ: " + _repeated("нет", 4) + ".",
+        "| Режим | HeT |",
+    )
+    assert clean_in_place(text, _ATTESTED) == text
+
+
+def test_look_alike_word_the_body_writes_in_latin_as_often_is_left_alone() -> None:
+    text = _body(
+        "Ответ: " + _repeated("нет", 5) + ".",
+        "Сеть " + _repeated("HeT", 5) + ".",
+    )
+    assert clean_in_place(text, _ATTESTED) == text
+
+
+def test_latin_word_across_a_cell_border_is_no_phrase() -> None:
+    text = _body(
+        "Ответ: " + _repeated("нет", 5) + ".",
+        "| Режим | HeT | DP |",
+    )
+    fixed = clean_in_place(text, _ATTESTED)
+    assert "| Режим | Нет | DP |" in fixed.split("\n")
+
+
+def test_look_alike_word_beside_a_latin_word_is_left_alone() -> None:
+    text = _body(
+        "Ответ: " + _repeated("не", 5) + ".",
+        "Цитата: He said so.",
+    )
+    assert clean_in_place(text, _ATTESTED) == text
+
+
+def test_single_latin_letter_beside_a_look_alike_word_is_a_label() -> None:
+    text = _body(
+        "Ответ: " + _repeated("то", 5) + ".",
+        "Через точку D To проходит прямая.",
+    )
+    fixed = clean_in_place(text, _ATTESTED)
+    assert "Через точку D То проходит прямая." in fixed  # noqa: RUF001
+
+
+def test_look_alike_word_in_a_hyphen_compound_is_left_alone() -> None:
+    text = _body(
+        "Ответ: " + _repeated("на", 5) + ".",
+        "Блок Ha-процессор подключен.",
+    )
+    assert clean_in_place(text, _ATTESTED) == text
+
+
+@pytest.mark.parametrize("token", ["HET", "co", "Oa"])
+def test_capital_run_or_ambiguous_twin_is_left_alone(token: str) -> None:
+    # A capital run is as often a Latin abbreviation as a Cyrillic one. A twin
+    # of look-alike small letters may itself be the same error.
+    text = _body(
+        "Ответ: " + _repeated(token.translate(_TO_CYRILLIC).lower(), 5) + ".",
+        f"Код {token} указан.",
+    )
+    assert clean_in_place(text, _ATTESTED) == text
+
+
 _ENGINE_ROUTES = {ConversionMethod.BUNDLED, ConversionMethod.DJVU_BUNDLED}
 
 
@@ -340,6 +423,8 @@ def test_attested_repair_runs_on_the_engine_routes_only(
         "Item kx4702300 is listed in the inventory.",
         "Values of " + _repeated("velocity", 5) + " are listed below.",
         "Here veloclty is misspelled.",
+        "Ответ: " + _repeated("нет", 5) + ".",
+        "| Режим | HeT |",
     )
     with caplog.at_level(logging.INFO, logger="raw2md"):
         fixed = clean_in_place(text, replace(_ATTESTED, method=method))
@@ -347,6 +432,7 @@ def test_attested_repair_runs_on_the_engine_routes_only(
     if method in _ENGINE_ROUTES:
         assert "veloclty" not in fixed
         assert "kx4702300" not in fixed
+        assert "HeT" not in fixed
         assert logged
     else:
         assert fixed == text
@@ -359,6 +445,8 @@ def test_attested_repair_is_idempotent() -> None:
         "Item kx4702300 is listed in the inventory.",
         "Values of " + _repeated("velocity", 5) + " are listed below.",
         "Here veloclty is misspelled.",
+        "Ответ: " + _repeated("нет", 5) + ".",
+        "| Режим | HeT |",
     )
     once = clean_in_place(text, _ATTESTED)
     assert clean_in_place(once, _ATTESTED) == once

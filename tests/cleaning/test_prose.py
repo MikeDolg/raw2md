@@ -9,7 +9,7 @@ from dataclasses import replace
 import pytest
 
 from raw2md.cleaner import CleanOptions, clean, clean_in_place
-from raw2md.cleaning.prose import _HOMOGLYPH_LATIN_TO_CYRILLIC, is_caption_label
+from raw2md.cleaning.prose import HOMOGLYPH_LATIN_TO_CYRILLIC, is_caption_label
 from raw2md.keywords import default_keywords
 from raw2md.mdtext.pages import page_mark
 
@@ -136,7 +136,7 @@ def test_invisible_format_strip_is_idempotent() -> None:
 
 
 def test_homoglyph_table_pairs_ascii_letters_with_cyrillic_ones() -> None:
-    pairs = _HOMOGLYPH_LATIN_TO_CYRILLIC
+    pairs = HOMOGLYPH_LATIN_TO_CYRILLIC
     assert all(latin in string.ascii_letters for latin in pairs)
     assert all(unicodedata.name(cyr).startswith("CYRILLIC ") for cyr in pairs.values())
     assert all(latin.isupper() == cyr.isupper() for latin, cyr in pairs.items())
