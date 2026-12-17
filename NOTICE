@@ -408,6 +408,10 @@ of the repository holds each change with its diff.
   on it. A bar at the edge of a line of a cell read, which a printed rule
   beside the value gives, goes (2026-12-17). Changed files, under
   src/raw2md_engine/marker/: `processors/table.py` and `utils/image.py`.
+- The new predictor reads a read caught in a loop again with a repetition
+  penalty; the new read replaces only the loop, else the loop keeps one
+  copy (2026-12-17). Changed file, under src/raw2md_engine/surya/:
+  `recognition/xiaomi.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

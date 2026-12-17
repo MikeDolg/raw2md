@@ -10,12 +10,16 @@ one character per text character, each with the box of its crop. The model
 spaces every LaTeX token apart (`x _ {k}`, `1 2`); the stream drops those
 spaces. A text read also loses the cell tags of the table task of the model
 (`<fcel>`), and an inline formula of a plain superscript alone (`kg/m $^{3}$`)
-becomes `<sup>` on the word to its left, as surya writes it.
+becomes `<sup>` on the word to its left, as surya writes it. A read caught in a
+loop is read again.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +45,20 @@ PROMPTS = {
 }
 # A smaller limit of the caller holds, such as the limit of a short line.
 MAX_NEW_TOKENS = 768
+# A loop: the end of a read repeats one piece, or one line fills the read, or
+# one letter or digit runs on. The thresholds suit the token limit above; a
+# correct repeat, such as a row of equal values or a dot leader, stays below
+# them. A read cut at the limit needs fewer repeats.
+LOOP_MAX_UNIT = 200
+LOOP_REPEATS = 8
+LOOP_CHARS = 128
+LIMIT_LOOP_REPEATS = 4
+LIMIT_LOOP_CHARS = 64
+LOOP_LINE_SHARE = 0.8
+LOOP_RUN = 64
+# A read caught in a loop is read again with this penalty on the tokens that
+# the prompt and the read already hold.
+RETRY_REPETITION_PENALTY = 1.1
 # The vision encoder merges 2 x 2 patches of 16 px; a thinner crop gets a
 # white margin up to one merged patch.
 MIN_SIDE = 32
@@ -96,6 +114,8 @@ _TEXT_COMMANDS = frozenset(
 _SPACED_NUMBER = re.compile(
     r"(?<=\S)\s+(\(\s*[A-Za-z]{0,2}\s*\d[\d.\s]*[a-z]?\s*\))\s*$"
 )
+_WORD_CHAR = re.compile(r"[^\W_]")
+_CHAR_RUN = re.compile(rf"([^\W_])\1{{{LOOP_RUN - 1},}}")
 
 
 def dtype_name(device: str, capability: tuple[int, int] | None) -> str:
@@ -364,13 +384,102 @@ def _white_outside(
     return out
 
 
+@dataclass(frozen=True)
+class Loop:
+    """A loop of a read: the read before `start` is sound; `kept` holds one copy."""
+
+    start: int
+    kept: str
+
+
+def find_loop(text: str, at_limit: bool) -> Loop | None:
+    """The loop of a read, or None; `at_limit` tells a read cut at the token limit."""
+    text = text.rstrip()
+    return _loop_tail(text, at_limit) or _loop_line(text, at_limit) or _loop_run(text)
+
+
+def _loop_tail(text: str, at_limit: bool) -> Loop | None:
+    """A piece repeated to the end, the last copy maybe cut short.
+
+    A read that the model ends itself may close a loop with a stub shorter
+    than the piece, as `<l>` after a run of cell tags.
+    """
+    best: tuple[int, int] | None = None
+    for unit in range(1, min(LOOP_MAX_UNIT, len(text) // 2) + 1):
+        ends = [len(text)] if at_limit else range(len(text), len(text) - unit, -1)
+        for end in ends:
+            start = end
+            while start > unit and text[start - 1] == text[start - 1 - unit]:
+                start -= 1
+            covered = end - start + unit
+            if at_limit:
+                loop = (
+                    covered // unit >= LIMIT_LOOP_REPEATS
+                    and covered >= LIMIT_LOOP_CHARS
+                )
+            else:
+                loop = (
+                    covered // unit >= LOOP_REPEATS
+                    and covered >= LOOP_CHARS
+                    and _WORD_CHAR.search(text[start - unit : start]) is not None
+                )
+            if loop and (best is None or covered > best[0]):
+                best = (covered, start)
+    return None if best is None else Loop(best[1], text[: best[1]])
+
+
+def _loop_line(text: str, at_limit: bool) -> Loop | None:
+    """One line that fills most of the read; its later copies go."""
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(lines) < LOOP_REPEATS:
+        return None
+    line, count = Counter(lines).most_common(1)[0]
+    if (
+        count < LOOP_REPEATS
+        or count < LOOP_LINE_SHARE * len(lines)
+        or _WORD_CHAR.search(line) is None
+        or (not at_limit and count * len(line) < LOOP_CHARS)
+    ):
+        return None
+    first = re.search(rf"^[ \t]*{re.escape(line)}[ \t]*$", text, re.MULTILINE)
+    assert first is not None
+    start = first.end()
+    rest = [piece for piece in text[start:].split("\n") if piece.strip() != line]
+    return Loop(start, text[:start] + "\n".join(rest))
+
+
+def _loop_run(text: str) -> Loop | None:
+    """One letter or digit run on; the run shrinks to one sign."""
+    run = _CHAR_RUN.search(text)
+    if run is None:
+        return None
+    return Loop(run.start() + 1, text[: run.start() + 1] + text[run.end() :])
+
+
+def settle_loop(first: str, loop: Loop, second: str, second_at_limit: bool) -> str:
+    """The read of a looped crop from its first and its second read.
+
+    The second read replaces the loop only when it repeats the first up to the
+    loop, ends before the token limit, and holds no loop itself; otherwise the
+    loop keeps one copy.
+    """
+    if (
+        not second_at_limit
+        and second.startswith(first[: loop.start])
+        and find_loop(second, at_limit=False) is None
+    ):
+        return second
+    return loop.kept
+
+
 class XiaomiRecognitionPredictor:
     """Reads the crops of the engine with one vision-language model.
 
     The call returns the raw read of each crop as the text of its `TextLine`,
     with no characters; `to_tag_stream` gives the lines that the engine uses.
     Generation is greedy with the key-value cache on, which the configuration
-    of the model turns off.
+    of the model turns off. A read caught in a loop is read again with a
+    repetition penalty.
     """
 
     def __init__(self, model: Any, processor: Any, device: str):
@@ -378,6 +487,8 @@ class XiaomiRecognitionPredictor:
         self.processor = processor
         self.device = device
         self.disable_tqdm = True
+        tokenizer = processor.tokenizer
+        self.stop_ids = {tokenizer.pad_token_id, tokenizer.eos_token_id}
 
     @classmethod
     def load(
@@ -460,14 +571,42 @@ class XiaomiRecognitionPredictor:
     def _read(
         self, pieces: list[Image.Image], task: str, limit: int, batch_size: int
     ) -> list[str]:
-        import torch
-
         order = sorted(
             range(len(pieces)), key=lambda i: pieces[i].width * pieces[i].height
         )
         texts = [""] * len(pieces)
-        for start in range(0, len(order), batch_size):
-            part = order[start : start + batch_size]
+        loops: dict[int, Loop] = {}
+        for i, text, at_limit in self._generate(pieces, order, task, limit, batch_size):
+            texts[i] = text
+            loop = find_loop(text, at_limit)
+            if loop is not None:
+                loops[i] = loop
+        retries = self._generate(
+            pieces,
+            list(loops),
+            task,
+            limit,
+            batch_size,
+            repetition_penalty=RETRY_REPETITION_PENALTY,
+        )
+        for i, text, at_limit in retries:
+            texts[i] = settle_loop(texts[i], loops[i], text, at_limit)
+        return texts
+
+    def _generate(
+        self,
+        pieces: list[Image.Image],
+        indices: list[int],
+        task: str,
+        limit: int,
+        batch_size: int,
+        **options: Any,
+    ) -> Iterator[tuple[int, str, bool]]:
+        """(index, read, whether the read ends at `limit`) for each piece read."""
+        import torch
+
+        for start in range(0, len(indices), batch_size):
+            part = indices[start : start + batch_size]
             messages = [
                 [
                     {
@@ -490,9 +629,14 @@ class XiaomiRecognitionPredictor:
             ).to(self.device)
             with torch.inference_mode():
                 out = self.model.generate(
-                    **inputs, max_new_tokens=limit, do_sample=False, use_cache=True
+                    **inputs,
+                    max_new_tokens=limit,
+                    do_sample=False,
+                    use_cache=True,
+                    **options,
                 )
             new = out[:, inputs["input_ids"].shape[-1] :]
             for i, row in zip(part, new, strict=True):
-                texts[i] = self.processor.decode(row, skip_special_tokens=True)
-        return texts
+                written = sum(token not in self.stop_ids for token in row.tolist())
+                text = self.processor.decode(row, skip_special_tokens=True)
+                yield i, text, written >= limit

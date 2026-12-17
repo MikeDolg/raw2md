@@ -44,6 +44,13 @@ class _Inputs(dict[str, Any]):
         return self
 
 
+class _Tokenizer:
+    """0 pads a finished read, 1 ends it."""
+
+    pad_token_id = 0
+    eos_token_id = 1
+
+
 @dataclass
 class _Processor:
     """Gives each message one id; the read of an id names its crop size."""
@@ -51,6 +58,7 @@ class _Processor:
     batches: list[list[tuple[str, tuple[int, int]]]] = field(default_factory=list)
     crops: list[Image.Image] = field(default_factory=list)
     devices: list[str] = field(default_factory=list)
+    tokenizer: _Tokenizer = field(default_factory=_Tokenizer)
 
     def apply_chat_template(self, messages: list[Any], **options: Any) -> _Inputs:
         assert options == {
@@ -177,7 +185,11 @@ def test_generation_is_greedy_with_cache_and_a_token_limit(
     predictor([page], polygons=[[_box(0, 0, 100, 50)]], max_tokens=max_tokens)
 
     assert model.calls == [
-        {"max_new_tokens": limit, "do_sample": False, "use_cache": True}
+        {
+            "max_new_tokens": limit,
+            "do_sample": False,
+            "use_cache": True,
+        }
     ]
 
 
@@ -480,3 +492,161 @@ def test_tag_stream_drops_the_filtered_tags(
     (result,) = xiaomi.to_tag_stream([raw], "text", filter_tag_list=["b"])
 
     assert result.text_lines[0].text == "12<br>kg"
+
+
+@pytest.mark.parametrize(
+    ("read", "at_limit", "kept"),
+    [
+        ("Paid to: " + "North Bay Ltd, " * 12, False, "Paid to: North Bay Ltd,"),
+        ("Sum 12 " + "ab-cd-ef-gh-ij " * 5, True, "Sum 12 ab-cd-ef-gh-ij"),
+        ("Sum 12 " + "ab-cd-ef-gh-ij " * 5 + "ab-c", True, "Sum 12 ab-cd-ef-gh-ij"),
+        ("See note " + "." * 90, True, "See note ."),
+        ("<fcel>Total" + "<lcel>" * 30 + "<l>", False, "<fcel>Total<lcel>"),
+        ("Total 1" + "1" * 80 + " units", False, "Total 1 units"),
+    ],
+)
+def test_find_loop_keeps_one_copy_of_the_loop(
+    xiaomi: types.ModuleType, read: str, at_limit: bool, kept: str
+) -> None:
+    loop = xiaomi.find_loop(read, at_limit)
+
+    assert loop is not None
+    assert loop.kept == kept
+    assert read.startswith(loop.kept[: loop.start])
+
+
+def test_find_loop_drops_the_later_copies_of_a_line_that_fills_the_read(
+    xiaomi: types.ModuleType,
+) -> None:
+    line = "Annual revenue in thousands"
+    read = "\n".join([line] * 4 + ["Note 3"] + [line] * 5)
+
+    loop = xiaomi.find_loop(read, at_limit=False)
+
+    assert loop is not None
+    assert loop.kept == f"{line}\nNote 3"
+    assert loop.start == len(line)
+
+
+def test_find_loop_keeps_the_first_whole_copy_of_a_line(
+    xiaomi: types.ModuleType,
+) -> None:
+    read = "\n".join(["11,000", *["1,000"] * 9])
+
+    loop = xiaomi.find_loop(read, at_limit=True)
+
+    assert loop is not None
+    assert loop.kept == "11,000\n1,000"
+
+
+@pytest.mark.parametrize(
+    ("read", "at_limit"),
+    [
+        ("1 1 1 1 1 1 1 1 1", True),
+        ("Paid to: " + "North Bay Ltd, " * 5, False),
+        ("Sum 12 " + "ab-cd-ef-gh-ij " * 5, False),
+        ("Chapter 2 " + "." * 90 + " 17", True),
+        ("See note " + "." * 90, False),
+        ("\n".join(["4,500"] * 10), False),
+        ("Rule " + "_" * 80 + " end", False),
+    ],
+)
+def test_find_loop_leaves_a_correct_repeat(
+    xiaomi: types.ModuleType, read: str, at_limit: bool
+) -> None:
+    assert xiaomi.find_loop(read, at_limit) is None
+
+
+@pytest.mark.parametrize(
+    ("second", "second_at_limit", "settled"),
+    [
+        (
+            "Paid to: North Bay Ltd, East Pier Co.",
+            False,
+            "Paid to: North Bay Ltd, East Pier Co.",
+        ),
+        ("Paid by: North Bay Ltd, East Pier Co.", False, "Paid to: North Bay Ltd,"),
+        ("Paid to: North Bay Ltd, " + "Pier, " * 30, False, "Paid to: North Bay Ltd,"),
+        ("Paid to: North Bay Ltd, East", True, "Paid to: North Bay Ltd,"),
+    ],
+)
+def test_settle_loop_takes_the_second_read_only_after_the_loop(
+    xiaomi: types.ModuleType, second: str, second_at_limit: bool, settled: str
+) -> None:
+    first = "Paid to: " + "North Bay Ltd, " * 12
+    loop = xiaomi.find_loop(first, at_limit=False)
+
+    assert xiaomi.settle_loop(first, loop, second, second_at_limit) == settled
+
+
+@dataclass
+class _ScriptedProcessor(_Processor):
+    """Decodes the tokens of a read; pad and end tokens write nothing."""
+
+    def decode(self, row: Any, skip_special_tokens: bool) -> str:
+        assert skip_special_tokens
+        return "".join(chr(token) for token in row if token > 1)
+
+
+@dataclass
+class _ScriptedModel:
+    """Writes the read of a crop by its width; with a penalty, its retry."""
+
+    processor: _ScriptedProcessor
+    reads: dict[int, str]
+    retries: dict[int, str]
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def generate(self, input_ids: Any, **options: Any) -> Any:
+        self.calls.append(options)
+        source = self.retries if "repetition_penalty" in options else self.reads
+        crops = self.processor.crops
+        texts = [source[crops[int(row[-1])].width] for row in input_ids]
+        width = max(len(text) for text in texts) + 1
+        rows = [[ord(char) for char in text] + [1] for text in texts]
+        new = np.array([row + [0] * (width - len(row)) for row in rows])
+        return np.concatenate([input_ids, new], axis=1)
+
+
+def test_a_looped_read_is_read_again_with_a_penalty(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    looped = "Paid to: " + "North Bay Ltd, " * 12
+    processor = _ScriptedProcessor()
+    model = _ScriptedModel(
+        processor,
+        reads={100: "Plain line", 110: looped, 120: "Other line"},
+        retries={110: "Paid to: North Bay Ltd, East Pier Co."},
+    )
+    predictor = xiaomi.XiaomiRecognitionPredictor(model, processor, "cpu")
+    page = Image.new("RGB", (400, 300), "white")
+    polygons = [[_box(0, 0, 100, 40), _box(0, 50, 110, 90), _box(0, 100, 120, 140)]]
+
+    results = predictor([page], polygons=polygons, recognition_batch_size=8)
+
+    assert [line.text for line in results[0].text_lines] == [
+        "Plain line",
+        "Paid to: North Bay Ltd, East Pier Co.",
+        "Other line",
+    ]
+    first, retry = model.calls
+    assert "repetition_penalty" not in first
+    assert retry["repetition_penalty"] == xiaomi.RETRY_REPETITION_PENALTY
+
+
+def test_a_read_at_the_limit_needs_fewer_repeats_for_a_loop(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    looped = "Sum 12 " + "ab-cd-ef-gh-ij " * 5
+    processor = _ScriptedProcessor()
+    model = _ScriptedModel(processor, reads={100: looped}, retries={100: "Sum 12 ab"})
+    predictor = xiaomi.XiaomiRecognitionPredictor(model, processor, "cpu")
+    page = Image.new("RGB", (400, 300), "white")
+    polygon = [[_box(0, 0, 100, 40)]]
+
+    cut = predictor([page], polygons=polygon, max_tokens=len(looped))
+    ended = predictor([page], polygons=polygon, max_tokens=len(looped) + 1)
+
+    assert cut[0].text_lines[0].text == "Sum 12 ab-cd-ef-gh-ij"
+    assert ended[0].text_lines[0].text == looped
+    assert len(model.calls) == 3
