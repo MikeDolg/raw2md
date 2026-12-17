@@ -8,7 +8,9 @@ dictionary holds the model output itself. `to_tag_stream` then turns that
 Markdown with LaTeX into the tag stream of surya: `<math>`, `<b>`, `<br>`, and
 one character per text character, each with the box of its crop. The model
 spaces every LaTeX token apart (`x _ {k}`, `1 2`); the stream drops those
-spaces.
+spaces. A text read also loses the cell tags of the table task of the model
+(`<fcel>`), and an inline formula of a plain superscript alone (`kg/m $^{3}$`)
+becomes `<sup>` on the word to its left, as surya writes it.
 """
 
 from __future__ import annotations
@@ -51,7 +53,20 @@ _DELIMITED_MATH = re.compile(
 )
 _HEADING_MARK = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
 _BOLD = re.compile(r"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*")
-_TAG = re.compile(r"(<math display=\"block\">|<math>|</math>|<b>|</b>|<br>)")
+_TAG = re.compile(
+    r"(<math display=\"block\">|<math>|</math>|<b>|</b>|<br>|<sup>|</sup>)"
+)
+# The cell tags of the table task of the model; a run of them parts two values.
+_TABLE_TAGS = re.compile(
+    r"(?:\s*</?(?:fcel|ecel|lcel|ucel|xcel|nl|ched|rhed|srow)>)+\s*"
+)
+# A tag cut short at the end of a read that holds cell tags, as in `<l`.
+_TABLE_TAG_STUB = re.compile(r"\s*</?[a-z]{0,3}>?$")
+# An inline formula of one superscript of plain text: digits, letters, signs.
+_LONE_SUPERSCRIPT = re.compile(
+    r"\s*(?:\{\s*\}\s*)?\^\s*(?:\{\s*([^\s{}\\$^_<>&](?:[^{}\\$^_<>&]*[^\s{}\\$^_<>&])?)\s*\}"
+    r"|([^\s{}\\$^_<>&]))\s*"
+)
 
 _CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
 # Commands whose braced argument stays as read: a text argument prints its
@@ -92,7 +107,7 @@ def vlm_to_html(text: str, task: str) -> str:
 
     A formula read without delimiters is one display formula.
     """
-    text = text.strip()
+    text = strip_table_tags(text).strip()
     if task == FORMULA_TASK and not _DELIMITED_MATH.search(text):
         return f'<math display="block">{compact_latex(text)}</math>' if text else ""
     # Bold goes first: its markers may enclose a math span. A marker inside a
@@ -108,10 +123,33 @@ def vlm_to_html(text: str, task: str) -> str:
             parts.append(f'<math display="block">{compact_latex(display)}</math>')
         else:
             inline = match.group("i1") or match.group("i2")
-            parts.append(f"<math>{compact_latex(inline)}</math>")
+            parts.append(_inline_to_html(inline, task, parts))
         last = match.end()
     parts.append(_prose_to_html(text[last:]))
     return "".join(parts)
+
+
+def strip_table_tags(text: str) -> str:
+    """The read without the cell tags of the table task; a space parts the values."""
+    if not _TABLE_TAGS.search(text):
+        return text
+    return _TABLE_TAG_STUB.sub("", _TABLE_TAGS.sub(" ", text).strip())
+
+
+def _inline_to_html(inline: str, task: str, parts: list[str]) -> str:
+    """An inline formula; a lone superscript after a word becomes `<sup>`.
+
+    The superscript joins the text to its left in `parts`. After a formula it
+    stays math, as notation of that formula. At the start of a line it stays
+    math too: the engine wraps the opening signs of a footnote in its own
+    `<sup>`, which would split a tag there.
+    """
+    superscript = _LONE_SUPERSCRIPT.fullmatch(inline)
+    left = parts[-1].rstrip(" \t") if parts else ""
+    if task != TEXT_TASK or superscript is None or not left or left.endswith("<br>"):
+        return f"<math>{compact_latex(inline)}</math>"
+    parts[-1] = left
+    return f"<sup>{superscript.group(1) or superscript.group(2)}</sup>"
 
 
 def _bold_to_html(bold: re.Match[str], spans: list[tuple[int, int]]) -> str:

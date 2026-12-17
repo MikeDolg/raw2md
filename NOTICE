@@ -399,6 +399,10 @@ of the repository holds each change with its diff.
   between the tokens of a formula; the formula renders the same. A bold
   marker inside a formula stays math (2026-12-17). Changed file, under
   src/raw2md_engine/surya/: `recognition/xiaomi.py`.
+- The tag stream of the new predictor drops the cell tags of the table task
+  of the model from a text read, and writes an inline formula of a plain
+  superscript alone as `<sup>` on the word to its left (2026-12-17).
+  Changed file, under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

@@ -278,6 +278,50 @@ def test_model_output_becomes_surya_tags(
     assert xiaomi.vlm_to_html(read, task) == html
 
 
+@pytest.mark.parametrize(
+    ("read", "html"),
+    [
+        ("density 900 kg/m \\( ^{3} \\) , then", "density 900 kg/m<sup>3</sup> , then"),
+        ("rate 5 s$^{-1}$ and 2 s $^2$", "rate 5 s<sup>-1</sup> and 2 s<sup>2</sup>"),
+        ("Ann Lee ${}^{a}$", "Ann Lee<sup>a</sup>"),
+        ("as follows. \\(^{2)}\\) Next", "as follows.<sup>2)</sup> Next"),
+        ("**Ann Lee** $^{1}$", "<b>Ann Lee</b><sup>1</sup>"),
+        ("\\(^{1}\\)First note", "<math>^{1}</math>First note"),
+        ("end\n$^{2}$ Second note", "end<br><math>^{2}</math> Second note"),
+        ("at 25$^{\\circ}$C", "at 25<math>^{\\circ}</math>C"),
+        ("$x$ $^{2}$", "<math>x</math> <math>^{2}</math>"),
+        ("a $^{x_1}$", "a <math>^{x_1}</math>"),
+        ("a $^{ }$", "a <math>^{}</math>"),
+    ],
+)
+def test_lone_superscript_joins_the_word_on_its_left(
+    xiaomi: types.ModuleType, read: str, html: str
+) -> None:
+    assert xiaomi.vlm_to_html(read, "text") == html
+
+
+def test_lone_superscript_of_a_formula_read_stays_math(
+    xiaomi: types.ModuleType,
+) -> None:
+    assert xiaomi.vlm_to_html("a \\(^{2}\\)", "formula") == "a <math>^{2}</math>"
+
+
+@pytest.mark.parametrize(
+    ("read", "html"),
+    [
+        ("<fcel>10.5<fcel>12.0<nl>", "10.5 12.0"),
+        ("<ecel><fcel>Total<lcel><l", "Total"),
+        ("Total <ecel>\n<nl> 7", "Total 7"),
+        ("<ecel><nl>", ""),
+        ("x <l", "x <l"),
+    ],
+)
+def test_table_tags_leave_a_text_read(
+    xiaomi: types.ModuleType, read: str, html: str
+) -> None:
+    assert xiaomi.vlm_to_html(read, "text") == html
+
+
 def test_bold_markers_inside_math_stay_math(xiaomi: types.ModuleType) -> None:
     read = "Range [\\(\\psi^{**}\\)... \\(\\phi^{**}\\)] and **bold**"
 
@@ -378,6 +422,17 @@ def test_tag_stream_gives_one_char_per_character_and_tag(
     }
     assert line.polygon == _box(5, 5, 85, 45)
     assert result.image_bbox == [0, 0, 100, 50]
+
+
+def test_tag_stream_keeps_a_superscript_tag_as_one_char(
+    xiaomi: types.ModuleType, engine: Loader
+) -> None:
+    (result,) = xiaomi.to_tag_stream([_raw(engine, "m $^{2}$")], "text")
+
+    (line,) = result.text_lines
+    assert line.text == "m<sup>2</sup>"
+    assert [char.text for char in line.chars] == ["m", "<sup>", "2", "</sup>"]
+    assert [char.bbox_valid for char in line.chars] == [True, False, True, False]
 
 
 def test_tag_stream_chars_own_their_boxes(
