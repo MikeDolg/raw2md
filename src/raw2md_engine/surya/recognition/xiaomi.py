@@ -386,16 +386,27 @@ def _white_outside(
 
 @dataclass(frozen=True)
 class Loop:
-    """A loop of a read: the read before `start` is sound; `kept` holds one copy."""
+    """A loop of a read: the read before `start` is sound; `kept` holds one copy.
+
+    `keep` lists the pieces of the read after the loop that a second read must
+    hold again to replace the first.
+    """
 
     start: int
     kept: str
+    keep: tuple[str, ...] = ()
 
 
 def find_loop(text: str, at_limit: bool) -> Loop | None:
     """The loop of a read, or None; `at_limit` tells a read cut at the token limit."""
     text = text.rstrip()
     return _loop_tail(text, at_limit) or _loop_line(text, at_limit) or _loop_run(text)
+
+
+def _is_cut_of(stub: str, piece: str) -> bool:
+    """Whether `stub` is `piece` cut short, a closing mark of the cut allowed."""
+    letters = iter(piece)
+    return all(char in letters for char in stub)
 
 
 def _loop_tail(text: str, at_limit: bool) -> Loop | None:
@@ -423,6 +434,9 @@ def _loop_tail(text: str, at_limit: bool) -> Loop | None:
                     and covered >= LOOP_CHARS
                     and _WORD_CHAR.search(text[start - unit : start]) is not None
                 )
+            stub = text[end:]
+            if stub and not _is_cut_of(stub, text[end - unit : end]):
+                continue
             if loop and (best is None or covered > best[0]):
                 best = (covered, start)
     return None if best is None else Loop(best[1], text[: best[1]])
@@ -441,11 +455,15 @@ def _loop_line(text: str, at_limit: bool) -> Loop | None:
         or (not at_limit and count * len(line) < LOOP_CHARS)
     ):
         return None
-    first = re.search(rf"^[ \t]*{re.escape(line)}[ \t]*$", text, re.MULTILINE)
-    assert first is not None
-    start = first.end()
+    start = 0
+    for raw in text.split("\n"):
+        start += len(raw)
+        if raw.strip() == line:
+            break
+        start += 1
     rest = [piece for piece in text[start:].split("\n") if piece.strip() != line]
-    return Loop(start, text[:start] + "\n".join(rest))
+    keep = tuple(piece.strip() for piece in rest if piece.strip())
+    return Loop(start, text[:start] + "\n".join(rest), keep)
 
 
 def _loop_run(text: str) -> Loop | None:
@@ -453,19 +471,25 @@ def _loop_run(text: str) -> Loop | None:
     run = _CHAR_RUN.search(text)
     if run is None:
         return None
-    return Loop(run.start() + 1, text[: run.start() + 1] + text[run.end() :])
+    after = text[run.end() :]
+    keep = (after.strip(),) if after.strip() else ()
+    return Loop(run.start() + 1, text[: run.start() + 1] + after, keep)
 
 
 def settle_loop(first: str, loop: Loop, second: str, second_at_limit: bool) -> str:
     """The read of a looped crop from its first and its second read.
 
     The second read replaces the loop only when it repeats the first up to the
-    loop, ends before the token limit, and holds no loop itself; otherwise the
-    loop keeps one copy.
+    loop and after it, ends before the token limit, and holds no loop itself;
+    otherwise the loop keeps one copy. A second read equal to the first is
+    stable, so the first stands: its repeat is data.
     """
+    if not second_at_limit and second.rstrip() == first.rstrip():
+        return first
     if (
         not second_at_limit
         and second.startswith(first[: loop.start])
+        and all(piece in second for piece in loop.keep)
         and find_loop(second, at_limit=False) is None
     ):
         return second

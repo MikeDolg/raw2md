@@ -579,6 +579,49 @@ def test_settle_loop_takes_the_second_read_only_after_the_loop(
     assert xiaomi.settle_loop(first, loop, second, second_at_limit) == settled
 
 
+def test_find_loop_leaves_the_text_after_a_repeated_tail(
+    xiaomi: types.ModuleType,
+) -> None:
+    read = "Paid to: " + "North Bay Ltd, " * 12 + "Total: 7"
+
+    assert xiaomi.find_loop(read, at_limit=False) is None
+
+
+def test_find_loop_finds_a_line_loop_over_crlf_breaks(
+    xiaomi: types.ModuleType,
+) -> None:
+    line = "Annual revenue in thousands"
+    read = "\r\n".join([line] * 4 + ["Note 3"] + [line] * 5)
+
+    loop = xiaomi.find_loop(read, at_limit=False)
+
+    assert loop is not None
+    assert loop.start == len(line) + 1
+
+
+def test_settle_loop_keeps_the_text_after_a_run_in_the_block(
+    xiaomi: types.ModuleType,
+) -> None:
+    first = "Code " + "A" * 70 + "; total is 123."
+    loop = xiaomi.find_loop(first, at_limit=False)
+
+    assert loop is not None
+    assert xiaomi.settle_loop(first, loop, "Code A; total", False) == loop.kept
+    assert xiaomi.settle_loop(first, loop, "Code A; total is 123.", False) == (
+        "Code A; total is 123."
+    )
+
+
+def test_settle_loop_keeps_a_read_that_the_second_read_repeats(
+    xiaomi: types.ModuleType,
+) -> None:
+    first = "Mask " + "0" * 64
+    loop = xiaomi.find_loop(first, at_limit=False)
+
+    assert loop is not None
+    assert xiaomi.settle_loop(first, loop, first, False) == first
+
+
 @dataclass
 class _ScriptedProcessor(_Processor):
     """Decodes the tokens of a read; pad and end tokens write nothing."""
