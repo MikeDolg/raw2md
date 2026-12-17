@@ -79,6 +79,13 @@ def test_value_that_touches_the_edge_is_not_a_rule(engine: Loader) -> None:
     assert not _blank(engine, image)
 
 
+def test_digit_in_a_tightly_cut_crop_is_not_a_rule(engine: Loader) -> None:
+    image = Image.new("RGB", (50, 16), "white")
+    ImageDraw.Draw(image).line([(25, 1), (25, 14)], fill="black", width=3)
+
+    assert not _blank(engine, image)
+
+
 def test_short_dash_is_not_a_rule(engine: Loader) -> None:
     image = _ruled_cell()
     ImageDraw.Draw(image).line([(70, 22), (110, 22)], fill="black", width=2)
@@ -95,6 +102,8 @@ def test_short_dash_is_not_a_rule(engine: Loader) -> None:
         ("||", ""),
         (chr(0xFF5C) + "invented value", "invented value"),
         ("a | b", "a | b"),
+        ("|r|", "|r|"),
+        ("|58|", "58"),
         ("<math>\\left|x\\right|</math>", "<math>\\left|x\\right|</math>"),
     ],
 )

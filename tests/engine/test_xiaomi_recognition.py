@@ -354,6 +354,8 @@ def test_bold_markers_inside_math_stay_math(xiaomi: types.ModuleType) -> None:
         ("0<x<1", "0< x<1"),
         ("a < 1", "a<1"),
         ("\\text {open", "\\text{open"),
+        ("x \\fbox { a b } y", "x\\fbox{ a b }y"),
+        ("x \\verb|a b| y", "x\\verb|a b|y"),
         ("  ", ""),
     ],
 )

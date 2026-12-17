@@ -83,6 +83,9 @@ _TEXT_COMMANDS = frozenset(
         "textnormal",
         "mbox",
         "hbox",
+        "fbox",
+        "framebox",
+        "makebox",
         "mathrm",
         "operatorname",
         "tag",
@@ -201,7 +204,24 @@ def _compact(math: str) -> str:
         i = word.end()
         if word.group()[1:] in _TEXT_COMMANDS:
             i = _copy_argument(math, i, out)
+        elif word.group() == "\\verb":
+            i = _copy_verb(math, i, out)
     return "".join(out)
+
+
+def _copy_verb(math: str, start: int, out: list[str]) -> int:
+    """Copy the literal of `\\verb` at `start`, from its delimiter to the next.
+
+    Returns the index after it; with no closing delimiter, `start`.
+    """
+    i = start + 1 if math.startswith("*", start) else start
+    if i >= len(math) or math[i].isspace() or math[i].isalpha():
+        return start
+    end = math.find(math[i], i + 1)
+    if end < 0:
+        return start
+    out.append(math[start : end + 1])
+    return end + 1
 
 
 def _space_needed(before: str, after: str) -> bool:

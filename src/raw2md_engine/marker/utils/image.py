@@ -7,6 +7,9 @@ RULE_SPAN = 0.9
 # Ink left beside the rules, in pixels at 192 DPI, below which a cell holds
 # only specks: specks measured 2-9 px, the faintest character read 27 px.
 MIN_CELL_INK = 10
+# A crop with a side below this holds a line of text cut tight, where a
+# stroke of a digit spans the side like a rule does.
+MIN_RULE_CROP = 24
 
 
 def is_blank_image(image: Image.Image, polygon: list[list[int]] | None = None) -> bool:
@@ -49,6 +52,8 @@ def is_blank_cell(image: Image.Image, polygon: list[list[int]] | None = None) ->
         return True
     binarized = _binarize(np.asarray(image))
     height, width = binarized.shape
+    if min(height, width) < MIN_RULE_CROP:
+        return False
     # A zero border keeps a stroke that touches the edge from reading as longer.
     border = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
     across = np.ones((1, max(2, int(width * RULE_SPAN))), np.uint8)

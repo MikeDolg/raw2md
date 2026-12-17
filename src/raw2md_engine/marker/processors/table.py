@@ -36,6 +36,9 @@ logger = get_logger()
 # The glyphs that a printed rule at the side of a cell reads as.
 _RULE_GLYPHS = "|" + chr(0x2502) + chr(0x00A6) + chr(0xFF5C)
 _EDGE_RULES = re.compile(f"^[\\s{_RULE_GLYPHS}]+|[\\s{_RULE_GLYPHS}]+$")
+# Bars glued to a lettered value on both sides: an absolute value whose math
+# tags the recognition step already dropped, not two rules.
+_ABSOLUTE_VALUE = re.compile(r"^\|(?=\S)[^|]*[^\W\d_][^|]*(?<=\S)\|$")
 
 
 class TableProcessor(BaseProcessor):
@@ -783,6 +786,8 @@ class TableProcessor(BaseProcessor):
     def strip_edge_rules(text: str) -> str:
         # A rule beside the value reads as a bar at the edge of each line; a
         # bar inside a formula sits between the math tags.
+        if _ABSOLUTE_VALUE.match(text):
+            return text
         return _EDGE_RULES.sub("", text)
 
     def get_table_rec_batch_size(self):
