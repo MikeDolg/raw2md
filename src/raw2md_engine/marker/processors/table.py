@@ -18,7 +18,7 @@ from raw2md_engine.marker.util import (
     matrix_intersection_area,
     unwrap_math,
 )
-from raw2md_engine.marker.utils.image import is_blank_image
+from raw2md_engine.marker.utils.image import is_blank_cell
 from raw2md_engine.pdftext.extraction import table_output
 from raw2md_engine.surya.detection import DetectionPredictor, TextDetectionResult
 from raw2md_engine.surya.recognition.schema import TextLine
@@ -32,6 +32,10 @@ from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
 
 logger = get_logger()
+
+# The glyphs that a printed rule at the side of a cell reads as.
+_RULE_GLYPHS = "|" + chr(0x2502) + chr(0x00A6) + chr(0xFF5C)
+_EDGE_RULES = re.compile(f"^[\\s{_RULE_GLYPHS}]+|[\\s{_RULE_GLYPHS}]+$")
 
 
 class TableProcessor(BaseProcessor):
@@ -694,7 +698,7 @@ class TableProcessor(BaseProcessor):
                 any(
                     [
                         poly.height < 6,
-                        is_blank_image(table_image.crop(poly.bbox), poly.polygon),
+                        is_blank_cell(table_image.crop(poly.bbox), poly.polygon),
                     ]
                 )
                 for poly in polys
@@ -769,8 +773,17 @@ class TableProcessor(BaseProcessor):
             for cell_text, cell_needs_text in zip(ocr_res.text_lines, cells_need_text):
                 # Don't need to correct back to image size
                 # Table rec boxes are relative to the table
-                cell_text_lines = [{"text": t} for t in cell_text.text.split("<br>")]
+                cell_text_lines = [
+                    {"text": self.strip_edge_rules(t)}
+                    for t in cell_text.text.split("<br>")
+                ]
                 cell_needs_text.text_lines = cell_text_lines
+
+    @staticmethod
+    def strip_edge_rules(text: str) -> str:
+        # A rule beside the value reads as a bar at the edge of each line; a
+        # bar inside a formula sits between the math tags.
+        return _EDGE_RULES.sub("", text)
 
     def get_table_rec_batch_size(self):
         if self.table_rec_batch_size is not None:

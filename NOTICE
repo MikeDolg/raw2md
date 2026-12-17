@@ -403,6 +403,11 @@ of the repository holds each change with its diff.
   of the model from a text read, and writes an inline formula of a plain
   superscript alone as `<sup>` on the word to its left (2026-12-17).
   Changed file, under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
+- The table processor does not read a cell crop whose only ink is the
+  rules of the table, the edge of a fill, or specks: the model invents text
+  on it. A bar at the edge of a line of a cell read, which a printed rule
+  beside the value gives, goes (2026-12-17). Changed files, under
+  src/raw2md_engine/marker/: `processors/table.py` and `utils/image.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
