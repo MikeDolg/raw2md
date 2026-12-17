@@ -156,7 +156,7 @@ def test_equation_processor_reads_boxes_as_formulas(engine: Loader) -> None:
 
     reads = processor.get_latex_batched([image], [[[10.0, 10.0, 190.0, 60.0]]])
 
-    assert reads == [['<math display="block">E = m c^{2}</math>']]
+    assert reads == [['<math display="block">E=mc^{2}</math>']]
     call = model.calls[0]
     assert "polygons" not in call
     assert call["bboxes"] == [[[10.0, 10.0, 190.0, 60.0]]]

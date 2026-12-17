@@ -6,7 +6,9 @@ take the formula prompt, polygons take the text prompt. It returns the raw
 text of the model, one `TextLine` per crop, so that a record of the model
 dictionary holds the model output itself. `to_tag_stream` then turns that
 Markdown with LaTeX into the tag stream of surya: `<math>`, `<b>`, `<br>`, and
-one character per text character, each with the box of its crop.
+one character per text character, each with the box of its crop. The model
+spaces every LaTeX token apart (`x _ {k}`, `1 2`); the stream drops those
+spaces.
 """
 
 from __future__ import annotations
@@ -51,6 +53,32 @@ _HEADING_MARK = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
 _BOLD = re.compile(r"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*")
 _TAG = re.compile(r"(<math display=\"block\">|<math>|</math>|<b>|</b>|<br>)")
 
+_CONTROL_WORD = re.compile(r"\\[A-Za-z]+")
+# Commands whose braced argument stays as read: a text argument prints its
+# spaces, and an upright name keeps the words of the source apart.
+_TEXT_COMMANDS = frozenset(
+    {
+        "text",
+        "textrm",
+        "textit",
+        "textbf",
+        "textsf",
+        "texttt",
+        "textup",
+        "textnormal",
+        "mbox",
+        "hbox",
+        "mathrm",
+        "operatorname",
+        "tag",
+    }
+)
+# An equation number held off the formula by a plain space: the space is all
+# that tells it from a factor, as in `f (9)` against `f(9)`.
+_SPACED_NUMBER = re.compile(
+    r"(?<=\S)\s+(\(\s*[A-Za-z]{0,2}\s*\d[\d.\s]*[a-z]?\s*\))\s*$"
+)
+
 
 def dtype_name(device: str, capability: tuple[int, int] | None) -> str:
     """The precision of the model: BF16 needs compute capability 8 or more."""
@@ -66,22 +94,121 @@ def vlm_to_html(text: str, task: str) -> str:
     """
     text = text.strip()
     if task == FORMULA_TASK and not _DELIMITED_MATH.search(text):
-        return f'<math display="block">{text}</math>' if text else ""
-    # Bold goes first: its markers may enclose a math span.
-    text = _BOLD.sub(r"<b>\1</b>", text)
+        return f'<math display="block">{compact_latex(text)}</math>' if text else ""
+    # Bold goes first: its markers may enclose a math span. A marker inside a
+    # span is math, as in `\psi^{**}`.
+    spans = [match.span() for match in _DELIMITED_MATH.finditer(text)]
+    text = _BOLD.sub(lambda bold: _bold_to_html(bold, spans), text)
     parts: list[str] = []
     last = 0
     for match in _DELIMITED_MATH.finditer(text):
         parts.append(_prose_to_html(text[last : match.start()]))
         display = match.group("d1") or match.group("d2")
         if display is not None:
-            parts.append(f'<math display="block">{display.strip()}</math>')
+            parts.append(f'<math display="block">{compact_latex(display)}</math>')
         else:
             inline = match.group("i1") or match.group("i2")
-            parts.append(f"<math>{inline.strip()}</math>")
+            parts.append(f"<math>{compact_latex(inline)}</math>")
         last = match.end()
     parts.append(_prose_to_html(text[last:]))
     return "".join(parts)
+
+
+def _bold_to_html(bold: re.Match[str], spans: list[tuple[int, int]]) -> str:
+    start, end = bold.span()
+    if any(s < start < e or s < end < e for s, e in spans):
+        return bold.group()
+    return f"<b>{bold.group(1)}</b>"
+
+
+def compact_latex(math: str) -> str:
+    """The formula without the spaces that the model puts between its tokens.
+
+    Math mode ignores a space, so the formula renders the same. A space stays
+    where it ends a control word before a letter, after `\\\\` before `[` or
+    `*` (it keeps them from becoming an option), next to a letter outside
+    ASCII, and before a trailing equation number; a text argument stays as
+    read. `<` before a letter gets a space, so the engine does not take `<x`
+    for an HTML tag.
+    """
+    number = _SPACED_NUMBER.search(math)
+    if number is not None:
+        return f"{_compact(math[: number.start()])} {_compact(number.group(1))}"
+    return _compact(math)
+
+
+def _compact(math: str) -> str:
+    out: list[str] = []
+    i = 0
+    while i < len(math):
+        char = math[i]
+        if char.isspace():
+            while i < len(math) and math[i].isspace():
+                i += 1
+            if out and i < len(math) and _space_needed(out[-1], math[i]):
+                out.append(" ")
+            continue
+        if char != "\\":
+            out.append(char)
+            i += 1
+            if char == "<" and i < len(math) and _space_needed(char, math[i]):
+                out.append(" ")
+            continue
+        word = _CONTROL_WORD.match(math, i)
+        if word is None:
+            out.append(math[i : i + 2])
+            i += 2
+            continue
+        out.append(word.group())
+        i = word.end()
+        if word.group()[1:] in _TEXT_COMMANDS:
+            i = _copy_argument(math, i, out)
+    return "".join(out)
+
+
+def _space_needed(before: str, after: str) -> bool:
+    if before == "\\\\":
+        return after in "[*"
+    if before == "<":
+        return after.isalpha() or after in "/!"
+    if not after.isalpha():
+        return False
+    if _CONTROL_WORD.fullmatch(before) is not None:
+        return True
+    # Words of a script outside ASCII in math are prose; they keep their breaks.
+    return before.isalpha() and not (before.isascii() and after.isascii())
+
+
+def _copy_argument(math: str, start: int, out: list[str]) -> int:
+    """Copy the braced argument at `start`, past spaces and a star, as read.
+
+    Returns the index after it; with no braced argument there, `start`.
+    """
+    i = start
+    while i < len(math) and math[i].isspace():
+        i += 1
+    star = i < len(math) and math[i] == "*"
+    if star:
+        i += 1
+        while i < len(math) and math[i].isspace():
+            i += 1
+    if i >= len(math) or math[i] != "{":
+        return start
+    depth = 0
+    end = i
+    while end < len(math):
+        if math[end] == "\\":
+            end += 2
+            continue
+        if math[end] == "{":
+            depth += 1
+        elif math[end] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        end += 1
+    out.append(("*" if star else "") + math[i : end + 1])
+    return end + 1
 
 
 def _prose_to_html(text: str) -> str:

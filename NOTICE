@@ -395,7 +395,11 @@ of the repository holds each change with its diff.
   `surya/common/util.py`, `surya/common/xla.py`, and `surya/settings.py`.
   Removed files: `surya/foundation/`, `surya/common/surya/`,
   `surya/input/processing.py`, and `surya/recognition/postprocessing.py`.
+- The tag stream of the new predictor drops the spaces that the model puts
+  between the tokens of a formula; the formula renders the same. A bold
+  marker inside a formula stays math (2026-12-17). Changed file, under
+  src/raw2md_engine/surya/: `recognition/xiaomi.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-13.
+Last change: 2026-12-17.

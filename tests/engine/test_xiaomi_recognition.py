@@ -256,7 +256,8 @@ def test_precision_follows_compute_capability(
 @pytest.mark.parametrize(
     ("read", "task", "html"),
     [
-        ("E = mc^2", "formula", '<math display="block">E = mc^2</math>'),
+        ("E = mc^2", "formula", '<math display="block">E=mc^2</math>'),
+        ("Let $x _ {k}$ go", "text", "Let <math>x_{k}</math> go"),
         ("$$a+b$$", "formula", '<math display="block">a+b</math>'),
         ("Sum \\[ a+b \\] end", "text", 'Sum <math display="block">a+b</math> end'),
         (
@@ -275,6 +276,57 @@ def test_model_output_becomes_surya_tags(
     xiaomi: types.ModuleType, read: str, task: str, html: str
 ) -> None:
     assert xiaomi.vlm_to_html(read, task) == html
+
+
+def test_bold_markers_inside_math_stay_math(xiaomi: types.ModuleType) -> None:
+    read = "Range [\\(\\psi^{**}\\)... \\(\\phi^{**}\\)] and **bold**"
+
+    assert xiaomi.vlm_to_html(read, "text") == (
+        "Range [<math>\\psi^{**}</math>... <math>\\phi^{**}</math>] and <b>bold</b>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("math", "compact"),
+    [
+        ("x _ {k} ^ {2}", "x_{k}^{2}"),
+        ("2 4 7 + 1 . 5", "247+1.5"),
+        ("\\alpha _ {k} + \\frac {1}{2}", "\\alpha_{k}+\\frac{1}{2}"),
+        ("\\cdot x \\cdot 2", "\\cdot x\\cdot2"),
+        ("\\sin \\theta", "\\sin\\theta"),
+        ("a \\ b \\, c", "a\\ b\\,c"),
+        ("\\text { if } x", "\\text{ if }x"),
+        ("\\text {a {b c} d} e", "\\text{a {b c} d}e"),
+        ("\\mathrm {k g} / m", "\\mathrm{k g}/m"),
+        ("\\operatorname* {arg max} _ {x}", "\\operatorname*{arg max}_{x}"),
+        ("a = b \\tag {1 a}", "a=b\\tag{1 a}"),
+        ("a = b \\tag* {(i)}", "a=b\\tag*{(i)}"),
+        ("a \\\\ [ x ^ {2} < 1 ]", "a\\\\ [x^{2}<1]"),
+        ("a \\\\ b", "a\\\\b"),
+        ("k _ {d} (9)", "k_{d} (9)"),
+        ("x = 1 \\quad ( 3 . 2 a )", "x=1\\quad (3.2a)"),
+        ("f (x)", "f(x)"),
+        ("[ x ^ {2} < a ^ {2} ]", "[x^{2}< a^{2}]"),
+        ("0<x<1", "0< x<1"),
+        ("a < 1", "a<1"),
+        ("\\text {open", "\\text{open"),
+        ("  ", ""),
+    ],
+)
+def test_compact_latex_drops_the_spaces_between_tokens(
+    xiaomi: types.ModuleType, math: str, compact: str
+) -> None:
+    assert xiaomi.compact_latex(math) == compact
+
+
+def test_compact_latex_keeps_the_breaks_of_a_word_outside_ascii(
+    xiaomi: types.ModuleType,
+) -> None:
+    word = chr(0x0434) + chr(0x0430)
+
+    assert (
+        xiaomi.compact_latex(f"{word} b ^ {{2}} {word} ,") == f"{word} b^{{2}}{word},"
+    )
 
 
 def _raw(engine: Loader, *reads: str) -> Any:
