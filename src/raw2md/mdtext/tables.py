@@ -165,7 +165,8 @@ def _grid_loss(
     """The details of one table's grid losses, keyed by the row that shows each.
 
     A missing header is reported on the delimiter row. A row keeps its first
-    detail.
+    detail. A run whose column holds a spaced value of as many pieces is that
+    value (`_spaced_value_columns`).
     """
     flagged: dict[int, str] = {}
     if header is None:
@@ -177,9 +178,17 @@ def _grid_loss(
         width,
         None if header is None else seg_list[header][0],
     )
+    spaced = _spaced_value_columns(
+        (seg_list[row][0] for row in rows if row != header), width
+    )
     for row in rows:
-        pieces = _crushed_row_stack(table_cells(seg_list[row][0]), forms)
-        if pieces is not None:
+        runs = _crushed_row_runs(table_cells(seg_list[row][0]), forms)
+        pieces = sum(
+            len(run.pieces)
+            for index, run in runs.items()
+            if (index, len(run.pieces)) not in spaced
+        )
+        if pieces:
             flagged.setdefault(row, f"collapsed={pieces} width={width}")
     return flagged
 
@@ -426,17 +435,7 @@ def _crushed_row_runs(
         if not rows:
             continue
         pieces = _run_columns(rows)
-        left = 0
-        probe = index - 1
-        while probe >= 0 and not cells[probe].strip():
-            left += 1
-            probe -= 1
-        right = 0
-        probe = index + 1
-        while probe < len(cells) and not cells[probe].strip():
-            right += 1
-            probe += 1
-        room = 1 + left + right
+        left, room = _run_room(cells, index)
         if room < len(pieces):
             entry = _contents_entry_pieces(pieces)
             if entry and room >= len(entry):
@@ -455,6 +454,46 @@ def _crushed_row_runs(
         1 for index, cell in enumerate(cells) if index not in runs and cell.strip()
     )
     return runs if values <= len(cells) else {}
+
+
+def _run_room(cells: list[str], index: int) -> tuple[int, int]:
+    """The blank cells left of `index`, and the room a run there can spread over.
+
+    The room is the cell itself and the unbroken blanks on either side of it.
+    """
+    left = 0
+    probe = index - 1
+    while probe >= 0 and not cells[probe].strip():
+        left += 1
+        probe -= 1
+    right = 0
+    probe = index + 1
+    while probe < len(cells) and not cells[probe].strip():
+        right += 1
+        probe += 1
+    return left, 1 + left + right
+
+
+def _spaced_value_columns(
+    rows: Iterable[str], width: int
+) -> frozenset[tuple[int, int]]:
+    """(column, pieces) where the column holds a value with inner spaces of its own.
+
+    Witness: a cell of that column splits into that many value-shaped pieces
+    in a row whose filled neighbours leave no room for a run. No boundary
+    could be lost there, so the space belongs to the value: a catalogue code
+    (`6AB1 234-5CD67`) or a decimal with grouped fraction digits (`0,477 1213`).
+    """
+    witnessed: set[tuple[int, int]] = set()
+    for row in rows:
+        cells = table_cells(row)
+        if len(cells) != width:
+            continue
+        for index, cell in enumerate(cells):
+            stack = _crushed_cell_rows(cell, sole=False)
+            if stack and _run_room(cells, index)[1] < len(stack[0]):
+                witnessed.add((index, len(stack[0])))
+    return frozenset(witnessed)
 
 
 def _crushed_row_cells(

@@ -1676,6 +1676,64 @@ def test_a_number_printed_with_group_spaces_is_not_anchored() -> None:
     assert "broken-table" not in _reported(text)
 
 
+# An order code with an inner space; the last row has no blank beside it.
+_SPACED_CODE_TABLE = (
+    "| Part | Kit | Spare | Order no. |\n"
+    "|---|---|---|---|\n"
+    "| Bracket, steel |  |  | 4XY2 310-1AB02 |\n"
+    "| Bracket, cast | x |  | 4XY2 310-2AB02 |\n"
+    "| Hinge, left |  | x | 4XY2 415-7CD11-0AA0 |\n"
+)
+
+
+def test_a_spaced_value_its_column_keeps_where_no_run_fits_is_not_anchored() -> None:
+    assert "broken-table" not in _reported(_SPACED_CODE_TABLE)
+
+
+def test_a_decimal_with_grouped_fraction_digits_is_not_anchored() -> None:
+    text = (
+        "| n | Term | log | Mark | Weight |\n"
+        "|---|---|---|---|---|\n"
+        "|  | $a_1$ | 1,301 0300 | $m_1$ | 0,477 1213 |\n"
+        "|  | $a_2$ | 0,698 9700 |  |  |\n"
+        "|  | $a_3$ | 2,602 0600 |  |  |\n"
+    )
+    assert "broken-table" not in _reported(text)
+
+
+def test_a_spaced_value_without_a_witness_row_is_still_anchored() -> None:
+    # Every row leaves room for a run, so the table cannot tell the two apart.
+    text = (
+        "| Part | Kit | Order no. |\n"
+        "|---|---|---|\n"
+        "| Bracket, steel |  | 4XY2 310-1AB02 |\n"
+        "| Bracket, cast |  | 4XY2 310-2AB02 |\n"
+    )
+    assert _reported(text).count("broken-table collapsed=2 width=3") == 2
+
+
+def test_a_witness_of_another_piece_count_leaves_a_crushed_run_anchored() -> None:
+    text = (
+        "| Part | Kit | Spare | Order no. |\n"
+        "|---|---|---|---|\n"
+        "| Bracket, cast | x |  | 4XY2 310-2AB02 |\n"
+        "| Hinge, left |  | x | 4XY2 415-7CD11-0AA0 |\n"
+        "| Hinge, right |  |  | 4XY2 416 7CD12 |\n"
+    )
+    assert _reported(text) == "broken-table collapsed=3 width=4"
+
+
+def test_a_witness_in_another_column_leaves_a_crushed_run_anchored() -> None:
+    text = (
+        "| Code | Bore | Cross | Width |\n"
+        "|---|---|---|---|\n"
+        "| 4-236 | 104.20 | 108.10 | 109.90 |\n"
+        "| 4-235 | 103.87 103.23 |  |  |\n"
+        "| 4-234 | 103.50 | 107.40 | 108.80 108.20 |\n"
+    )
+    assert "broken-table collapsed=2 width=4" in _reported(text)
+
+
 def test_only_the_rows_their_own_columns_confirm_are_counted() -> None:
     # Header repeats outnumber the damaged rows in a catalogue.
     repeat = "| Type<br>Size<br>Mass |  |  |\n"

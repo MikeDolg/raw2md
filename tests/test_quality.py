@@ -2576,6 +2576,19 @@ def test_one_broken_table_row_in_a_long_body_does_not_make_it_bad() -> None:
     assert ev.metrics["broken_tables"] == 1
 
 
+def test_a_column_of_spaced_codes_is_not_a_broken_table() -> None:
+    # The last row's filled neighbours prove the space belongs to the code.
+    body = (
+        _filler_lines(40)
+        + "\n| Part | Kit | Spare | Order no. |\n|---|---|---|---|\n"
+        + "| Bracket, steel |  |  | 4XY2 310-1AB02 |\n" * 6
+        + "| Hinge, left |  | x | 4XY2 415-7CD11 |\n\nFollowing paragraph words.\n"
+    )
+    ev = evaluate(body)
+    assert "broken_tables" not in ev.metrics
+    assert ev.status is ResultStatus.OK
+
+
 def test_a_table_broken_down_the_middle_is_bad() -> None:
     # Half the rows of the table collapsed, well past one per 1000 body lines.
     body = _filler_lines(1500) + "\n" + _half_broken_table(40) + "\n"
