@@ -63,7 +63,9 @@ RETRY_REPETITION_PENALTY = 1.1
 # The vision encoder merges 2 x 2 patches of 16 px; a thinner crop gets a
 # white margin up to one merged patch.
 MIN_SIDE = 32
-DEFAULT_BATCH_SIZE = 4
+# Eight blocks a batch read fastest on 24 GB cards. A 4 GB card reads faster
+# at batch 1, the only size that the graph decoder takes.
+DEFAULT_BATCH_SIZE = 8
 
 _DELIMITED_MATH = re.compile(
     r"\\\[(?P<d1>.+?)\\\]|\$\$(?P<d2>.+?)\$\$|\\\((?P<i1>.+?)\\\)"

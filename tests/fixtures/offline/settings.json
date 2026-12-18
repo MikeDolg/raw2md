@@ -33,7 +33,7 @@
     }
   },
   "raw2md-engine": {
-    "recognition_batch_size": 8
+    "recognition_batch_size": 1
   },
   "log_file": false
 }

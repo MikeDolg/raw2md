@@ -62,7 +62,7 @@ class BundledEngine(Engine):
 
     `temp_root` is used only for a non-ASCII source path. `cuda` False forces
     CPU. `log_stream` receives the engine output; without it the output is
-    discarded. `recognition_batch_size` None leaves the engine's device default.
+    discarded. `recognition_batch_size` None leaves the engine default.
     `caption_labels` None takes the section of the shipped keywords.yaml.
     """
 

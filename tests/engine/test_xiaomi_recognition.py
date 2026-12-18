@@ -163,16 +163,16 @@ def test_reads_keep_the_order_of_the_polygons(
     ]
 
 
-def test_batch_size_defaults_to_four(
+def test_batch_size_defaults_to_eight(
     xiaomi: types.ModuleType, fake_torch: None
 ) -> None:
     predictor, _model, processor = _predictor(xiaomi)
     page = Image.new("RGB", (400, 300), "white")
-    polygons = [[_box(0, 10 * i, 100 + i, 10 * i + 40) for i in range(6)]]
+    polygons = [[_box(0, 10 * i, 100 + i, 10 * i + 40) for i in range(10)]]
 
     predictor([page], polygons=polygons)
 
-    assert [len(batch) for batch in processor.batches] == [4, 2]
+    assert [len(batch) for batch in processor.batches] == [8, 2]
 
 
 @pytest.mark.parametrize(("max_tokens", "limit"), [(None, 768), (2048, 768), (40, 40)])
