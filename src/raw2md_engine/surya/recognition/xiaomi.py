@@ -25,6 +25,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
+from raw2md_engine.surya.recognition.graph import GraphDecoder
 from raw2md_engine.surya.recognition.schema import OCRResult, TextChar, TextLine
 from raw2md_engine.surya.recognition.util import (
     clean_math_tags,
@@ -503,20 +504,24 @@ class XiaomiRecognitionPredictor:
     with no characters; `to_tag_stream` gives the lines that the engine uses.
     Generation is greedy with the key-value cache on, which the configuration
     of the model turns off. A read caught in a loop is read again with a
-    repetition penalty.
+    repetition penalty. On CUDA a CUDA graph decodes a greedy read of one
+    crop; `graph=False` leaves every read to `generate`.
     """
 
-    def __init__(self, model: Any, processor: Any, device: str):
+    def __init__(self, model: Any, processor: Any, device: str, graph: bool = True):
         self.model = model
         self.processor = processor
         self.device = device
         self.disable_tqdm = True
         tokenizer = processor.tokenizer
         self.stop_ids = {tokenizer.pad_token_id, tokenizer.eos_token_id}
+        self.decoder = (
+            GraphDecoder(model) if graph and str(device).startswith("cuda") else None
+        )
 
     @classmethod
     def load(
-        cls, device: str | None = None, dtype: Any = None
+        cls, device: str | None = None, dtype: Any = None, graph: bool = True
     ) -> XiaomiRecognitionPredictor:
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
@@ -537,7 +542,7 @@ class XiaomiRecognitionPredictor:
         processor = AutoProcessor.from_pretrained(path)
         processor.tokenizer.padding_side = "left"
         model = AutoModelForImageTextToText.from_pretrained(path, dtype=dtype)
-        return cls(model.to(device).eval(), processor, device)
+        return cls(model.to(device).eval(), processor, device, graph)
 
     def __call__(
         self,
@@ -652,15 +657,23 @@ class XiaomiRecognitionPredictor:
                 processor_kwargs={"padding": True},
             ).to(self.device)
             with torch.inference_mode():
-                out = self.model.generate(
-                    **inputs,
-                    max_new_tokens=limit,
-                    do_sample=False,
-                    use_cache=True,
-                    **options,
-                )
+                out = self.generate(inputs, limit, **options)
             new = out[:, inputs["input_ids"].shape[-1] :]
             for i, row in zip(part, new, strict=True):
                 written = sum(token not in self.stop_ids for token in row.tolist())
                 text = self.processor.decode(row, skip_special_tokens=True)
                 yield i, text, written >= limit
+
+    def generate(self, inputs: Any, limit: int, **options: Any) -> Any:
+        """The output ids of one batch of `inputs`, at most `limit` new tokens each.
+
+        The graph decoder takes a greedy read with no other option; the rest,
+        and each read that the decoder declines, go to `generate`.
+        """
+        if self.decoder is not None and not options:
+            out = self.decoder.generate(inputs, limit)
+            if out is not None:
+                return out
+        return self.model.generate(
+            **inputs, max_new_tokens=limit, do_sample=False, use_cache=True, **options
+        )

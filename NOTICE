@@ -412,7 +412,15 @@ of the repository holds each change with its diff.
   penalty; the new read replaces only the loop, else the loop keeps one
   copy (2026-12-17). Changed file, under src/raw2md_engine/surya/:
   `recognition/xiaomi.py`.
+- On CUDA the new predictor decodes a greedy read of one crop by replays
+  of a CUDA graph of one decode step, with the cache in buffers of a fixed
+  size; the image, the prefill, and the first token stay with `generate`.
+  A batch of crops, a read with a repetition penalty, an input too long
+  for the buffers, a model or a cache without the API that the graph uses,
+  and a failed capture read with `generate` (2026-12-18). Added file,
+  under src/raw2md_engine/surya/: `recognition/graph.py`. Changed file,
+  under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-17.
+Last change: 2026-12-18.
