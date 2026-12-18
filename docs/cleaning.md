@@ -107,9 +107,12 @@ symbol stays: its repair is the task of [inspection](inspection.md).
 | A formula cut into parts | `$$ y = a x^2 + b x $$`, `$$ + c $$` | `$$ y = a x^2 + b x + c$$` |
 | A formula wrapped across lines that the row above does not join: the next line starts with a sign such as `<`, or repeats the sign at the end of the line above. A formula with a number or with `,`, `.`, `;` at the end stays | `$$ x = y^2 + z^2 $$`, `$$ < w + 1 $$` | `$$\begin{aligned} & x = y^2 + z^2 \\ & < w + 1 \end{aligned}$$` |
 | An equation number under the formula or after it, also as a separate paragraph; a number between two formulas stays | `$$ F = m a $$`, `(12)` | `$$ F = m a \tag{12}$$` |
+| An equation number at the head of a display formula, separated by `\quad` or `\qquad`; a label that repeats in the formula, such as `(1) \quad … (2) \quad`, stays | `$$(3)\quad a = b + c$$` | `$$a = b + c \tag{3}$$` |
+| A clause number at the head of a display formula, separated by `\quad` or `\qquad` | `$$64.2. \quad a = b + c$$` | `64.2.` on a line above `$$a = b + c$$` |
 | A punctuation mark under the formula | `$$ s = v t $$`, `.` | `$$ s = v t.$$` |
 | A condition under the formula, also as a separate paragraph or formula; a reference such as `[See 45.]` stays | `$$ x = y $$`, `$$[n \neq 1]$$` | `$$ x = y \quad [n \neq 1]$$` |
 | Commands that KaTeX does not support | `\mbox{max}`, `\textsc{max}`, `\eqno(3)` | `\text{max}`, `\text{max}`, `\tag{3}` |
+| A mark in square brackets at the end of a formula, such as a cross-reference | `a = b \eqno[7.3]` | `a = b \tag*{\([7.3]\)}` |
 | The `\label` command | `x = 1 \label{eq:1}` | `x = 1` |
 | A double subscript | `x_{a}_{b}` | `x_{a}{}_{b}` |
 | A quotation mark instead of a double prime | `t"` | `t''` |
@@ -160,7 +163,7 @@ continues the last item of the list.
 | A table without data rows | `\| Size \| Weight \|`, `\|---\|---\|` | `Size Weight` |
 | All values written into one cell of the header row; each column holds values of one kind | `\| Size \| Weight \| M6<br>10<br>M8<br>12… \|` | the rows `\| M6 \| 10 \|`, `\| M8 \| 12 \|`, and so on |
 | Text attached to the header row | `The sizes are: \| Size \| Weight \|` | the paragraph `The sizes are:` and the table |
-| Rows with `\|` and no delimiter row; at least 2 rows and 2 columns; a block where a row opens with a list marker (`-`, `1.`) stays a list | `\| Size \| Weight \|`, `\| M6 \| 10 \|` | `\|---\|---\|` under the first row |
+| Rows with `\|` and no delimiter row; at least 2 rows and 2 columns; a block where a row opens with a list marker (`-`, `1.`) stays a list, and the rows of a display formula written over several lines stay in the formula | `\| Size \| Weight \|`, `\| M6 \| 10 \|` | `\|---\|---\|` under the first row |
 | The delimiter row as the first line of the block | `\|---\|---\|` above the rows | the delimiter row under the first row |
 | An empty column | `\| Size \| \| Weight \|` | `\| Size \| Weight \|` |
 | A column of `$` signs: the table has 2 rows or more, the column is not the last, and each `$` stands beside a value | `\| Pump \| \$ \| 120 \|` | `\| Pump \| \$120 \|` |
@@ -265,6 +268,7 @@ the other routes and the parts that the engine keeps apart.
 | A running head: a title and a page number repeat 4 times or more, one page apart | `Hydraulic Pump Manual`, `Page 14` | deleted |
 | A running line without a page number, such as a scan stamp: the same line repeats 10 times or more, one page apart, each copy is a paragraph of its own, and the lines next to it differ each time; a line that the text also shows as a heading, a list item, or in bold stays | `Scanned by the city archive` on each page | deleted |
 | A word break with a hyphen; the join needs a confirmation from the PDF text layer, or a joined word that occurs in the text 2 times or more; `S7-200` is not joined | `actu-`, `ator` | `actuator` |
+| The same word break inside a line, with the same conditions; a hyphen that stands for a repeated part of a compound stays, as in `pre- and post-processing` | `trans- mission` | `transmission` |
 | A hyphen in a compound word; repaired when the other spelling occurs 3 times more often | `costeffective`, `load-ing` | `cost-effective`, `loading` |
 | A letter-spaced word; repaired when the spelling without spaces occurs in the text 2 times or more | `i m p o r t a n t` | `important` |
 | A paragraph broken into lines: 6 short paragraphs or more in a row, where a phrase breaks off and continues with a lowercase letter | `The pump is started`, `only after the tank`, and so on | `The pump is started only after the tank …` |
@@ -411,7 +415,7 @@ cleaning does not apply these repairs to a `docx`, in LLM-OCR mode, or to an
 `md` input. When `raw2md-engine` converts a `pdf`, the repairs also apply to
 the pages that the engine reads from the text layer of the file.
 
-Both repairs rely on a correct spelling that occurs in the text at least as
+The repairs rely on a correct spelling that occurs in the text at least as
 often as the threshold. The `cleaning.witness_min` field in `settings.json`
 sets the threshold: 20 by default, and 2 at least. A lower threshold repairs
 more words. However, it can replace a word that the document really uses only
@@ -421,6 +425,7 @@ once.
 |---|---|---|---|
 | A code lost its case; a code is a word with a digit and 2 letters or more | `ru9101100` | `RU9101100` | `RU9101100` occurs in the text at least as often as the threshold |
 | A word of 6 letters or more occurs once and differs by one letter from a frequent word | `pressuse` | `pressure` | `pressure` occurs in the text at least as often as the threshold, and no other word is that close |
+| A Cyrillic word written with Latin letters of the same shape; a word in capitals only, a word joined to a hyphen, and a word next to a Latin word stay | `HeT` | `Нет` | `нет` occurs in the text at least as often as the threshold and more often than `HeT` |
 
 | Threshold | Constant | Module |
 |---|---|---|

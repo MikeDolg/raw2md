@@ -161,7 +161,7 @@ them by hand:
 
 The code is under the GPL-3.0-or-later license. `src/raw2md_engine/` keeps
 the licenses of its original packages, which `NOTICE` lists. The two layout
-models of the engine are under the Apache-2.0 license, and the other engine
-weights are under the Datalab model license. `THIRD_PARTY_NOTICES.md`
+models and the text recognition model Xiaomi-OCR-0 are under the Apache-2.0
+license, and the other engine weights are under the Datalab model license. `THIRD_PARTY_NOTICES.md`
 describes both. The results in `examples/` have their own licenses, which
 `examples/README.md` lists. Do not copy these results into code or tests.

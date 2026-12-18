@@ -151,7 +151,7 @@ different depth.
 
 | Check | What it finds | `h` / veto | Example |
 |---|---|---|---|
-| `tables` | a table row with a different number of cells than the delimiter row; the values of a row in one cell; a table without a header row | `0 / 1` | `\| M8 \| 25 \| 0.9 \|` under a header row of two columns |
+| `tables` | a table row with a different number of cells than the delimiter row; the values of a row in one cell; a table without a header row. A value with spaces inside, such as an order code, does not count as several values when the same column holds a value of as many parts in a row whose filled cells leave no room for a lost cell | `0 / 1` | `\| M8 \| 25 \| 0.9 \|` under a header row of two columns |
 | `junk_lines` | non-empty lines that hold only structural symbols, as a share of the non-empty lines | 2% | the line `•••` |
 | `repeats` | one line of up to 80 characters repeats `3 / 1` times or more, and the median gap between the repeats is 3 lines at most | `0 / 1` repeated lines; one line that repeats more than 10 times the minimum is a veto | `Press the button.` three times in a row |
 

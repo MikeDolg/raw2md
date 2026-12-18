@@ -87,30 +87,34 @@ not distribute them.
 The model weights of `raw2md-engine` are not part of the raw2md package.
 raw2md downloads them into `~/.raw2md/models` from the Hugging Face repository
 <https://huggingface.co/MikeDolg/raw2md-models>. The repository holds
-unchanged copies of the checkpoints from two kinds of source, and each source
-has its own license. The GPL-3.0-or-later license of raw2md does not apply to
+unchanged copies of the checkpoints from several sources, and each source has
+its own license. The GPL-3.0-or-later license of raw2md does not apply to
 the weights.
 
-### Layout models
+### Layout and text recognition models
 
-`raw2md-engine` finds the page layout with two models under the Apache-2.0
-license:
+`raw2md-engine` finds the page layout and reads the text with three models
+under the Apache-2.0 license:
 
-| Model | Author | Folder | Hub repository |
-|---|---|---|---|
-| PP-DocLayoutV4 | PaddlePaddle | `layout/pp-doclayoutv4-2026_12_03` | <https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors> |
-| `docling-layout-heron` | the Docling project | `layout/docling-heron-2026_02_09` | <https://huggingface.co/docling-project/docling-layout-heron> |
+| Model | Author | Task | Folder | Hub repository |
+|---|---|---|---|---|
+| PP-DocLayoutV4 | PaddlePaddle | page layout | `layout/pp-doclayoutv4-2026_12_03` | <https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors> |
+| `docling-layout-heron` | the Docling project | list items of a page layout | `layout/docling-heron-2026_02_09` | <https://huggingface.co/docling-project/docling-layout-heron> |
+| Xiaomi-OCR-0 | Xiaomi | text recognition | `text_recognition/xiaomi-ocr-0-2026_10_29` | <https://huggingface.co/xiaomi-research/Xiaomi-OCR-0> |
 
 Each folder is a copy of its Hub repository at a fixed revision. raw2md added
 `manifest.json`, the list of the files, and `LICENSE`, the text of the Apache
-License 2.0. PaddlePaddle and the Docling project do not endorse or support
+License 2.0. The Hub repository of Xiaomi-OCR-0 holds no license file: its
+model card states the Apache License 2.0 in its metadata and in its license
+section. The model card names `Qwen/Qwen3.5-0.8B-Base` as the base model.
+PaddlePaddle, the Docling project, and Xiaomi do not endorse or support
 raw2md.
 
 ### surya models
 
-raw2md downloads four more checkpoints: the ones that `surya-ocr` 0.17.1
-uses for text recognition, text detection, table recognition, and the check of
-the text layer. Datalab created and trained these models.
+raw2md downloads three more checkpoints: the ones that `surya-ocr` 0.17.1
+uses for text detection, table recognition, and the check of the text layer.
+Datalab created and trained these models.
 
 The `surya` weights are licensed by Datalab under a modified AI Pubs OpenRAIL-M
 license. The repository and the weights folder carry its full text as
