@@ -249,3 +249,25 @@ def test_a_failed_capture_turns_the_graph_off(
     assert len(model.calls) == 3
     assert model.calls[0]["return_dict_in_generate"] is True
     assert ["stream is capturing" in r.getMessage() for r in caplog.records] == [True]
+
+
+def test_a_failed_second_capture_drops_the_first_graph_and_the_buffers(
+    xiaomi: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    predictor, _ = _predictor(xiaomi)
+    decoder = predictor.decoder
+    decoder._graphs[1024] = object()
+    decoder._buffers = object()
+    decoder._pool = object()
+
+    def capture(cache: Any, size: int) -> Any:
+        raise RuntimeError("out of memory")
+
+    monkeypatch.setattr(decoder, "_build", capture)
+
+    predictor.generate(_inputs(length=1000), 768)
+
+    assert decoder.off
+    assert decoder._graphs == {}
+    assert decoder._buffers is None
+    assert decoder._pool is None

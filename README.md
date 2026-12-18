@@ -263,7 +263,7 @@ These are the fields you are most likely to change:
 | `models.<key>.rpm`, `rpd` | the request limits per minute and per day |
 | `models.<key>.pages_per_request` | how many source pages go into one request |
 | `models.<key>.image_long_side` | for `codex_cli` and `openrouter_api`, the longest side of a page image in pixels; a smaller number spends fewer tokens |
-| `raw2md-engine.recognition_batch_size` | the batch size of the engine recognition; a smaller number uses less video memory |
+| `raw2md-engine.recognition_batch_size` | the batch size of the engine recognition; a smaller number uses less video memory; the default is 8, and a card with about 4 GB reads faster at 1 |
 
 The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#service-files) describes every field, as well as `prompts.yaml` and `keywords.yaml`.
 

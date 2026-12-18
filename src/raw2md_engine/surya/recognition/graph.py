@@ -154,11 +154,19 @@ class GraphDecoder:
             except (GraphError, AttributeError, TypeError, RuntimeError) as error:
                 # A capture fails as a RuntimeError of CUDA; a changed cache
                 # API fails the warm-up steps as an attribute or type error.
-                self.off = True
-                logger.warning("The CUDA graph of the recognition is off: %s", error)
+                self._turn_off(error)
                 return None
             self._graphs[size] = graph
         return self._replay(graph, first, inputs["input_ids"].shape[1], limit)
+
+    def _turn_off(self, error: Exception) -> None:
+        """Stop the graphs and drop their memory, so `generate` can use it."""
+        self.off = True
+        logger.warning("The CUDA graph of the recognition is off: %s", error)
+        self._graphs.clear()
+        self._buffers = None
+        self._token = self._position = self._range = None
+        self._stream = self._pool = None
 
     def _check(self, cache: Any) -> list[str]:
         """The layer types of the model, once its cache API is checked."""
