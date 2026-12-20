@@ -27,6 +27,7 @@ from raw2md_engine.surya.recognition.xiaomi import (
     XiaomiRecognitionPredictor,
     to_tag_stream,
 )
+from raw2md_engine.surya.table_rec.grid import build_grid
 from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
 from raw2md_engine.surya.table_rec.table_transformer import TableTransformerPredictor
@@ -39,6 +40,29 @@ _EDGE_RULES = re.compile(f"^[\\s{_RULE_GLYPHS}]+|[\\s{_RULE_GLYPHS}]+$")
 # Bars glued to a lettered value on both sides: an absolute value whose math
 # tags the recognition step already dropped, not two rules.
 _ABSOLUTE_VALUE = re.compile(r"^\|(?=\S)[^|]*[^\W\d_][^|]*(?<=\S)\|$")
+
+
+def _words(chars: list) -> list:
+    """The (start, end) indices of each run of characters without a space."""
+    words = []
+    start = None
+    for i, char in enumerate(chars + [{"char": " "}]):
+        if char["char"].strip():
+            if start is None:
+                start = i
+        elif start is not None:
+            words.append((start, i))
+            start = None
+    return words
+
+
+def _union(boxes: list) -> list:
+    return [
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    ]
 
 
 class TableProcessor(BaseProcessor):
@@ -145,6 +169,7 @@ class TableProcessor(BaseProcessor):
         self.assign_pdftext_lines(
             extract_blocks, filepath
         )  # Handle tables where good text exists in the PDF
+        self.snap_to_text_layer(tables, table_data)
         self.assign_text_to_cells(tables, table_data)
 
         # Assign OCR lines if needed - we do this at a cell level
@@ -451,6 +476,28 @@ class TableProcessor(BaseProcessor):
                 headers.clear()
                 headers.update(new_headers)
 
+    def snap_to_text_layer(self, tables: list[TableResult], table_data: list):
+        # A table with a text layer builds its grid again from the boxes of
+        # the model, with each boundary off the lines and the words of the
+        # layer, so that no boundary cuts a value between two cells.
+        for idx, (table, data) in enumerate(zip(tables, table_data, strict=True)):
+            if data["ocr_block"]:
+                continue
+            lines = data["table_text_lines"]
+            tables[idx] = build_grid(
+                table.detections,
+                data["table_image"].size,
+                line_boxes=[line["bbox"] for line in lines],
+                word_boxes=[box for line in lines for box in self.word_boxes(line)],
+            )
+
+    @staticmethod
+    def word_boxes(text_line: dict) -> list:
+        # A line without the boxes of its characters counts as one word.
+        chars = text_line.get("chars") or []
+        boxes = [_union([c["bbox"] for c in chars[s:e]]) for s, e in _words(chars)]
+        return boxes or [text_line["bbox"]]
+
     def assign_text_to_cells(self, tables: list[TableResult], table_data: list):
         for table_result, table_page_data in zip(tables, table_data):
             if table_page_data["ocr_block"]:
@@ -492,30 +539,14 @@ class TableProcessor(BaseProcessor):
         # whole. Text stays whole: a header line often spans cells that the table
         # model did not merge.
         chars = text_line.get("chars") or []
-        words = []
-        start = None
-        for i, char in enumerate(chars + [{"char": " "}]):
-            if char["char"].strip():
-                if start is None:
-                    start = i
-            elif start is not None:
-                words.append((start, i))
-                start = None
+        words = _words(chars)
         if len(words) < 2:
             return [text_line]
         texts = ["".join(c["char"] for c in chars[s:e]) for s, e in words]
         if not all(any(ch.isdigit() for ch in text) for text in texts):
             return [text_line]
 
-        def union(boxes):
-            return [
-                min(b[0] for b in boxes),
-                min(b[1] for b in boxes),
-                max(b[2] for b in boxes),
-                max(b[3] for b in boxes),
-            ]
-
-        word_bboxes = [union([c["bbox"] for c in chars[s:e]]) for s, e in words]
+        word_bboxes = [_union([c["bbox"] for c in chars[s:e]]) for s, e in words]
         areas = matrix_intersection_area(word_bboxes, cell_bboxes)
         word_cells = [int(a.argmax()) if a.sum() > 0 else None for a in areas]
         if len(set(word_cells) - {None}) < 2:
@@ -539,7 +570,7 @@ class TableProcessor(BaseProcessor):
         return [
             {
                 "text": "".join(c["char"] for c in chars[s:e]),
-                "bbox": union([c["bbox"] for c in chars[s:e]]),
+                "bbox": _union([c["bbox"] for c in chars[s:e]]),
             }
             for s, e, _ in pieces
         ]

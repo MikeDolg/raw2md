@@ -4,7 +4,9 @@ Of two rows or columns that overlap by half or more, the box of the higher
 score stays. Neighbors meet in the middle of their gap or overlap, and the
 outer boxes reach the edges of the crop. A spanning cell joins the rectangle
 of the cells whose centers it holds, and a header box marks each row that it
-covers by more than half of the row height.
+covers by more than half of the row height. With the text of the crop, a
+boundary moves off the lines and the words to the nearest free point between
+the centers of its two neighbors.
 """
 
 from __future__ import annotations
@@ -170,6 +172,45 @@ def test_the_first_row_is_a_header_without_the_model_flag(engine: Loader) -> Non
 
     assert not any(r.is_header for r in result.rows)
     assert [c.is_header for c in result.cells] == [True] * 2 + [False] * 4
+
+
+def _snapped(
+    engine: Loader, line_boxes: list[list[float]], word_boxes: list[list[float]]
+) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid(
+        [schema.TableDetection(**b) for b in _three_by_two()],
+        _SIZE,
+        line_boxes=line_boxes,
+        word_boxes=word_boxes,
+    )
+
+
+def test_a_row_boundary_moves_to_the_nearest_end_of_a_line(engine: Loader) -> None:
+    result = _snapped(engine, [[20, 58, 120, 80]], [])
+
+    assert [r.bbox[1::2] for r in result.rows] == [[0, 58], [58, 115], [115, 200]]
+    assert [c.bbox[0::2] for c in result.cols] == [[0, 145], [145, 300]]
+
+
+def test_a_column_boundary_moves_past_words_that_touch(engine: Loader) -> None:
+    result = _snapped(engine, [], [[100, 20, 138, 40], [136, 20, 170, 40]])
+
+    assert [c.bbox[0::2] for c in result.cols] == [[0, 170], [170, 300]]
+
+
+def test_a_boundary_without_a_free_point_stays_in_the_middle(engine: Loader) -> None:
+    result = _snapped(engine, [[20, 30, 120, 170]], [])
+
+    assert [r.bbox[1::2] for r in result.rows][:2] == [[0, 65], [65, 115]]
+
+
+def test_of_two_free_points_at_one_distance_the_lower_wins(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+
+    assert grid.free_point(65, 40, 90, [(55, 75)]) == 55
+    assert grid.free_point(65, 40, 90, [(20, 30)]) == 65
 
 
 def test_a_crop_without_boxes_is_one_cell(engine: Loader) -> None:

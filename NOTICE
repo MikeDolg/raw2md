@@ -451,6 +451,12 @@ of the repository holds each change with its diff.
   the table markup, so the next row does not move up into the span
   (2026-12-20). Changed file, under src/raw2md_engine/:
   `marker/schema/blocks/basetable.py`.
+- The table processor builds the grid of a table with a text layer again
+  from the boxes of the model. A boundary between two rows that cuts a
+  line of the layer, or a boundary between two columns that cuts a word,
+  moves to the nearest point between the centers of the two neighbors
+  that cuts none (2026-12-20). Changed files, under src/raw2md_engine/:
+  `marker/processors/table.py` and `surya/table_rec/grid.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

@@ -5,9 +5,10 @@ header in the pixels of the table crop. `build_grid` keeps the boxes above
 `SCORE_THRESHOLD`, drops a row or a column that overlaps a better one, and
 tiles each axis: two neighbors meet in the middle of their gap or overlap, and
 the outer boxes reach the edges of the crop, so each point of the crop lies in
-one cell. A cell is the intersection of a row and a column. A spanning cell
-joins the cells whose centers it holds. A row is a header row when a header
-box covers more than half of its height.
+one cell. With the text of the crop, a boundary that cuts a text line or a
+word moves to the nearest point that cuts none. A cell is the intersection of
+a row and a column. A spanning cell joins the cells whose centers it holds. A
+row is a header row when a header box covers more than half of its height.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ HEADER_COVER = 0.5
 
 Box = list[float]
 Axis = tuple[int, int]
+Span = tuple[float, float]
 
 # The indices of the two edges of a box along an axis.
 ROWS: Axis = (1, 3)
@@ -57,20 +59,43 @@ def suppress(detections: Sequence[TableDetection], axis: Axis) -> list[Box]:
     return sorted(kept, key=lambda b: b[lo] + b[hi])
 
 
-def tile(boxes: Sequence[Box], axis: Axis, limit: float) -> list[Box]:
+def free_point(point: float, lo: float, hi: float, spans: Sequence[Span]) -> float:
+    """The point nearest `point` strictly between `lo` and `hi` outside each span.
+
+    A free point is `point` itself or the end of a span; of two at the same
+    distance, the lower one wins. When no free point exists, the result is
+    `point`.
+    """
+    near = [(a, b) for a, b in spans if a < hi and b > lo]
+    if not any(a < point < b for a, b in near):
+        return point
+    ends = sorted(
+        {v for span in near for v in span if lo < v < hi},
+        key=lambda v: (abs(v - point), v),
+    )
+    for v in ends:
+        if not any(a < v < b for a, b in near):
+            return v
+    return point
+
+
+def tile(
+    boxes: Sequence[Box], axis: Axis, limit: float, spans: Sequence[Span] = ()
+) -> list[Box]:
     """Boxes in center order that meet without a gap and reach 0 and `limit`.
 
     Two neighbors meet in the middle between the end of the first box and the
     start of the second, held between their centers, so each box keeps its
-    center.
+    center. With `spans` of text along the axis, the boundary moves to the
+    nearest free point between the two centers.
     """
     lo, hi = axis
     out = [list(b) for b in boxes]
     centers = [(b[lo] + b[hi]) / 2 for b in boxes]
     for k in range(len(out) - 1):
         first, second = out[k], out[k + 1]
-        middle = (first[hi] + second[lo]) / 2
-        first[hi] = second[lo] = min(max(middle, centers[k]), centers[k + 1])
+        middle = min(max((first[hi] + second[lo]) / 2, centers[k]), centers[k + 1])
+        first[hi] = second[lo] = free_point(middle, centers[k], centers[k + 1], spans)
     if out:
         out[0][lo] = 0.0
         out[-1][hi] = float(limit)
@@ -78,14 +103,19 @@ def tile(boxes: Sequence[Box], axis: Axis, limit: float) -> list[Box]:
 
 
 def build_grid(
-    detections: Sequence[TableDetection], size: tuple[int, int]
+    detections: Sequence[TableDetection],
+    size: tuple[int, int],
+    line_boxes: Sequence[Box] = (),
+    word_boxes: Sequence[Box] = (),
 ) -> TableResult:
     """The cells, rows, and columns of a table crop of `size` (width, height).
 
-    A crop without a row or without a column box gets one that covers it, so
-    the text of the crop keeps a cell. The first row is a header, as the
-    table processor expects; `TableRow.is_header` holds the model flag. The
-    result keeps `detections` as given.
+    A boundary between two rows avoids the height of each of `line_boxes`,
+    and a boundary between two columns the width of each of `word_boxes`:
+    the boxes of the text in the crop. A crop without a row or without a
+    column box gets one that covers it, so the text of the crop keeps a cell.
+    The first row is a header, as the table processor expects;
+    `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
     width, height = float(size[0]), float(size[1])
     by_label: dict[str, list[TableDetection]] = {}
@@ -93,8 +123,12 @@ def build_grid(
         if detection.score > SCORE_THRESHOLD:
             by_label.setdefault(detection.label, []).append(detection)
     full = [0.0, 0.0, width, height]
-    rows = tile(suppress(by_label.get(ROW, []), ROWS), ROWS, height) or [full]
-    cols = tile(suppress(by_label.get(COLUMN, []), COLUMNS), COLUMNS, width) or [full]
+    row_spans = [(b[1], b[3]) for b in line_boxes]
+    col_spans = [(b[0], b[2]) for b in word_boxes]
+    rows = tile(suppress(by_label.get(ROW, []), ROWS), ROWS, height, row_spans)
+    cols = tile(suppress(by_label.get(COLUMN, []), COLUMNS), COLUMNS, width, col_spans)
+    rows = rows or [full]
+    cols = cols or [full]
     headers = _header_rows(rows, by_label.get(COLUMN_HEADER, []))
     spans = _spans(rows, cols, by_label.get(SPANNING_CELL, []))
 
