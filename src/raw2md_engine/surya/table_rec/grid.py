@@ -7,14 +7,19 @@ tiles each axis: two neighbors meet in the middle of their gap or overlap, and
 the outer boxes reach the edges of the crop, so each point of the crop lies in
 one cell. With the text of the crop, a boundary that cuts a text line or a
 word moves to the nearest point that cuts none. A cell is the intersection of
-a row and a column. A spanning cell joins the cells whose centers it holds,
-and a line of one value joins the cells of one row that its words fall in. A
-row is a header row when a header box covers more than half of its height.
+a row and a column. A spanning cell joins the cells whose centers it holds.
+A body row whose cells hold two rows of the text splits between them, unless
+in each column with lines of both the lower line wraps the upper one. A line
+of one value then joins the cells of one row that its words fall in. A row is
+a header row when a header box covers more than half of its height.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from itertools import pairwise
+from statistics import median
+from typing import Any
 
 from raw2md_engine.surya.table_rec.schema import (
     TableCell,
@@ -36,10 +41,22 @@ SUPPRESS_IOU = 0.5
 # A header box marks a row that it covers by more than this share of the row
 # height, so a header box of several rows marks each of them.
 HEADER_COVER = 0.5
+# Lines that overlap by this share of the lower height or more stand in one
+# row of the text.
+TEXT_ROW_OVERLAP = 0.5
+# Pieces of a text row farther apart than this share of the median line
+# height are the values of two columns.
+COLUMN_GAP = 0.3
 
 Box = list[float]
 Axis = tuple[int, int]
 Span = tuple[float, float]
+Cell = tuple[int, int]
+# A text line with its "bbox" and "text".
+Line = Mapping[str, Any]
+# Whether the second line continues the value of the first in a column of
+# the given text width.
+Wraps = Callable[[Line, Line, float], bool]
 
 # The indices of the two edges of a box along an axis.
 ROWS: Axis = (1, 3)
@@ -109,15 +126,19 @@ def build_grid(
     line_boxes: Sequence[Box] = (),
     word_boxes: Sequence[Box] = (),
     value_lines: Sequence[Sequence[Box]] = (),
+    text_lines: Sequence[Line] = (),
+    wraps: Wraps | None = None,
 ) -> TableResult:
     """The cells, rows, and columns of a table crop of `size` (width, height).
 
     A boundary between two rows avoids the height of each of `line_boxes`,
     and a boundary between two columns the width of each of `word_boxes`:
-    the boxes of the text in the crop. Each of `value_lines` holds the word
-    boxes of a line of one value, which joins the cells of one row that its
-    words fall in. A crop without a row or without a column box gets one that
-    covers it, so the text of the crop keeps a cell.
+    the boxes of the text in the crop. With `wraps`, a body row splits
+    between the rows of `text_lines` that its cells hold. Each of
+    `value_lines` holds the word boxes of a line of one value, which joins
+    the cells of one row that its words fall in. A crop without a row or
+    without a column box gets one that covers it, so the text of the crop
+    keeps a cell.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -135,6 +156,9 @@ def build_grid(
     cols = cols or [full]
     headers = _header_rows(rows, by_label.get(COLUMN_HEADER, []))
     spans = _spans(rows, cols, by_label.get(SPANNING_CELL, []))
+    if wraps is not None:
+        cuts = _row_cuts(rows, cols, spans, headers, text_lines, wraps)
+        rows, spans, headers = _cut_rows(rows, spans, headers, cuts)
     for words in value_lines:
         _join_line(rows, cols, spans, words)
 
@@ -245,6 +269,171 @@ def _owners(
         for r in range(origin[0], origin[0] + rowspan)
         for c in range(origin[1], origin[1] + colspan)
     }
+
+
+def _text_rows(lines: Sequence[Line]) -> list[int | None]:
+    """The row of the text that each line stands in; None in a row of one column.
+
+    In the order of the centers, a line joins the row before it when they
+    overlap by `TEXT_ROW_OVERLAP` of the lower height.
+    """
+    order = sorted(range(len(lines)), key=lambda i: _center(lines[i]["bbox"], ROWS))
+    row_of = [0] * len(lines)
+    groups: list[list[int]] = []
+    top = bottom = 0.0
+    for i in order:
+        y0, y1 = lines[i]["bbox"][1], lines[i]["bbox"][3]
+        overlap = min(y1, bottom) - max(y0, top)
+        if groups and overlap >= TEXT_ROW_OVERLAP * min(y1 - y0, bottom - top):
+            groups[-1].append(i)
+            top, bottom = min(top, y0), max(bottom, y1)
+        else:
+            groups.append([i])
+            top, bottom = y0, y1
+        row_of[i] = len(groups) - 1
+    columns = [_columns(lines, group) for group in groups]
+    return [row if columns[row] >= 2 else None for row in row_of]
+
+
+def _columns(lines: Sequence[Line], group: Sequence[int]) -> int:
+    boxes = sorted((lines[i]["bbox"] for i in group), key=lambda b: b[0])
+    gap = COLUMN_GAP * median(b[3] - b[1] for b in boxes)
+    count, right = 0, 0.0
+    for box in boxes:
+        if count == 0 or box[0] - right > gap:
+            count += 1
+            right = box[2]
+        else:
+            right = max(right, box[2])
+    return count
+
+
+def _row_cuts(
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    spans: dict[Cell, Cell],
+    headers: set[int],
+    lines: Sequence[Line],
+    wraps: Wraps,
+) -> dict[int, list[float]]:
+    """The heights at which each body row splits between two rows of the text.
+
+    Only a row of the text with the values of two columns or more counts. A
+    line falls in the cell that holds the most of its area. A row under a
+    cell of several rows stays whole, and so do two rows of the text when in
+    each column with lines of both the lower line wraps the upper one.
+    """
+    lines = [line for line in lines if line["text"].strip()]
+    text_row = _text_rows(lines)
+    owners = _owners(spans)
+    origins = sorted(
+        {owners.get((r, c), (r, c)) for r in range(len(rows)) for c in range(len(cols))}
+    )
+    boxes = [_cell_box(rows, cols, o, spans.get(o, (1, 1))) for o in origins]
+    cell_of: dict[int, Cell] = {}
+    widths: dict[Cell, float] = {}
+    held: dict[int, dict[int, list[int]]] = {}
+    for i, line in enumerate(lines):
+        box = line["bbox"]
+        areas = [_area(box, b) for b in boxes]
+        best = max(range(len(boxes)), key=areas.__getitem__)
+        if areas[best] <= 0:
+            continue
+        origin, cell = origins[best], boxes[best]
+        rowspan, colspan = spans.get(origin, (1, 1))
+        cell_of[i] = origin
+        # The text width of a column, as the wrap test of the cell text needs.
+        key = (origin[1], colspan)
+        width = min(box[2] - box[0], cell[2] - cell[0])
+        widths[key] = max(widths.get(key, 0.0), width)
+        row = text_row[i]
+        if row is not None and rowspan == 1:
+            held.setdefault(origin[0], {}).setdefault(row, []).append(i)
+    spanned = {
+        r
+        for (first, _), (rowspan, _) in spans.items()
+        if rowspan > 1
+        for r in range(first, first + rowspan)
+    }
+    cuts: dict[int, list[float]] = {}
+    for r, by_text_row in held.items():
+        if r in spanned or r in headers or len(by_text_row) < 2:
+            continue
+        groups = sorted(
+            by_text_row.values(), key=lambda ids: min(lines[i]["bbox"][1] for i in ids)
+        )
+        edges: list[float] = []
+        for upper, lower in pairwise(groups):
+            if _wrapped(upper, lower, lines, cell_of, widths, spans, wraps):
+                continue
+            bottom = max(lines[i]["bbox"][3] for i in upper)
+            top = min(lines[i]["bbox"][1] for i in lower)
+            cut = (bottom + top) / 2
+            if (edges[-1] if edges else rows[r][1]) < cut < rows[r][3]:
+                edges.append(cut)
+        if edges:
+            cuts[r] = edges
+    return cuts
+
+
+def _wrapped(
+    upper: Sequence[int],
+    lower: Sequence[int],
+    lines: Sequence[Line],
+    cell_of: dict[int, Cell],
+    widths: dict[Cell, float],
+    spans: dict[Cell, Cell],
+    wraps: Wraps,
+) -> bool:
+    """Whether each column with lines of both rows of the text holds one value.
+
+    The last upper line and the first lower line of the column decide.
+    """
+    columns = {cell_of[i][1] for i in upper} & {cell_of[i][1] for i in lower}
+    for column in columns:
+        last = max(
+            (i for i in upper if cell_of[i][1] == column),
+            key=lambda i: lines[i]["bbox"][3],
+        )
+        first = min(
+            (i for i in lower if cell_of[i][1] == column),
+            key=lambda i: lines[i]["bbox"][1],
+        )
+        colspan = spans.get(cell_of[last], (1, 1))[1]
+        if not wraps(lines[last], lines[first], widths[(column, colspan)]):
+            return False
+    return bool(columns)
+
+
+def _cut_rows(
+    rows: Sequence[Box],
+    spans: dict[Cell, Cell],
+    headers: set[int],
+    cuts: dict[int, list[float]],
+) -> tuple[list[Box], dict[Cell, Cell], set[int]]:
+    """The rows split at `cuts`, with the spans and the headers by the new rows.
+
+    A spanning cell of one row repeats in each part of its row.
+    """
+    out: list[Box] = []
+    first: list[int] = []
+    for r, row in enumerate(rows):
+        first.append(len(out))
+        ys = [row[1], *cuts.get(r, []), row[3]]
+        out.extend([row[0], top, row[2], bottom] for top, bottom in pairwise(ys))
+    first.append(len(out))
+    moved: dict[Cell, Cell] = {}
+    for (r, c), (rowspan, colspan) in spans.items():
+        if rowspan > 1:
+            moved[(first[r], c)] = (first[r + rowspan] - first[r], colspan)
+            continue
+        for part in range(first[r], first[r + 1]):
+            moved[(part, c)] = (1, colspan)
+    return out, moved, {first[r] for r in headers}
+
+
+def _center(box: Box, axis: Axis) -> float:
+    return (box[axis[0]] + box[axis[1]]) / 2
 
 
 def _join_line(

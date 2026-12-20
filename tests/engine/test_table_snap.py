@@ -1,9 +1,10 @@
 """A table with a text layer builds its grid again with the text of the layer.
 
 The boundaries move off the lines and the words of the layer, so that no
-boundary cuts a value between two cells. A line of text joins the cells of
-one row that it crosses, and a run of numbers keeps them. A table without a
-layer keeps the grid of the model.
+boundary cuts a value between two cells. A body row that holds two rows of
+the layer splits, unless the lower lines wrap the values above. A line of
+text joins the cells of one row that it crosses, and a run of numbers keeps
+them. A table without a layer keeps the grid of the model.
 """
 
 from __future__ import annotations
@@ -107,3 +108,48 @@ def test_a_run_of_numbers_keeps_its_cells(engine: Loader) -> None:
     cells = _snapped_lines(engine, "12.5 30.0 41.25 7")
 
     assert cells == [(0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 1)]
+
+
+def _layer_rows(
+    engine: Loader, rows: list[tuple[float, list[tuple[str, float]]]]
+) -> Any:
+    # Each row of the layer is its top and its (text, x) pieces, 15 px high.
+    processor = engine("marker.processors.table").TableProcessor
+    lines = []
+    for top, pieces in rows:
+        for text, x in pieces:
+            lines.append(
+                {
+                    "text": text,
+                    "bbox": [x, top, x + 5 * len(text), top + 15],
+                    "chars": _chars(text, x, top, top + 15),
+                }
+            )
+    tables = [_model_grid(engine)]
+    image = Image.new("RGB", _SIZE, "white")
+    table_data = [{"ocr_block": False, "table_text_lines": lines, "table_image": image}]
+
+    processor.snap_to_text_layer(object.__new__(processor), tables, table_data)
+
+    return [r.bbox[1::2] for r in tables[0].rows]
+
+
+def test_a_body_row_of_two_layer_rows_splits(engine: Loader) -> None:
+    rows = _layer_rows(
+        engine,
+        [(120, [("Alpha", 30), ("Beta", 160)]), (160, [("Gamma", 30), ("Delta", 160)])],
+    )
+
+    assert rows == [[0, 65], [65, 147.5], [147.5, 200]]
+
+
+def test_the_wrapped_values_of_a_body_row_keep_it(engine: Loader) -> None:
+    rows = _layer_rows(
+        engine,
+        [
+            (120, [("Total mass of the", 30), ("Mean load of the", 160)]),
+            (137, [("assembly", 30), ("frame", 160)]),
+        ],
+    )
+
+    assert rows == [[0, 65], [65, 200]]

@@ -462,6 +462,13 @@ of the repository holds each change with its diff.
   their columns. A line over cells of different rows or row spans joins
   nothing (2026-12-20). Changed files, under src/raw2md_engine/:
   `marker/processors/table.py` and `surya/table_rec/grid.py`.
+- In a table with a text layer, a body row whose cells hold two rows of
+  the layer, each with the values of two columns or more, splits between
+  them before the lines join cells. The rows stay whole when the lower
+  line wraps the upper one in each column that holds both, by the wrap
+  test of the cell text. A header row and a row under a cell of several
+  rows stay whole (2026-12-20). Changed files, under src/raw2md_engine/:
+  `marker/processors/table.py` and `surya/table_rec/grid.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

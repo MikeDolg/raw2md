@@ -487,9 +487,11 @@ class TableProcessor(BaseProcessor):
     def snap_to_text_layer(self, tables: list[TableResult], table_data: list):
         # A table with a text layer builds its grid again from the boxes of
         # the model, with each boundary off the lines and the words of the
-        # layer, so that no boundary cuts a value between two cells. A line
-        # that is not a run of numbers is one value: it joins the cells of one
-        # row that it crosses.
+        # layer, so that no boundary cuts a value between two cells. A body
+        # row that holds two rows of the layer splits, unless the lower lines
+        # wrap the values above by the test of the cell text. A line that is
+        # not a run of numbers is one value: it joins the cells of one row
+        # that it crosses.
         for idx, (table, data) in enumerate(zip(tables, table_data, strict=True)):
             if data["ocr_block"]:
                 continue
@@ -504,6 +506,8 @@ class TableProcessor(BaseProcessor):
                     for line in lines
                     if not _is_numeric_run(line.get("chars") or [])
                 ],
+                text_lines=lines,
+                wraps=self.wraps,
             )
 
     @staticmethod

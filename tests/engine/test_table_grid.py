@@ -6,8 +6,9 @@ outer boxes reach the edges of the crop. A spanning cell joins the rectangle
 of the cells whose centers it holds, and a header box marks each row that it
 covers by more than half of the row height. With the text of the crop, a
 boundary moves off the lines and the words to the nearest free point between
-the centers of its two neighbors, and a line of one value joins the cells of
-one row that its words fall in.
+the centers of its two neighbors. A body row that holds two rows of the text
+splits between them unless the lower lines wrap, and a line of one value
+joins the cells of one row that its words fall in.
 """
 
 from __future__ import annotations
@@ -290,3 +291,107 @@ def test_a_line_joins_a_spanning_cell_of_its_row(engine: Loader) -> None:
     )
 
     assert _cells(result)[0] == (0, 0, 1, 3)
+
+
+def _line(text: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]:
+    return {"text": text, "bbox": [x0, y0, x1, y1]}
+
+
+def _two_text_rows() -> list[dict[str, Any]]:
+    return [
+        _line("Alpha", 30, 80, 80, 95),
+        _line("Beta", 160, 80, 200, 95),
+        _line("Gamma", 30, 120, 80, 135),
+        _line("Delta", 160, 120, 210, 135),
+    ]
+
+
+def _split(
+    engine: Loader,
+    boxes: list[dict[str, Any]],
+    lines: list[dict[str, Any]],
+    wraps: Any = lambda line, next_line, width: False,
+) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid(
+        [schema.TableDetection(**b) for b in boxes],
+        _SIZE,
+        text_lines=lines,
+        wraps=wraps,
+    )
+
+
+def _tall_row(*extra: dict[str, Any]) -> list[dict[str, Any]]:
+    header = _box("table column header", [10, 15, 290, 60])
+    return [_row(20, 60), _row(70, 150), _col(20, 140), _col(150, 280), header, *extra]
+
+
+def test_a_body_row_splits_between_two_rows_of_text(engine: Loader) -> None:
+    result = _split(engine, _tall_row(), _two_text_rows())
+
+    assert [r.bbox[1::2] for r in result.rows] == [[0, 65], [65, 107.5], [107.5, 200]]
+    assert _cells(result) == [(r, c, 1, 1) for r in range(3) for c in range(2)]
+    assert [r.is_header for r in result.rows] == [True, False, False]
+
+
+def test_a_row_stays_whole_when_the_lower_lines_wrap(engine: Loader) -> None:
+    def wraps(line: dict[str, Any], next_line: dict[str, Any], width: float) -> bool:
+        return True
+
+    result = _split(engine, _tall_row(), _two_text_rows(), wraps)
+
+    assert len(result.rows) == 2
+
+
+def test_one_column_without_a_wrap_splits_the_row(engine: Loader) -> None:
+    def wraps(line: dict[str, Any], next_line: dict[str, Any], width: float) -> bool:
+        return bool(line["text"] == "Alpha")
+
+    result = _split(engine, _tall_row(), _two_text_rows(), wraps)
+
+    assert len(result.rows) == 3
+
+
+def test_the_wrap_test_gets_the_text_width_of_the_column(engine: Loader) -> None:
+    calls = []
+
+    def wraps(line: dict[str, Any], next_line: dict[str, Any], width: float) -> bool:
+        calls.append((line["text"], next_line["text"], width))
+        return True
+
+    _split(engine, _tall_row(), _two_text_rows(), wraps)
+
+    assert sorted(calls) == [("Alpha", "Gamma", 50), ("Beta", "Delta", 50)]
+
+
+def test_a_header_row_stays_whole(engine: Loader) -> None:
+    boxes = _tall_row(_box("table column header", [10, 15, 290, 150]))
+
+    result = _split(engine, boxes, _two_text_rows())
+
+    assert len(result.rows) == 2
+
+
+def test_a_row_under_a_cell_of_two_rows_stays_whole(engine: Loader) -> None:
+    boxes = _tall_row(_box("table spanning cell", [20, 25, 140, 140]))
+
+    result = _split(engine, boxes, _two_text_rows())
+
+    assert len(result.rows) == 2
+
+
+def test_a_row_of_text_in_one_column_splits_nothing(engine: Loader) -> None:
+    lines = [*_two_text_rows()[:2], _line("Gamma", 30, 120, 80, 135)]
+
+    result = _split(engine, _tall_row(), lines)
+
+    assert len(result.rows) == 2
+
+
+def test_a_spanning_cell_of_the_row_repeats_in_each_part(engine: Loader) -> None:
+    boxes = _tall_row(_box("table spanning cell", [20, 75, 280, 145]))
+
+    result = _split(engine, boxes, _two_text_rows())
+
+    assert _cells(result)[2:] == [(1, 0, 1, 2), (2, 0, 1, 2)]
