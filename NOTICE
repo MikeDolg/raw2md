@@ -420,7 +420,18 @@ of the repository holds each change with its diff.
   and a failed capture read with `generate` (2026-12-18). Added file,
   under src/raw2md_engine/surya/: `recognition/graph.py`. Changed file,
   under src/raw2md_engine/surya/: `recognition/xiaomi.py`.
+- A new module builds the grid of a table from the scored boxes of rows,
+  columns, spanning cells, and the column header that a table structure
+  model finds in the table crop. It keeps the boxes above a score of 0.5
+  and drops a row or a column that overlaps a box of a higher score with
+  an IoU of 0.5 or more along its axis. Two neighbors meet in the middle
+  of their gap or overlap, and the outer boxes reach the edges of the
+  crop. A cell is the crossing of a row and a column, a spanning cell
+  joins the cells whose centers it holds, and a header box marks each row
+  that it covers by more than half of the row height (2026-12-20). Added
+  file, under src/raw2md_engine/surya/: `table_rec/grid.py`. Changed
+  file, under src/raw2md_engine/surya/: `table_rec/schema.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-18.
+Last change: 2026-12-20.

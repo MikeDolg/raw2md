@@ -38,6 +38,14 @@ class TableCol(PolygonBox):
         return f"Column {self.col_id}"
 
 
+class TableDetection(BaseModel):
+    """A box of the structure model in crop pixels, with its label and score."""
+
+    label: str
+    score: float
+    bbox: list[float]
+
+
 class TableResult(BaseModel):
     cells: list[TableCell]
     unmerged_cells: list[TableCell]

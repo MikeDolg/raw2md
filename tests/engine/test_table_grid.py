@@ -1,0 +1,180 @@
+"""The grid of a table comes from the boxes of rows, columns, and spans.
+
+Of two rows or columns that overlap by half or more, the box of the higher
+score stays. Neighbors meet in the middle of their gap or overlap, and the
+outer boxes reach the edges of the crop. A spanning cell joins the rectangle
+of the cells whose centers it holds, and a header box marks each row that it
+covers by more than half of the row height.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ._helpers import Loader
+
+_SIZE = (300, 200)
+
+
+def _box(label: str, bbox: list[float], score: float = 0.9) -> dict[str, Any]:
+    return {"label": label, "score": score, "bbox": bbox}
+
+
+def _row(y0: float, y1: float, score: float = 0.9) -> dict[str, Any]:
+    return _box("table row", [10.0, y0, 290.0, y1], score)
+
+
+def _col(x0: float, x1: float, score: float = 0.9) -> dict[str, Any]:
+    return _box("table column", [x0, 10.0, x1, 190.0], score)
+
+
+def _grid(engine: Loader, boxes: list[dict[str, Any]]) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid([schema.TableDetection(**b) for b in boxes], _SIZE)
+
+
+def _cells(result: Any) -> list[tuple[int, int, int, int]]:
+    return [(c.row_id, c.col_id, c.rowspan, c.colspan) for c in result.cells]
+
+
+def _three_by_two() -> list[dict[str, Any]]:
+    return [
+        _row(20, 60),
+        _row(70, 110),
+        _row(120, 180),
+        _col(20, 140),
+        _col(150, 280),
+    ]
+
+
+def test_cells_are_the_crossings_of_rows_and_columns(engine: Loader) -> None:
+    result = _grid(engine, _three_by_two())
+
+    assert _cells(result) == [(r, c, 1, 1) for r in range(3) for c in range(2)]
+    assert [c.cell_id for c in result.cells] == list(range(6))
+    assert [c.within_row_id for c in result.cells] == [0, 1] * 3
+    assert result.cells[3].bbox == [145.0, 65.0, 300.0, 115.0]
+    assert result.image_bbox == [0.0, 0.0, 300.0, 200.0]
+
+
+def test_neighbors_meet_in_the_middle_and_reach_the_crop(engine: Loader) -> None:
+    result = _grid(engine, _three_by_two())
+
+    assert [r.bbox[1::2] for r in result.rows] == [[0, 65], [65, 115], [115, 200]]
+    assert [c.bbox[0::2] for c in result.cols] == [[0, 145], [145, 300]]
+
+
+def test_overlapping_neighbors_meet_in_the_overlap(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+
+    tiled = grid.tile([[0, 20, 9, 70], [0, 60, 9, 100]], grid.ROWS, 120)
+
+    assert [b[1::2] for b in tiled] == [[0, 65], [65, 120]]
+
+
+def test_a_boundary_stays_between_the_centers(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+
+    tiled = grid.tile([[0, 20, 9, 30], [0, 0, 9, 100]], grid.ROWS, 120)
+
+    assert [b[1::2] for b in tiled] == [[0, 25], [25, 120]]
+
+
+def test_an_overlapping_row_of_a_lower_score_goes(engine: Loader) -> None:
+    boxes = [*_three_by_two(), _row(25, 70, score=0.8)]
+
+    result = _grid(engine, boxes)
+
+    assert len(result.rows) == 3
+
+
+def test_a_row_that_overlaps_less_stays(engine: Loader) -> None:
+    boxes = [*_three_by_two(), _row(50, 75, score=0.8)]
+
+    result = _grid(engine, boxes)
+
+    assert len(result.rows) == 4
+
+
+def test_a_box_at_the_score_threshold_counts_for_nothing(engine: Loader) -> None:
+    boxes = [*_three_by_two(), _col(285, 299, score=0.5)]
+
+    result = _grid(engine, boxes)
+
+    assert len(result.cols) == 2
+
+
+def test_a_spanning_cell_joins_the_cells_of_its_centers(engine: Loader) -> None:
+    boxes = [*_three_by_two(), _box("table spanning cell", [20, 25, 280, 55])]
+
+    result = _grid(engine, boxes)
+
+    assert _cells(result)[:3] == [(0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1)]
+    assert result.cells[0].bbox == [0.0, 0.0, 300.0, 65.0]
+    assert [c.within_row_id for c in result.cells[:3]] == [0, 0, 1]
+    assert len(result.unmerged_cells) == 6
+
+
+def test_a_spanning_cell_joins_rows_and_columns(engine: Loader) -> None:
+    boxes = [
+        *_three_by_two(),
+        _box("table spanning cell", [70, 30, 225, 95]),
+    ]
+
+    result = _grid(engine, boxes)
+
+    assert _cells(result)[0] == (0, 0, 2, 2)
+    assert [c.row_id for c in result.cells[1:]] == [2, 2]
+
+
+def test_a_spanning_cell_over_a_joined_cell_joins_nothing(engine: Loader) -> None:
+    boxes = [
+        *_three_by_two(),
+        _box("table spanning cell", [20, 25, 280, 55]),
+        _box("table spanning cell", [20, 25, 140, 105], score=0.7),
+    ]
+
+    result = _grid(engine, boxes)
+
+    assert _cells(result)[:2] == [(0, 0, 1, 2), (1, 0, 1, 1)]
+
+
+def test_a_spanning_cell_of_one_center_joins_nothing(engine: Loader) -> None:
+    boxes = [*_three_by_two(), _box("table spanning cell", [20, 25, 140, 55])]
+
+    result = _grid(engine, boxes)
+
+    assert _cells(result) == [(r, c, 1, 1) for r in range(3) for c in range(2)]
+
+
+def test_a_header_box_marks_the_rows_that_it_covers_by_half(engine: Loader) -> None:
+    header = _box("table column header", [10, 15, 290, 95])
+
+    result = _grid(engine, [*_three_by_two(), header])
+
+    assert [r.is_header for r in result.rows] == [True, True, False]
+    assert [c.is_header for c in result.cells] == [True] * 4 + [False] * 2
+
+
+def test_a_header_box_over_less_than_half_of_a_row_leaves_it(engine: Loader) -> None:
+    header = _box("table column header", [10, 15, 290, 85])
+
+    result = _grid(engine, [*_three_by_two(), header])
+
+    assert [r.is_header for r in result.rows] == [True, False, False]
+
+
+def test_the_first_row_is_a_header_without_the_model_flag(engine: Loader) -> None:
+    result = _grid(engine, _three_by_two())
+
+    assert not any(r.is_header for r in result.rows)
+    assert [c.is_header for c in result.cells] == [True] * 2 + [False] * 4
+
+
+def test_a_crop_without_boxes_is_one_cell(engine: Loader) -> None:
+    result = _grid(engine, [_col(20, 140), _col(150, 280)])
+
+    assert _cells(result) == [(0, 0, 1, 1), (0, 1, 1, 1)]
+    assert result.rows[0].bbox == [0.0, 0.0, 300.0, 200.0]
+    assert _cells(_grid(engine, [])) == [(0, 0, 1, 1)]

@@ -1,0 +1,212 @@
+"""The grid of a table from the boxes of a table structure model.
+
+The model gives scored boxes of rows, columns, spanning cells, and the column
+header in the pixels of the table crop. `build_grid` keeps the boxes above
+`SCORE_THRESHOLD`, drops a row or a column that overlaps a better one, and
+tiles each axis: two neighbors meet in the middle of their gap or overlap, and
+the outer boxes reach the edges of the crop, so each point of the crop lies in
+one cell. A cell is the intersection of a row and a column. A spanning cell
+joins the cells whose centers it holds. A row is a header row when a header
+box covers more than half of its height.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from raw2md_engine.surya.table_rec.schema import (
+    TableCell,
+    TableCol,
+    TableDetection,
+    TableResult,
+    TableRow,
+)
+
+ROW = "table row"
+COLUMN = "table column"
+SPANNING_CELL = "table spanning cell"
+COLUMN_HEADER = "table column header"
+
+SCORE_THRESHOLD = 0.5
+# Of two rows or two columns with this IoU along their axis or more, the box
+# of the lower score goes.
+SUPPRESS_IOU = 0.5
+# A header box marks a row that it covers by more than this share of the row
+# height, so a header box of several rows marks each of them.
+HEADER_COVER = 0.5
+
+Box = list[float]
+Axis = tuple[int, int]
+
+# The indices of the two edges of a box along an axis.
+ROWS: Axis = (1, 3)
+COLUMNS: Axis = (0, 2)
+
+
+def suppress(detections: Sequence[TableDetection], axis: Axis) -> list[Box]:
+    """The boxes without one that overlaps a box of a higher score.
+
+    The result is in the order of the box centers along `axis`.
+    """
+    lo, hi = axis
+    kept: list[Box] = []
+    for detection in sorted(detections, key=lambda d: -d.score):
+        box = detection.bbox
+        if all(_iou(box[lo], box[hi], k[lo], k[hi]) < SUPPRESS_IOU for k in kept):
+            kept.append(list(box))
+    return sorted(kept, key=lambda b: b[lo] + b[hi])
+
+
+def tile(boxes: Sequence[Box], axis: Axis, limit: float) -> list[Box]:
+    """Boxes in center order that meet without a gap and reach 0 and `limit`.
+
+    Two neighbors meet in the middle between the end of the first box and the
+    start of the second, held between their centers, so each box keeps its
+    center.
+    """
+    lo, hi = axis
+    out = [list(b) for b in boxes]
+    centers = [(b[lo] + b[hi]) / 2 for b in boxes]
+    for k in range(len(out) - 1):
+        first, second = out[k], out[k + 1]
+        middle = (first[hi] + second[lo]) / 2
+        first[hi] = second[lo] = min(max(middle, centers[k]), centers[k + 1])
+    if out:
+        out[0][lo] = 0.0
+        out[-1][hi] = float(limit)
+    return out
+
+
+def build_grid(
+    detections: Sequence[TableDetection], size: tuple[int, int]
+) -> TableResult:
+    """The cells, rows, and columns of a table crop of `size` (width, height).
+
+    A crop without a row or without a column box gets one that covers it, so
+    the text of the crop keeps a cell. The first row is a header, as the
+    table processor expects; `TableRow.is_header` holds the model flag.
+    """
+    width, height = float(size[0]), float(size[1])
+    by_label: dict[str, list[TableDetection]] = {}
+    for detection in detections:
+        if detection.score > SCORE_THRESHOLD:
+            by_label.setdefault(detection.label, []).append(detection)
+    full = [0.0, 0.0, width, height]
+    rows = tile(suppress(by_label.get(ROW, []), ROWS), ROWS, height) or [full]
+    cols = tile(suppress(by_label.get(COLUMN, []), COLUMNS), COLUMNS, width) or [full]
+    headers = _header_rows(rows, by_label.get(COLUMN_HEADER, []))
+    spans = _spans(rows, cols, by_label.get(SPANNING_CELL, []))
+
+    covered = {
+        (r, c): origin
+        for origin, (rowspan, colspan) in spans.items()
+        for r in range(origin[0], origin[0] + rowspan)
+        for c in range(origin[1], origin[1] + colspan)
+    }
+    cells: list[TableCell] = []
+    for r in range(len(rows)):
+        within_row = 0
+        for c in range(len(cols)):
+            if covered.get((r, c), (r, c)) != (r, c):
+                continue
+            rowspan, colspan = spans.get((r, c), (1, 1))
+            cells.append(
+                TableCell(
+                    polygon=[
+                        cols[c][0],
+                        rows[r][1],
+                        cols[c + colspan - 1][2],
+                        rows[r + rowspan - 1][3],
+                    ],
+                    row_id=r,
+                    col_id=c,
+                    rowspan=rowspan,
+                    colspan=colspan,
+                    within_row_id=within_row,
+                    cell_id=len(cells),
+                    is_header=r == 0
+                    or any(x in headers for x in range(r, r + rowspan)),
+                )
+            )
+            within_row += 1
+    unmerged = [
+        TableCell(
+            polygon=[col[0], row[1], col[2], row[3]],
+            row_id=r,
+            col_id=c,
+            rowspan=1,
+            colspan=1,
+            within_row_id=c,
+            cell_id=r * len(cols) + c,
+            is_header=r == 0 or r in headers,
+        )
+        for r, row in enumerate(rows)
+        for c, col in enumerate(cols)
+    ]
+    return TableResult(
+        cells=cells,
+        unmerged_cells=unmerged,
+        rows=[
+            TableRow(
+                polygon=[0.0, row[1], width, row[3]], row_id=r, is_header=r in headers
+            )
+            for r, row in enumerate(rows)
+        ],
+        cols=[
+            TableCol(polygon=[col[0], 0.0, col[2], height], col_id=c, is_header=False)
+            for c, col in enumerate(cols)
+        ],
+        image_bbox=full,
+    )
+
+
+def _header_rows(rows: Sequence[Box], headers: Sequence[TableDetection]) -> set[int]:
+    return {
+        r
+        for r, row in enumerate(rows)
+        if any(
+            _overlap(row[1], row[3], h.bbox[1], h.bbox[3])
+            > HEADER_COVER * (row[3] - row[1])
+            for h in headers
+        )
+    }
+
+
+def _spans(
+    rows: Sequence[Box], cols: Sequence[Box], detections: Sequence[TableDetection]
+) -> dict[tuple[int, int], tuple[int, int]]:
+    """The (rowspan, colspan) of each spanning cell by its first row and column.
+
+    A spanning cell covers the cells whose centers it holds, and the boxes go
+    by falling score. A box that holds one center or none, or a center of a
+    cell that a box of a higher score covers, joins nothing.
+    """
+    spans: dict[tuple[int, int], tuple[int, int]] = {}
+    covered: set[tuple[int, int]] = set()
+    for detection in sorted(detections, key=lambda d: -d.score):
+        x0, y0, x1, y1 = detection.bbox
+        inside = [
+            (r, c)
+            for r, row in enumerate(rows)
+            for c, col in enumerate(cols)
+            if x0 <= (col[0] + col[2]) / 2 <= x1 and y0 <= (row[1] + row[3]) / 2 <= y1
+        ]
+        if len(inside) < 2:
+            continue
+        r0, r1 = min(r for r, _ in inside), max(r for r, _ in inside)
+        c0, c1 = min(c for _, c in inside), max(c for _, c in inside)
+        block = {(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)}
+        if block & covered:
+            continue
+        covered |= block
+        spans[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
+    return spans
+
+
+def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def _iou(a0: float, a1: float, b0: float, b1: float) -> float:
+    union = max(a1, b1) - min(a0, b0)
+    return _overlap(a0, a1, b0, b1) / union if union > 0 else 0.0
