@@ -7,6 +7,13 @@ RULE_SPAN = 0.9
 # Ink left beside the rules, in pixels at 192 DPI, below which a cell holds
 # only specks: specks measured 2-9 px, the faintest character read 27 px.
 MIN_CELL_INK = 10
+# A stroke is darker than its own background: the closing of the crop by a
+# square of this side at 192 DPI. A fill wider than the square is background,
+# and so is a stroke as wide as 2 mm.
+STROKE_SPAN = 15
+# Gray levels by which a stroke is darker than its background: faint print on
+# white measured 85, a gray rule over a fill 72.
+MIN_STROKE_CONTRAST = 30
 
 
 def is_blank_image(image: Image.Image, polygon: list[list[int]] | None = None) -> bool:
@@ -41,24 +48,37 @@ def is_blank_image(image: Image.Image, polygon: list[list[int]] | None = None) -
 def is_blank_cell(image: Image.Image, polygon: list[list[int]] | None = None) -> bool:
     """A table cell crop with no ink but the rules of the table and specks.
 
-    A rule is a straight line over nearly the whole side of the crop; the
-    edge of a filled cell reads as one too. The recognition model invents
+    A rule is a straight line over nearly the whole side of the crop. Rules
+    and ink are strokes darker than their own background, so a fill is
+    neither: next to a fill, a local threshold breaks a rule into short
+    pieces and marks the edge of the fill. The recognition model invents
     text on such a crop, often in a foreign script.
     """
     if is_blank_image(image, polygon):
         return True
-    binarized = _binarize(np.asarray(image))
-    height, width = binarized.shape
+    pixels = np.asarray(image)
+    strokes = _strokes(pixels)
+    height, width = strokes.shape
     # A zero border keeps a stroke that touches the edge from reading as longer.
     border = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
     across = np.ones((1, max(2, int(width * RULE_SPAN))), np.uint8)
     down = np.ones((max(2, int(height * RULE_SPAN)), 1), np.uint8)
-    rules = cv2.morphologyEx(binarized, cv2.MORPH_OPEN, across, **border)
-    rules |= cv2.morphologyEx(binarized, cv2.MORPH_OPEN, down, **border)
-    # The grown mask takes the soft edge of a rule with it.
-    rules = cv2.dilate(rules, np.ones((3, 3), np.uint8))
-    ink = binarized & ~rules
+    rules = cv2.morphologyEx(strokes, cv2.MORPH_OPEN, across, **border)
+    rules |= cv2.morphologyEx(strokes, cv2.MORPH_OPEN, down, **border)
+    # The grown masks take the soft edge of a stroke with them.
+    grow = np.ones((3, 3), np.uint8)
+    rules = cv2.dilate(rules, grow)
+    # The local threshold measures the ink, as the specks were measured.
+    ink = _binarize(pixels) & cv2.dilate(strokes, grow) & ~rules
     return int(np.count_nonzero(ink)) < MIN_CELL_INK
+
+
+def _strokes(image: np.ndarray) -> np.ndarray:
+    """Strokes as 255 on 0: pixels darker than the closing of the gray image."""
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    square = np.ones((STROKE_SPAN, STROKE_SPAN), np.uint8)
+    contrast = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, square)
+    return np.where(contrast > MIN_STROKE_CONTRAST, 255, 0).astype(np.uint8)
 
 
 def _binarize(image: np.ndarray) -> np.ndarray:

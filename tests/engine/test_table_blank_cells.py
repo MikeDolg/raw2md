@@ -1,9 +1,9 @@
 """The table cells that the recognition model does not read, and the rule glyphs.
 
-A cell crop with no ink but the rules of the table, the edge of a fill, and
-specks is blank: the model would invent text on it. Faint text and a short
-dash stay ink. A rule that the model reads as a bar at the edge of a line of
-a cell goes; a bar inside a formula or between values stays.
+A cell crop with no ink but the rules of the table, a fill, and specks is
+blank: the model would invent text on it. Faint text and a short dash stay
+ink, on white and on a fill. A rule that the model reads as a bar at the edge
+of a line of a cell goes; a bar inside a formula or between values stays.
 """
 
 from __future__ import annotations
@@ -54,6 +54,40 @@ def test_cell_with_a_fill_is_blank(engine: Loader) -> None:
     ImageDraw.Draw(image).rectangle((3, 22, _SIZE[0], _SIZE[1]), fill=(150, 200, 220))
 
     assert _blank(engine, image)
+
+
+def _filled_cell(fill: int) -> Image.Image:
+    """A cell crop under a fill, with a rule of the table on its top side."""
+    image = Image.new("RGB", _SIZE, (fill, fill, fill))
+    ImageDraw.Draw(image).line([(0, 1), (_SIZE[0] - 1, 1)], fill="black", width=2)
+    return image
+
+
+def test_fill_of_the_next_column_beside_a_blank_cell_is_blank(engine: Loader) -> None:
+    # Gray rules meet at the edge of the fill, where a local threshold breaks
+    # the rule across the crop into pieces shorter than the crop.
+    image = Image.new("RGB", _SIZE, "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 49, _SIZE[1] - 1), fill=(210, 210, 210))
+    rule = (170, 170, 170)
+    draw.line([(50, 0), (50, _SIZE[1] - 1)], fill=rule, width=2)
+    draw.line([(0, 3), (_SIZE[0] - 1, 3)], fill=rule, width=2)
+
+    assert _blank(engine, image)
+
+
+def test_faint_value_on_a_fill_is_not_blank(engine: Loader) -> None:
+    image = _filled_cell(180)
+    _digits(image, 120)
+
+    assert not _blank(engine, image)
+
+
+def test_dash_on_a_fill_is_not_blank(engine: Loader) -> None:
+    image = _filled_cell(210)
+    ImageDraw.Draw(image).line([(70, 22), (110, 22)], fill=(60, 60, 60), width=2)
+
+    assert not _blank(engine, image)
 
 
 def test_cell_with_a_speck_is_blank(engine: Loader) -> None:

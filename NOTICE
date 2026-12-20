@@ -469,7 +469,12 @@ of the repository holds each change with its diff.
   test of the cell text. A header row and a row under a cell of several
   rows stay whole (2026-12-20). Changed files, under src/raw2md_engine/:
   `marker/processors/table.py` and `surya/table_rec/grid.py`.
+- The blank test of a table cell finds the rules and the ink as strokes
+  darker than their own background, so a fill is neither. A rule that
+  meets the edge of a fill stays one rule, and the blank cell beside the
+  fill is not read (2026-12-21). Changed file, under
+  src/raw2md_engine/marker/: `utils/image.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-20.
+Last change: 2026-12-21.

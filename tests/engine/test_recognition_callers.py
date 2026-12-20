@@ -169,7 +169,10 @@ def test_table_processor_reads_cells_as_text(engine: Loader) -> None:
         model, None, None, {"recognition_batch_size": 5}
     )
     image = Image.new("RGB", (200, 100), "white")
-    ImageDraw.Draw(image).rectangle((20, 20, 80, 40), fill="black")
+    draw = ImageDraw.Draw(image)
+    # Strokes of a value: a solid block would be a fill, which reads blank.
+    for x in range(20, 80, 8):
+        draw.line([(x, 20), (x, 40)], fill="black", width=2)
     cell = engine("surya.table_rec.schema").TableCell(
         polygon=[[10, 10], [100, 10], [100, 50], [10, 50]],
         row_id=0,
