@@ -447,6 +447,10 @@ of the repository holds each change with its diff.
   `surya/table_rec/loader.py`, `surya/table_rec/processor.py`,
   `surya/table_rec/shaper.py`, `surya/table_rec/model/`,
   `surya/common/adetr/`, and `surya/common/donut/`.
+- A table row that a spanning cell covers entirely keeps an empty row in
+  the table markup, so the next row does not move up into the span
+  (2026-12-20). Changed file, under src/raw2md_engine/:
+  `marker/schema/blocks/basetable.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

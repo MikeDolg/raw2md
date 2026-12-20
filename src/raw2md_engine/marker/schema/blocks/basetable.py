@@ -18,7 +18,12 @@ class BaseTable(Block):
                 if c.id.block_type == BlockTypes.TableCell
             ]
 
-        unique_rows = sorted(list(set([c.row_id for c in child_cells])))
+        # A row that a rowspan covers entirely keeps an empty `<tr>`, so the
+        # next row does not move up into the span.
+        row_ids = {c.row_id for c in child_cells}
+        for cell in child_cells:
+            row_ids.update(range(cell.row_id, cell.row_id + cell.rowspan))
+        unique_rows = sorted(row_ids)
         html_repr = "<table><tbody>"
         for row_id in unique_rows:
             row_cells = sorted(
