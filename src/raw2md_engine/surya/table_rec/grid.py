@@ -318,29 +318,25 @@ def _row_cuts(
 ) -> dict[int, list[float]]:
     """The heights at which each body row splits between two rows of the text.
 
-    Only a row of the text with the values of two columns or more counts. A
-    line falls in the cell that holds the most of its area. A row under a
-    cell of several rows stays whole, and so do two rows of the text when in
-    each column with lines of both the lower line wraps the upper one.
+    Only a row of the text with lines in two cells or more counts. A line
+    falls in the cell that holds the most of its area. A row under a cell of
+    several rows stays whole, and so do two rows of the text when in each
+    column with lines of both the lower line wraps the upper one. A cut
+    through the box of a line stays out.
     """
     lines = [line for line in lines if line["text"].strip()]
     text_row = _text_rows(lines)
     owners = _owners(spans)
-    origins = sorted(
-        {owners.get((r, c), (r, c)) for r in range(len(rows)) for c in range(len(cols))}
-    )
-    boxes = [_cell_box(rows, cols, o, spans.get(o, (1, 1))) for o in origins]
     cell_of: dict[int, Cell] = {}
     widths: dict[Cell, float] = {}
     held: dict[int, dict[int, list[int]]] = {}
     for i, line in enumerate(lines):
         box = line["bbox"]
-        areas = [_area(box, b) for b in boxes]
-        best = max(range(len(boxes)), key=areas.__getitem__)
-        if areas[best] <= 0:
+        origin = _host(box, rows, cols, owners, spans)
+        if origin is None:
             continue
-        origin, cell = origins[best], boxes[best]
         rowspan, colspan = spans.get(origin, (1, 1))
+        cell = _cell_box(rows, cols, origin, (rowspan, colspan))
         cell_of[i] = origin
         # The text width of a column, as the wrap test of the cell text needs.
         key = (origin[1], colspan)
@@ -357,11 +353,23 @@ def _row_cuts(
     }
     cuts: dict[int, list[float]] = {}
     for r, by_text_row in held.items():
-        if r in spanned or r in headers or len(by_text_row) < 2:
+        if r in spanned or r in headers:
             continue
+        # A row of the text counts when its lines fall in two cells or more.
         groups = sorted(
-            by_text_row.values(), key=lambda ids: min(lines[i]["bbox"][1] for i in ids)
+            (
+                ids
+                for ids in by_text_row.values()
+                if len({cell_of[i] for i in ids}) >= 2
+            ),
+            key=lambda ids: min(lines[i]["bbox"][1] for i in ids),
         )
+        grouped = {i for ids in groups for i in ids}
+        loose = [
+            lines[i]["bbox"]
+            for i, o in cell_of.items()
+            if o[0] == r and i not in grouped
+        ]
         edges: list[float] = []
         for upper, lower in pairwise(groups):
             if _wrapped(upper, lower, lines, cell_of, widths, spans, wraps):
@@ -369,6 +377,8 @@ def _row_cuts(
             bottom = max(lines[i]["bbox"][3] for i in upper)
             top = min(lines[i]["bbox"][1] for i in lower)
             cut = (bottom + top) / 2
+            if any(b[1] < cut < b[3] for b in loose):
+                continue
             if (edges[-1] if edges else rows[r][1]) < cut < rows[r][3]:
                 edges.append(cut)
         if edges:
@@ -448,17 +458,14 @@ def _join_line(
     covers each column between the outer cells. When a cell of that range
     starts in another row or spans another count of rows, nothing joins.
     """
+    if len(words) < 2:
+        return
     owners = _owners(spans)
-    origins = sorted(
-        {owners.get((r, c), (r, c)) for r in range(len(rows)) for c in range(len(cols))}
-    )
-    boxes = [_cell_box(rows, cols, o, spans.get(o, (1, 1))) for o in origins]
     hit = set()
     for word in words:
-        areas = [_area(word, box) for box in boxes]
-        best = max(range(len(boxes)), key=areas.__getitem__)
-        if areas[best] > 0:
-            hit.add(origins[best])
+        origin = _host(word, rows, cols, owners, spans)
+        if origin is not None:
+            hit.add(origin)
     hit_rows = {r for r, _ in hit}
     if len(hit) < 2 or len(hit_rows) > 1:
         return
@@ -472,6 +479,32 @@ def _join_line(
     for origin in inside:
         spans.pop(origin, None)
     spans[(row, first)] = (rowspan, end - first)
+
+
+def _host(
+    box: Box,
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    owners: dict[Cell, Cell],
+    spans: dict[Cell, Cell],
+) -> Cell | None:
+    """The origin of the cell that holds the most of the area of `box`.
+
+    Only the rows and the columns that `box` touches are tried.
+    """
+    near_rows = [
+        r for r, row in enumerate(rows) if _overlap(box[1], box[3], row[1], row[3]) > 0
+    ]
+    near_cols = [
+        c for c, col in enumerate(cols) if _overlap(box[0], box[2], col[0], col[2]) > 0
+    ]
+    origins = sorted({owners.get((r, c), (r, c)) for r in near_rows for c in near_cols})
+    best, best_area = None, 0.0
+    for origin in origins:
+        area = _area(box, _cell_box(rows, cols, origin, spans.get(origin, (1, 1))))
+        if area > best_area:
+            best, best_area = origin, area
+    return best
 
 
 def _cell_box(

@@ -389,9 +389,43 @@ def test_a_row_of_text_in_one_column_splits_nothing(engine: Loader) -> None:
     assert len(result.rows) == 2
 
 
+def test_fragments_of_one_cell_do_not_split_the_row(engine: Loader) -> None:
+    lines = [
+        _line("One", 30, 80, 60, 95),
+        _line("Two", 90, 80, 120, 95),
+        _line("Three", 30, 120, 60, 135),
+        _line("Four", 90, 120, 120, 135),
+    ]
+
+    result = _split(engine, _tall_row(), lines)
+
+    assert len(result.rows) == 2
+
+
+def test_a_cut_through_a_line_between_the_groups_stays_out(engine: Loader) -> None:
+    lines = [*_two_text_rows(), _line("Note", 160, 98, 200, 118)]
+
+    result = _split(engine, _tall_row(), lines)
+
+    assert len(result.rows) == 2
+
+
 def test_a_spanning_cell_of_the_row_repeats_in_each_part(engine: Loader) -> None:
-    boxes = _tall_row(_box("table spanning cell", [20, 75, 280, 145]))
+    boxes = [
+        *_tall_row(_box("table spanning cell", [20, 75, 215, 145])),
+        _col(255, 295),
+    ]
+    lines = [
+        *_two_text_rows(),
+        _line("Eta", 258, 80, 292, 95),
+        _line("Zeta", 258, 120, 292, 135),
+    ]
 
-    result = _split(engine, boxes, _two_text_rows())
+    result = _split(engine, boxes, lines)
 
-    assert _cells(result)[2:] == [(1, 0, 1, 2), (2, 0, 1, 2)]
+    assert _cells(result)[3:] == [
+        (1, 0, 1, 2),
+        (1, 2, 1, 1),
+        (2, 0, 1, 2),
+        (2, 2, 1, 1),
+    ]
