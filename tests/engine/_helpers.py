@@ -27,7 +27,6 @@ _HIDDEN = ("torch", _ENGINE)
 _SURYA_PREDICTORS = {
     "detection": "DetectionPredictor",
     "ocr_error": "OCRErrorPredictor",
-    "table_rec": "TableRecPredictor",
 }
 
 Loader = Callable[[str], types.ModuleType]

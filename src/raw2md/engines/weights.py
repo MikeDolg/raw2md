@@ -14,7 +14,7 @@ from pathlib import Path
 REPO_ID = "MikeDolg/raw2md-models"
 
 # The full commit hash: a branch name would let the files change under a release.
-REVISION = "22bdc98706517b03503a5eddc91fb85d7383c05e"
+REVISION = "a1fab9f5184f3f773de715d4be213c3e5988a052"
 
 STAMP_NAME = "revision"
 
@@ -52,8 +52,9 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
         "tokenizer_config.json",
         "vocab.txt",
     ),
-    "table_recognition/surya-2025_02_18": (
+    "table_recognition/table-transformer-1.1-all-2023_11_18": (
         ".gitattributes",
+        "LICENSE",
         "README.md",
         "config.json",
         "manifest.json",

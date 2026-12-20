@@ -431,6 +431,22 @@ of the repository holds each change with its diff.
   that it covers by more than half of the row height (2026-12-20). Added
   file, under src/raw2md_engine/surya/: `table_rec/grid.py`. Changed
   file, under src/raw2md_engine/surya/: `table_rec/schema.py`.
+- A new table predictor finds the boxes of rows, columns, spanning cells,
+  and the column header in each table crop with Table Transformer 1.1, and
+  the new grid module makes the cells from them. The result keeps the
+  boxes. The predictor reads one crop at a time by default, because a
+  batch pads the crops to one size and moves the boxes. The model
+  dictionary builds the new predictor, and the table processor takes the
+  batch size of the predictor. The table predictor of the copy, its model
+  code, the encoder and the decoder that only it used, and its settings go
+  (2026-12-20). Added file, under src/raw2md_engine/surya/:
+  `table_rec/table_transformer.py`. Changed files, under
+  src/raw2md_engine/: `marker/models.py`, `marker/processors/table.py`,
+  `surya/table_rec/__init__.py`, `surya/table_rec/grid.py`,
+  `surya/table_rec/schema.py`, and `surya/settings.py`. Removed files:
+  `surya/table_rec/loader.py`, `surya/table_rec/processor.py`,
+  `surya/table_rec/shaper.py`, `surya/table_rec/model/`,
+  `surya/common/adetr/`, and `surya/common/donut/`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

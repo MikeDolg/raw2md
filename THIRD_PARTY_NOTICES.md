@@ -110,10 +110,25 @@ section. The model card names `Qwen/Qwen3.5-0.8B-Base` as the base model.
 PaddlePaddle, the Docling project, and Xiaomi do not endorse or support
 raw2md.
 
+### Table structure model
+
+`raw2md-engine` finds the rows, the columns, and the merged cells of a table
+with Table Transformer 1.1 under the MIT License:
+
+| Model | Author | Task | Folder | Hub repository |
+|---|---|---|---|---|
+| Table Transformer 1.1 | Microsoft | table structure | `table_recognition/table-transformer-1.1-all-2023_11_18` | <https://huggingface.co/microsoft/table-transformer-structure-recognition-v1.1-all> |
+
+The folder is a copy of its Hub repository at a fixed revision. raw2md added
+`manifest.json`, the list of the files, and `LICENSE`, the license file of the
+GitHub repository <https://github.com/microsoft/table-transformer>. The Hub
+repository holds no license file: its model card states the MIT License in its
+metadata. Microsoft does not endorse or support raw2md.
+
 ### surya models
 
-raw2md downloads three more checkpoints: the ones that `surya-ocr` 0.17.1
-uses for text detection, table recognition, and the check of the text layer.
+raw2md downloads two more checkpoints: the ones that `surya-ocr` 0.17.1
+uses for text detection and for the check of the text layer.
 Datalab created and trained these models.
 
 The `surya` weights are licensed by Datalab under a modified AI Pubs OpenRAIL-M

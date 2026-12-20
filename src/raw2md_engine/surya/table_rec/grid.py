@@ -84,7 +84,8 @@ def build_grid(
 
     A crop without a row or without a column box gets one that covers it, so
     the text of the crop keeps a cell. The first row is a header, as the
-    table processor expects; `TableRow.is_header` holds the model flag.
+    table processor expects; `TableRow.is_header` holds the model flag. The
+    result keeps `detections` as given.
     """
     width, height = float(size[0]), float(size[1])
     by_label: dict[str, list[TableDetection]] = {}
@@ -157,6 +158,7 @@ def build_grid(
             for c, col in enumerate(cols)
         ],
         image_bbox=full,
+        detections=list(detections),
     )
 
 

@@ -9,7 +9,7 @@ from raw2md_engine.surya.layout.v4 import V4LayoutPredictor
 from raw2md_engine.surya.ocr_error import OCRErrorPredictor
 from raw2md_engine.surya.recognition.xiaomi import XiaomiRecognitionPredictor
 from raw2md_engine.surya.settings import settings as surya_settings
-from raw2md_engine.surya.table_rec import TableRecPredictor
+from raw2md_engine.surya.table_rec.table_transformer import TableTransformerPredictor
 
 
 def create_model_dict(
@@ -24,7 +24,7 @@ def create_model_dict(
         "recognition_model": XiaomiRecognitionPredictor.load(
             device=device, dtype=dtype
         ),
-        "table_rec_model": TableRecPredictor(device=device, dtype=dtype),
+        "table_rec_model": TableTransformerPredictor.load(device=device, dtype=dtype),
         "detection_model": DetectionPredictor(device=device, dtype=dtype),
         "ocr_error_model": OCRErrorPredictor(device=device, dtype=dtype),
     }

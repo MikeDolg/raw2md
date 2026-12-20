@@ -58,13 +58,6 @@ class Settings:
 
     RECOGNITION_PAD_VALUE: int = 255  # Should be 0 or 255
 
-    # Table Rec
-    TABLE_REC_MODEL_CHECKPOINT: str = "s3://table_recognition/2025_02_18"
-    TABLE_REC_IMAGE_SIZE: dict = {"height": 768, "width": 768}
-    TABLE_REC_MAX_BOXES: int = 150
-    TABLE_REC_BATCH_SIZE: int | None = None
-    COMPILE_TABLE_REC: bool = False
-
     # OCR Error Detection
     OCR_ERROR_MODEL_CHECKPOINT: str = "s3://ocr_error_detection/2025_02_18"
     OCR_ERROR_BATCH_SIZE: int | None = None
@@ -79,14 +72,6 @@ class Settings:
             or self.COMPILE_DETECTOR
             or self.TORCH_DEVICE_MODEL == "xla"
         )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
-
-    @property
-    def TABLE_REC_STATIC_CACHE(self) -> bool:
-        return (
-            self.COMPILE_ALL
-            or self.COMPILE_TABLE_REC
-            or self.TORCH_DEVICE_MODEL == "xla"
-        )
 
     @property
     def OCR_ERROR_STATIC_CACHE(self) -> bool:

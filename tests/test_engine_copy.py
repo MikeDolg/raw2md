@@ -2,7 +2,7 @@
 
 import ast
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -277,26 +277,14 @@ def _torch() -> Any:
     return pytest.importorskip("torch", reason="torch is not installed")
 
 
-def _buffer_builders() -> dict[str, Callable[[], Any]]:
-    """Return a small instance of each module that owns a non-persistent buffer."""
-    from raw2md_engine.surya.common.adetr.decoder import SuryaADETRDecoderModel
+def _buffer_owner() -> Any:
+    """Return a small instance of the module that owns a non-persistent buffer."""
     from raw2md_engine.surya.ocr_error.model.config import DistilBertConfig
     from raw2md_engine.surya.ocr_error.model.encoder import Embeddings
-    from raw2md_engine.surya.table_rec.model.config import SuryaTableRecDecoderConfig
 
-    table_config = SuryaTableRecDecoderConfig(
-        num_hidden_layers=1,
-        hidden_size=16,
-        intermediate_size=32,
-        encoder_hidden_size=16,
-        num_attention_heads=2,
-        num_key_value_heads=1,
+    return Embeddings(
+        DistilBertConfig(vocab_size=10, dim=8, max_position_embeddings=16)
     )
-    ocr_config = DistilBertConfig(vocab_size=10, dim=8, max_position_embeddings=16)
-    return {
-        "table decoder": lambda: SuryaADETRDecoderModel(table_config),
-        "ocr embeddings": lambda: Embeddings(ocr_config),
-    }
 
 
 def _non_persistent(model: Any) -> dict[str, tuple[Any, str]]:
@@ -308,12 +296,11 @@ def _non_persistent(model: Any) -> dict[str, tuple[Any, str]]:
 
 
 @pytest.mark.parametrize("damage", ["garbage", "meta"])
-@pytest.mark.parametrize("name", ["table decoder", "ocr embeddings"])
-def test_restore_rebuilds_buffers(name: str, damage: str) -> None:
+def test_restore_rebuilds_buffers(damage: str) -> None:
     torch = _torch()
     from raw2md_engine.surya.common.load import restore_buffers
 
-    model = _buffer_builders()[name]()
+    model = _buffer_owner()
     owners = _non_persistent(model)
     assert owners
     expected = {key: getattr(m, n).clone() for key, (m, n) in owners.items()}
@@ -324,8 +311,6 @@ def test_restore_rebuilds_buffers(name: str, damage: str) -> None:
         else:
             broken = torch.empty_like(buffer, device="meta")
         setattr(module, buffer_name, broken)
-        if hasattr(module, "original_inv_freq"):
-            module.original_inv_freq = broken
 
     restore_buffers(model)
 
@@ -334,8 +319,6 @@ def test_restore_rebuilds_buffers(name: str, damage: str) -> None:
         assert buffer.device.type == "cpu", key
         assert buffer.dtype == expected[key].dtype, key
         assert torch.equal(buffer, expected[key]), key
-        if hasattr(module, "original_inv_freq"):
-            assert module.original_inv_freq is buffer, key
 
 
 def test_encoder_head_mask() -> None:

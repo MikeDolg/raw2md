@@ -52,3 +52,5 @@ class TableResult(BaseModel):
     rows: list[TableRow]
     cols: list[TableCol]
     image_bbox: list[float]
+    # The boxes of the structure model that the grid comes from.
+    detections: list[TableDetection] = []

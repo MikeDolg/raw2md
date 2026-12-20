@@ -27,9 +27,9 @@ from raw2md_engine.surya.recognition.xiaomi import (
     XiaomiRecognitionPredictor,
     to_tag_stream,
 )
-from raw2md_engine.surya.table_rec import TableRecPredictor
 from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
+from raw2md_engine.surya.table_rec.table_transformer import TableTransformerPredictor
 
 logger = get_logger()
 
@@ -89,7 +89,7 @@ class TableProcessor(BaseProcessor):
     def __init__(
         self,
         recognition_model: XiaomiRecognitionPredictor,
-        table_rec_model: TableRecPredictor,
+        table_rec_model: TableTransformerPredictor,
         detection_model: DetectionPredictor,
         config=None,
     ):
@@ -133,7 +133,7 @@ class TableProcessor(BaseProcessor):
         self.table_rec_model.disable_tqdm = self.disable_tqdm
         tables: list[TableResult] = self.table_rec_model(
             [t["table_image"] for t in table_data],
-            batch_size=self.get_table_rec_batch_size(),
+            batch_size=self.table_rec_batch_size,
         )
         assert len(tables) == len(table_data), (
             "Number of table results should match the number of tables"
@@ -789,15 +789,6 @@ class TableProcessor(BaseProcessor):
         if _ABSOLUTE_VALUE.match(text):
             return text
         return _EDGE_RULES.sub("", text)
-
-    def get_table_rec_batch_size(self):
-        if self.table_rec_batch_size is not None:
-            return self.table_rec_batch_size
-        if settings.TORCH_DEVICE_MODEL == "mps":
-            return 6
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 14
-        return 6
 
     def get_detection_batch_size(self):
         if self.detection_batch_size is not None:

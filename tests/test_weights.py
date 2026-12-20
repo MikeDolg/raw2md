@@ -19,6 +19,7 @@ _SURYA = Path(__file__).resolve().parent.parent / "src" / "raw2md_engine" / "sur
 _SURYA_SETTINGS = _SURYA / "settings.py"
 _LAYOUT_PREDICTOR = _SURYA / "layout" / "v4.py"
 _RECOGNITION_PREDICTOR = _SURYA / "recognition" / "xiaomi.py"
+_TABLE_PREDICTOR = _SURYA / "table_rec" / "table_transformer.py"
 
 
 class FakeHub:
@@ -116,8 +117,9 @@ def test_every_layout_checkpoint_has_its_files() -> None:
             assert f"{checkpoint}/{name}" in weights.FILES
 
 
-def test_the_recognition_checkpoint_has_its_files() -> None:
-    tree = ast.parse(_RECOGNITION_PREDICTOR.read_text(encoding="utf-8"))
+def _checkpoint(predictor: Path) -> str:
+    """The value of the one `CHECKPOINT` constant of a predictor module."""
+    tree = ast.parse(predictor.read_text(encoding="utf-8"))
     checkpoints = [
         node.value.value
         for node in ast.walk(tree)
@@ -130,6 +132,11 @@ def test_the_recognition_checkpoint_has_its_files() -> None:
         )
     ]
     assert len(checkpoints) == 1
+    return checkpoints[0]
+
+
+def test_the_recognition_checkpoint_has_its_files() -> None:
+    checkpoint = _checkpoint(_RECOGNITION_PREDICTOR)
     names = (
         "LICENSE",
         "manifest.json",
@@ -141,7 +148,20 @@ def test_the_recognition_checkpoint_has_its_files() -> None:
         "tokenizer_config.json",
     )
     for name in names:
-        assert f"{checkpoints[0]}/{name}" in weights.FILES
+        assert f"{checkpoint}/{name}" in weights.FILES
+
+
+def test_the_table_checkpoint_has_its_files() -> None:
+    checkpoint = _checkpoint(_TABLE_PREDICTOR)
+    names = (
+        "LICENSE",
+        "manifest.json",
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+    )
+    for name in names:
+        assert f"{checkpoint}/{name}" in weights.FILES
 
 
 def test_the_download_counter_file_is_at_the_root() -> None:
