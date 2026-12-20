@@ -6,7 +6,8 @@ outer boxes reach the edges of the crop. A spanning cell joins the rectangle
 of the cells whose centers it holds, and a header box marks each row that it
 covers by more than half of the row height. With the text of the crop, a
 boundary moves off the lines and the words to the nearest free point between
-the centers of its two neighbors.
+the centers of its two neighbors, and a line of one value joins the cells of
+one row that its words fall in.
 """
 
 from __future__ import annotations
@@ -219,3 +220,73 @@ def test_a_crop_without_boxes_is_one_cell(engine: Loader) -> None:
     assert _cells(result) == [(0, 0, 1, 1), (0, 1, 1, 1)]
     assert result.rows[0].bbox == [0.0, 0.0, 300.0, 200.0]
     assert _cells(_grid(engine, [])) == [(0, 0, 1, 1)]
+
+
+def _joined(engine: Loader, boxes: list[dict[str, Any]], *lines: list[Any]) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid(
+        [schema.TableDetection(**b) for b in boxes], _SIZE, value_lines=lines
+    )
+
+
+def _three_columns() -> list[dict[str, Any]]:
+    return [_row(20, 60), _row(70, 110), _col(20, 90), _col(110, 180), _col(200, 280)]
+
+
+def test_a_line_of_one_value_joins_the_cells_of_its_words(engine: Loader) -> None:
+    words = [[30, 30, 80, 50], [120, 30, 170, 50]]
+
+    result = _joined(engine, _three_columns(), words)
+
+    assert _cells(result)[:2] == [(0, 0, 1, 2), (0, 2, 1, 1)]
+    assert result.cells[0].bbox == [0.0, 0.0, 190.0, 65.0]
+    assert [c.within_row_id for c in result.cells[:2]] == [0, 1]
+    assert [c.cell_id for c in result.cells] == list(range(5))
+
+
+def test_a_joined_cell_covers_the_columns_between_its_words(engine: Loader) -> None:
+    result = _joined(engine, _three_columns(), [[30, 75, 80, 95], [210, 75, 270, 95]])
+
+    assert _cells(result)[3:] == [(1, 0, 1, 3)]
+
+
+def test_lines_that_share_a_cell_join_one_cell(engine: Loader) -> None:
+    first = [[30, 30, 80, 50], [120, 30, 170, 50]]
+    second = [[120, 30, 170, 50], [210, 30, 270, 50]]
+
+    result = _joined(engine, _three_columns(), first, second)
+
+    assert _cells(result)[0] == (0, 0, 1, 3)
+
+
+def test_a_line_in_one_cell_joins_nothing(engine: Loader) -> None:
+    result = _joined(engine, _three_columns(), [[30, 30, 50, 50], [60, 30, 80, 50]])
+
+    assert _cells(result) == [(r, c, 1, 1) for r in range(2) for c in range(3)]
+
+
+def test_a_line_across_two_rows_joins_nothing(engine: Loader) -> None:
+    result = _joined(engine, _three_columns(), [[30, 30, 80, 50], [120, 80, 170, 100]])
+
+    assert _cells(result) == [(r, c, 1, 1) for r in range(2) for c in range(3)]
+
+
+def test_a_line_over_a_cell_of_two_rows_joins_nothing(engine: Loader) -> None:
+    span = _box("table spanning cell", [120, 25, 170, 140])
+
+    result = _joined(
+        engine, [*_three_columns(), span], [[30, 30, 80, 50], [210, 30, 270, 50]]
+    )
+
+    assert _cells(result)[:3] == [(0, 0, 1, 1), (0, 1, 2, 1), (0, 2, 1, 1)]
+
+
+def test_a_line_joins_a_spanning_cell_of_its_row(engine: Loader) -> None:
+    span = _box("table spanning cell", [20, 25, 180, 55])
+
+    result = _joined(
+        engine, [*_three_columns(), span], [[120, 30, 170, 50], [210, 30, 270, 50]]
+    )
+
+    assert _cells(result)[0] == (0, 0, 1, 3)

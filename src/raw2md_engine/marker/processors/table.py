@@ -56,6 +56,14 @@ def _words(chars: list) -> list:
     return words
 
 
+def _is_numeric_run(chars: list) -> bool:
+    """Two words or more, each with a digit: the values of several columns."""
+    words = _words(chars)
+    return len(words) >= 2 and all(
+        any(c["char"].isdigit() for c in chars[s:e]) for s, e in words
+    )
+
+
 def _union(boxes: list) -> list:
     return [
         min(b[0] for b in boxes),
@@ -479,7 +487,9 @@ class TableProcessor(BaseProcessor):
     def snap_to_text_layer(self, tables: list[TableResult], table_data: list):
         # A table with a text layer builds its grid again from the boxes of
         # the model, with each boundary off the lines and the words of the
-        # layer, so that no boundary cuts a value between two cells.
+        # layer, so that no boundary cuts a value between two cells. A line
+        # that is not a run of numbers is one value: it joins the cells of one
+        # row that it crosses.
         for idx, (table, data) in enumerate(zip(tables, table_data, strict=True)):
             if data["ocr_block"]:
                 continue
@@ -489,6 +499,11 @@ class TableProcessor(BaseProcessor):
                 data["table_image"].size,
                 line_boxes=[line["bbox"] for line in lines],
                 word_boxes=[box for line in lines for box in self.word_boxes(line)],
+                value_lines=[
+                    self.word_boxes(line)
+                    for line in lines
+                    if not _is_numeric_run(line.get("chars") or [])
+                ],
             )
 
     @staticmethod
@@ -539,12 +554,9 @@ class TableProcessor(BaseProcessor):
         # whole. Text stays whole: a header line often spans cells that the table
         # model did not merge.
         chars = text_line.get("chars") or []
+        if not _is_numeric_run(chars):
+            return [text_line]
         words = _words(chars)
-        if len(words) < 2:
-            return [text_line]
-        texts = ["".join(c["char"] for c in chars[s:e]) for s, e in words]
-        if not all(any(ch.isdigit() for ch in text) for text in texts):
-            return [text_line]
 
         word_bboxes = [_union([c["bbox"] for c in chars[s:e]]) for s, e in words]
         areas = matrix_intersection_area(word_bboxes, cell_bboxes)

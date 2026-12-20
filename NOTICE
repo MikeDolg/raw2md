@@ -457,6 +457,11 @@ of the repository holds each change with its diff.
   moves to the nearest point between the centers of the two neighbors
   that cuts none (2026-12-20). Changed files, under src/raw2md_engine/:
   `marker/processors/table.py` and `surya/table_rec/grid.py`.
+- In a table with a text layer, a line that is not a run of numbers joins
+  the cells of one row that its words fall in into one cell that spans
+  their columns. A line over cells of different rows or row spans joins
+  nothing (2026-12-20). Changed files, under src/raw2md_engine/:
+  `marker/processors/table.py` and `surya/table_rec/grid.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

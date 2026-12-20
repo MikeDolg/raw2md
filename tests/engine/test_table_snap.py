@@ -1,8 +1,9 @@
 """A table with a text layer builds its grid again with the text of the layer.
 
 The boundaries move off the lines and the words of the layer, so that no
-boundary cuts a value between two cells. A table without a layer keeps the
-grid of the model.
+boundary cuts a value between two cells. A line of text joins the cells of
+one row that it crosses, and a run of numbers keeps them. A table without a
+layer keeps the grid of the model.
 """
 
 from __future__ import annotations
@@ -75,3 +76,34 @@ def test_a_line_without_characters_is_one_word(engine: Loader) -> None:
     line = {"text": "ab cd", "bbox": [0, 0, 25, 10]}
 
     assert processor.word_boxes(line) == [[0, 0, 25, 10]]
+
+
+def _snapped_lines(engine: Loader, *texts: str) -> Any:
+    processor = engine("marker.processors.table").TableProcessor
+    lines = [
+        {
+            "text": text,
+            "bbox": [100, 30, 100 + 5 * len(text), 50],
+            "chars": _chars(text, 100, 30, 50),
+        }
+        for text in texts
+    ]
+    tables = [_model_grid(engine)]
+    image = Image.new("RGB", _SIZE, "white")
+    table_data = [{"ocr_block": False, "table_text_lines": lines, "table_image": image}]
+
+    processor.snap_to_text_layer(object.__new__(processor), tables, table_data)
+
+    return [(c.row_id, c.col_id, c.colspan) for c in tables[0].cells]
+
+
+def test_a_line_of_text_joins_the_cells_that_it_crosses(engine: Loader) -> None:
+    # The words run from x = 100 to 185, on both sides of the column boundary
+    # at 145.
+    assert _snapped_lines(engine, "Mean load at rest")[:2] == [(0, 0, 2), (1, 0, 1)]
+
+
+def test_a_run_of_numbers_keeps_its_cells(engine: Loader) -> None:
+    cells = _snapped_lines(engine, "12.5 30.0 41.25 7")
+
+    assert cells == [(0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 1)]

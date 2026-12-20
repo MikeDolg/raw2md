@@ -7,7 +7,8 @@ tiles each axis: two neighbors meet in the middle of their gap or overlap, and
 the outer boxes reach the edges of the crop, so each point of the crop lies in
 one cell. With the text of the crop, a boundary that cuts a text line or a
 word moves to the nearest point that cuts none. A cell is the intersection of
-a row and a column. A spanning cell joins the cells whose centers it holds. A
+a row and a column. A spanning cell joins the cells whose centers it holds,
+and a line of one value joins the cells of one row that its words fall in. A
 row is a header row when a header box covers more than half of its height.
 """
 
@@ -107,13 +108,16 @@ def build_grid(
     size: tuple[int, int],
     line_boxes: Sequence[Box] = (),
     word_boxes: Sequence[Box] = (),
+    value_lines: Sequence[Sequence[Box]] = (),
 ) -> TableResult:
     """The cells, rows, and columns of a table crop of `size` (width, height).
 
     A boundary between two rows avoids the height of each of `line_boxes`,
     and a boundary between two columns the width of each of `word_boxes`:
-    the boxes of the text in the crop. A crop without a row or without a
-    column box gets one that covers it, so the text of the crop keeps a cell.
+    the boxes of the text in the crop. Each of `value_lines` holds the word
+    boxes of a line of one value, which joins the cells of one row that its
+    words fall in. A crop without a row or without a column box gets one that
+    covers it, so the text of the crop keeps a cell.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -131,13 +135,10 @@ def build_grid(
     cols = cols or [full]
     headers = _header_rows(rows, by_label.get(COLUMN_HEADER, []))
     spans = _spans(rows, cols, by_label.get(SPANNING_CELL, []))
+    for words in value_lines:
+        _join_line(rows, cols, spans, words)
 
-    covered = {
-        (r, c): origin
-        for origin, (rowspan, colspan) in spans.items()
-        for r in range(origin[0], origin[0] + rowspan)
-        for c in range(origin[1], origin[1] + colspan)
-    }
+    covered = _owners(spans)
     cells: list[TableCell] = []
     for r in range(len(rows)):
         within_row = 0
@@ -147,12 +148,7 @@ def build_grid(
             rowspan, colspan = spans.get((r, c), (1, 1))
             cells.append(
                 TableCell(
-                    polygon=[
-                        cols[c][0],
-                        rows[r][1],
-                        cols[c + colspan - 1][2],
-                        rows[r + rowspan - 1][3],
-                    ],
+                    polygon=_cell_box(rows, cols, (r, c), (rowspan, colspan)),
                     row_id=r,
                     col_id=c,
                     rowspan=rowspan,
@@ -237,6 +233,70 @@ def _spans(
         covered |= block
         spans[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
     return spans
+
+
+def _owners(
+    spans: dict[tuple[int, int], tuple[int, int]],
+) -> dict[tuple[int, int], tuple[int, int]]:
+    """The first row and column of the spanning cell over each covered cell."""
+    return {
+        (r, c): origin
+        for origin, (rowspan, colspan) in spans.items()
+        for r in range(origin[0], origin[0] + rowspan)
+        for c in range(origin[1], origin[1] + colspan)
+    }
+
+
+def _join_line(
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    spans: dict[tuple[int, int], tuple[int, int]],
+    words: Sequence[Box],
+) -> None:
+    """Joins in `spans` the cells of one row that the words of a line fall in.
+
+    A word falls in the cell that holds the most of its area. The joined cell
+    covers each column between the outer cells. When a cell of that range
+    starts in another row or spans another count of rows, nothing joins.
+    """
+    owners = _owners(spans)
+    origins = sorted(
+        {owners.get((r, c), (r, c)) for r in range(len(rows)) for c in range(len(cols))}
+    )
+    boxes = [_cell_box(rows, cols, o, spans.get(o, (1, 1))) for o in origins]
+    hit = set()
+    for word in words:
+        areas = [_area(word, box) for box in boxes]
+        best = max(range(len(boxes)), key=areas.__getitem__)
+        if areas[best] > 0:
+            hit.add(origins[best])
+    hit_rows = {r for r, _ in hit}
+    if len(hit) < 2 or len(hit_rows) > 1:
+        return
+    (row,) = hit_rows
+    first = min(c for _, c in hit)
+    end = max(c + spans.get((r, c), (1, 1))[1] for r, c in hit)
+    inside = {owners.get((row, c), (row, c)) for c in range(first, end)}
+    rowspan = spans.get((row, first), (1, 1))[0]
+    if any(r != row or spans.get((r, c), (1, 1))[0] != rowspan for r, c in inside):
+        return
+    for origin in inside:
+        spans.pop(origin, None)
+    spans[(row, first)] = (rowspan, end - first)
+
+
+def _cell_box(
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    origin: tuple[int, int],
+    span: tuple[int, int],
+) -> Box:
+    (r, c), (rowspan, colspan) = origin, span
+    return [cols[c][0], rows[r][1], cols[c + colspan - 1][2], rows[r + rowspan - 1][3]]
+
+
+def _area(a: Box, b: Box) -> float:
+    return _overlap(a[0], a[2], b[0], b[2]) * _overlap(a[1], a[3], b[1], b[3])
 
 
 def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
