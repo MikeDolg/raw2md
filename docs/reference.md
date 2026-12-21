@@ -523,7 +523,7 @@ request several times with a growing pause.
 
 | Section | Field | What it sets | Default |
 |---|---|---|---|
-| `raw2md-engine` | `recognition_batch_size` | how many text blocks, formulas, or table cells the recognition model of the engine reads at once, an integer from 1; a smaller number uses less video memory; on a card with about 4 GB, set 1, because only a batch of 1 uses the faster CUDA graph decoder | `"default"`: 8 |
+| `raw2md-engine` | `recognition_batch_size` | how many text blocks or formulas the recognition model of the engine reads at once, an integer from 1; a smaller number uses less video memory; on a card with about 4 GB, set 1, because only a batch of 1 uses the faster CUDA graph decoder; the engine always reads table cells one at a time | `"default"`: 8 |
 | `raw2md-engine` | `max_threads` | the most [engine workers](#engine-workers) that `-t auto` starts, an integer from 1; use it to leave video memory to other work on the machine; `-t N` ignores it | `"auto"`: no limit, only the measurements |
 | `cleaning` | `witness_min` | how many times a spelling must occur in the document before cleaning repairs a damaged word with it; only when `raw2md-engine` converts a `pdf` or a `djvu`; 2 at least | 20 |
 | `quality` | `ok_score` | the total score that a result needs for `status: ok`, an integer from 0 to 100; a [veto](quality.md#how-the-evaluation-works) gives `bad` at any value | 50 |
@@ -604,7 +604,7 @@ the copy does not have stays empty, and the rule of that section finds nothing.
 
 ### Weights
 
-`raw2md-engine` reads its model weights, about 2.6 GB, from
+`raw2md-engine` reads its model weights, about 2.5 GB, from
 `~/.raw2md/models`. The tool downloads them from the
 [raw2md-models](https://huggingface.co/MikeDolg/raw2md-models) repository on
 Hugging Face, at the fixed revision that each raw2md release names. A new

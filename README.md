@@ -54,7 +54,7 @@ The benchmark, however, tells only part of the story: raw2md is designed primari
 
 The first step, the conversion itself, runs on one of these engines:
 
-- `raw2md-engine` for PDF: an improved copy of `marker` 1.10.2, `surya-ocr` 0.17.1, and `pdftext` 0.6.3 by Datalab, bundled with raw2md; it finds the page layout with PP-DocLayoutV4 by PaddlePaddle, takes list items from `docling-layout-heron` by the Docling project, and reads text, formulas, and table cells with Xiaomi-OCR-0 by Xiaomi
+- `raw2md-engine` for PDF: an improved copy of `marker` 1.10.2, `surya-ocr` 0.17.1, and `pdftext` 0.6.3 by Datalab, bundled with raw2md; it finds the page layout with PP-DocLayoutV4 by PaddlePaddle, takes list items from `docling-layout-heron` by the Docling project, finds the rows and columns of a table with Table Transformer 1.1 by Microsoft, and reads text, formulas, and table cells with Xiaomi-OCR-0 by Xiaomi
 - `pandoc` for DOCX
 - Gemini, Codex, or a model on OpenRouter for OCR of PDF and DjVu files, with the figures cut out of the page (the `-e` flag)
 - DjVuLibre to turn a DjVu file into a PDF before recognition
@@ -161,7 +161,7 @@ All service files live in the `.raw2md` folder in your home directory:
   tmp/              # temporary conversion files
 ```
 
-The weights take about 2.6 GB. `raw2md init` downloads them from the [raw2md-models](https://huggingface.co/MikeDolg/raw2md-models) repository on Hugging Face. Without `init`, the first PDF or DjVu conversion downloads the missing files. When all the weights are in place, the tool makes no network request for them.
+The weights take about 2.5 GB. `raw2md init` downloads them from the [raw2md-models](https://huggingface.co/MikeDolg/raw2md-models) repository on Hugging Face. Without `init`, the first PDF or DjVu conversion downloads the missing files. When all the weights are in place, the tool makes no network request for them.
 
 ## Quick start
 
@@ -263,7 +263,7 @@ These are the fields you are most likely to change:
 | `models.<key>.rpm`, `rpd` | the request limits per minute and per day |
 | `models.<key>.pages_per_request` | how many source pages go into one request |
 | `models.<key>.image_long_side` | for `codex_cli` and `openrouter_api`, the longest side of a page image in pixels; a smaller number spends fewer tokens |
-| `raw2md-engine.recognition_batch_size` | how many text blocks, formulas, or table cells the engine recognition reads at once; a smaller number uses less video memory; the default is 8, and a card with about 4 GB reads faster at 1 |
+| `raw2md-engine.recognition_batch_size` | how many text blocks or formulas the engine recognition reads at once; a smaller number uses less video memory; the default is 8, and a card with about 4 GB reads faster at 1; the engine always reads table cells one at a time |
 
 The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#service-files) describes every field, as well as `prompts.yaml` and `keywords.yaml`.
 
@@ -275,7 +275,7 @@ uv tool upgrade raw2md
 
 If you have not edited `prompts.yaml` and `keywords.yaml`, delete them from `~/.raw2md` after the upgrade and run `raw2md init` to get the new versions: the old files replace the built-in ones, and `init` does not overwrite them.
 
-After an upgrade from 0.5.x, `raw2md-engine` finds the page layout with new models and reads text with a new model, Xiaomi-OCR-0. `raw2md init` or the first PDF or DjVu conversion downloads them, about 2.1 GB. The old weights stay in `~/.raw2md/models/layout/surya-2025_09_23` and `~/.raw2md/models/text_recognition/surya-2025_09_23`. raw2md no longer uses these folders, so you can delete them.
+After an upgrade from 0.5.x, `raw2md-engine` finds the page layout with new models, reads text with a new model, Xiaomi-OCR-0, and finds the structure of a table with Table Transformer 1.1. `raw2md init` or the first PDF or DjVu conversion downloads them, about 2.2 GB. The old weights stay in `~/.raw2md/models/layout/surya-2025_09_23`, `~/.raw2md/models/text_recognition/surya-2025_09_23`, and `~/.raw2md/models/table_recognition/surya-2025_02_18`. raw2md no longer uses these folders, so you can delete them.
 
 After an upgrade from 0.3.x, the `access` field of `settings.json` names the provider: write `gemini_api` instead of `api`, and `claude_cli` instead of `cli`. An old value stops the run with a message that names the new one. To add the `codex_cli` and `openrouter_api` models and the new OCR prompts, move your changes into fresh `settings.json` and `prompts.yaml` files from `raw2md init`.
 
@@ -299,5 +299,6 @@ The uninstall leaves `~/.raw2md`, the engine weights included, where it is.
 - `raw2md-engine` is a modified copy of [`marker`](https://github.com/datalab-to/marker) and [`surya`](https://github.com/datalab-to/surya) (GPL-3.0-or-later) and of [`pdftext`](https://github.com/datalab-to/pdftext) (Apache-2.0). Thanks to Datalab, who wrote them. [NOTICE](https://github.com/MikeDolg/raw2md/blob/main/NOTICE) names the original releases and describes the changes. Datalab does not endorse raw2md.
 - [THIRD_PARTY_NOTICES.md](https://github.com/MikeDolg/raw2md/blob/main/THIRD_PARTY_NOTICES.md) lists the licenses of all third-party components.
 - The layout weights of `raw2md-engine` are the unchanged [PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors) of PaddlePaddle and [`docling-layout-heron`](https://huggingface.co/docling-project/docling-layout-heron) of the Docling project. The text recognition weights are the unchanged [Xiaomi-OCR-0](https://huggingface.co/xiaomi-research/Xiaomi-OCR-0) of Xiaomi. All three are under the Apache-2.0 license, and their folders carry its text as `LICENSE`. PaddlePaddle, the Docling project, and Xiaomi do not endorse raw2md.
-- The other weights of `raw2md-engine`, for text detection, tables, and the check of the text layer, are the unchanged `surya` weights of Datalab. They come under a separate [Datalab license](https://github.com/datalab-to/surya/blob/v0.17.1/MODEL_LICENSE), a modified AI Pubs OpenRAIL-M. Its text comes with the weights as `DATALAB_MODEL_LICENSE`. The license allows commercial use only to organizations whose revenue and funding stay below the threshold set in the license, and it forbids such use to competitors of Datalab. The license also extends to the result of a PDF or DjVu conversion: if you publish one, credit Datalab and include the license text. DOCX conversion through `pandoc` does not use the weights.
+- The table structure weights of `raw2md-engine` are the unchanged [Table Transformer 1.1](https://huggingface.co/microsoft/table-transformer-structure-recognition-v1.1-all) of Microsoft, under the MIT license. Their folder carries its text as `LICENSE`. Microsoft does not endorse raw2md.
+- The other weights of `raw2md-engine`, for text detection and the check of the text layer, are the unchanged `surya` weights of Datalab. They come under a separate [Datalab license](https://github.com/datalab-to/surya/blob/v0.17.1/MODEL_LICENSE), a modified AI Pubs OpenRAIL-M. Its text comes with the weights as `DATALAB_MODEL_LICENSE`. The license allows commercial use only to organizations whose revenue and funding stay below the threshold set in the license, and it forbids such use to competitors of Datalab. The license also extends to the result of a PDF or DjVu conversion: if you publish one, credit Datalab and include the license text. DOCX conversion through `pandoc` does not use the weights.
 - The LLM stages send the content of the document to the provider: inspection sends the source pages and the recognized text, `-e` sends the page images, and post-processing sends fragments of the text. How the provider stores and uses this data depends on your terms with that provider, so check them with the provider directly.

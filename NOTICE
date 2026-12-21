@@ -472,8 +472,9 @@ of the repository holds each change with its diff.
 - The blank test of a table cell finds the rules and the ink as strokes
   darker than their own background, so a fill is neither. A rule that
   meets the edge of a fill stays one rule, and the blank cell beside the
-  fill is not read (2026-12-21). Changed file, under
-  src/raw2md_engine/marker/: `utils/image.py`.
+  fill is not read. A crop with a mean gray level below 110 is inverted
+  first, so light print on a dark fill counts as ink (2026-12-21). Changed
+  file, under src/raw2md_engine/marker/: `utils/image.py`.
 - The table processor reads the cells of a table with its own batch size,
   `cell_batch_size`, which is 1 by default, and no longer takes the batch
   size of the recognition model (2026-12-21). Changed file, under
