@@ -85,8 +85,16 @@ def suppress(detections: Sequence[TableDetection], axis: Axis) -> list[Box]:
     return sorted(kept, key=lambda b: b[lo] + b[hi])
 
 
-def free_point(point: float, lo: float, hi: float, spans: Sequence[Span]) -> float:
-    """The point nearest `point` strictly between `lo` and `hi` outside each span.
+def free_point(
+    point: float,
+    lo: float,
+    hi: float,
+    spans: Sequence[Span],
+    closed: bool = False,
+) -> float:
+    """The point nearest `point` between `lo` and `hi` outside each span.
+
+    The ends `lo` and `hi` count only when `closed`.
 
     A free point is `point` itself or the end of a span; of two at the same
     distance, the lower one wins. When no free point exists, the result is
@@ -96,7 +104,14 @@ def free_point(point: float, lo: float, hi: float, spans: Sequence[Span]) -> flo
     if not any(a < point < b for a, b in near):
         return point
     ends = sorted(
-        {v for span in near for v in span if lo < v < hi},
+        {
+            v
+            for v in (
+                *(e for span in near for e in span),
+                *((lo, hi) if closed else ()),
+            )
+            if lo <= v <= hi and (closed or lo < v < hi)
+        },
         key=lambda v: (abs(v - point), v),
     )
     for v in ends:
@@ -131,6 +146,18 @@ def tile(
 def fold_slivers(rows: Sequence[Box], line_boxes: Sequence[Box]) -> list[Box]:
     """The tiled `rows` without the slivers among the `line_boxes`.
 
+    See `_fold`; this form drops the origin of each row.
+    """
+    return _fold(rows, line_boxes)[0]
+
+
+def _fold(
+    rows: Sequence[Box], line_boxes: Sequence[Box]
+) -> tuple[list[Box], list[int]]:
+    """The rows without the slivers, and the index in `rows` of each kept row.
+
+    A boundary may sit on an end of the removed run when no line crosses it.
+
     A line stands in the row that holds the most of its height. A run of
     slivers between two rows gives way to one boundary at the free point
     nearest its middle. At an edge of the crop, the next row reaches the
@@ -138,7 +165,7 @@ def fold_slivers(rows: Sequence[Box], line_boxes: Sequence[Box]) -> list[Box]:
     """
     out = [list(r) for r in rows]
     if not line_boxes or not out:
-        return out
+        return out, list(range(len(out)))
     limit = SLIVER_HEIGHT * median(b[3] - b[1] for b in line_boxes)
     held: set[int] = set()
     for box in line_boxes:
@@ -148,6 +175,7 @@ def fold_slivers(rows: Sequence[Box], line_boxes: Sequence[Box]) -> list[Box]:
             held.add(best)
     spans = [(b[1], b[3]) for b in line_boxes]
     kept: list[Box] = []
+    origin: list[int] = []
     top: float | None = None
     for r, row in enumerate(out):
         if r not in held and row[3] - row[1] < limit:
@@ -155,16 +183,17 @@ def fold_slivers(rows: Sequence[Box], line_boxes: Sequence[Box]) -> list[Box]:
             continue
         if top is not None and kept:
             middle = (top + row[1]) / 2
-            kept[-1][3] = row[1] = free_point(middle, top, row[1], spans)
+            kept[-1][3] = row[1] = free_point(middle, top, row[1], spans, closed=True)
         elif top is not None:
             row[1] = top
         top = None
         kept.append(row)
+        origin.append(r)
     if not kept:
-        return out
+        return out, list(range(len(out)))
     if top is not None:
         kept[-1][3] = out[-1][3]
-    return kept
+    return kept, origin
 
 
 def build_grid(
@@ -198,12 +227,15 @@ def build_grid(
     row_spans = [(b[1], b[3]) for b in line_boxes]
     col_spans = [(b[0], b[2]) for b in word_boxes]
     rows = tile(suppress(by_label.get(ROW, []), ROWS), ROWS, height, row_spans)
-    rows = fold_slivers(rows, line_boxes)
+    tiled = rows
+    rows, origin = _fold(rows, line_boxes)
     cols = tile(suppress(by_label.get(COLUMN, []), COLUMNS), COLUMNS, width, col_spans)
     rows = rows or [full]
     cols = cols or [full]
     headers = _header_rows(rows, by_label.get(COLUMN_HEADER, []))
-    spans = _spans(rows, cols, by_label.get(SPANNING_CELL, []))
+    spans = _spans(
+        rows, cols, by_label.get(SPANNING_CELL, []), [tiled[i] for i in origin]
+    )
     if wraps is not None:
         cuts = _row_cuts(rows, cols, spans, headers, text_lines, wraps)
         rows, spans, headers = _cut_rows(rows, spans, headers, cuts)
@@ -277,23 +309,30 @@ def _header_rows(rows: Sequence[Box], headers: Sequence[TableDetection]) -> set[
 
 
 def _spans(
-    rows: Sequence[Box], cols: Sequence[Box], detections: Sequence[TableDetection]
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    detections: Sequence[TableDetection],
+    row_boxes: Sequence[Box] | None = None,
 ) -> dict[tuple[int, int], tuple[int, int]]:
     """The (rowspan, colspan) of each spanning cell by its first row and column.
 
     A spanning cell covers the cells whose centers it holds, and the boxes go
     by falling score. A box that holds one center or none, or a center of a
-    cell that a box of a higher score covers, joins nothing.
+    cell that a box of a higher score covers, joins nothing. The row centers
+    come from `row_boxes`, the rows before a fold moved their edges.
     """
+    centers = [
+        (b[1] + b[3]) / 2 for b in (row_boxes if row_boxes is not None else rows)
+    ]
     spans: dict[tuple[int, int], tuple[int, int]] = {}
     covered: set[tuple[int, int]] = set()
     for detection in sorted(detections, key=lambda d: -d.score):
         x0, y0, x1, y1 = detection.bbox
         inside = [
             (r, c)
-            for r, row in enumerate(rows)
+            for r, center in enumerate(centers)
             for c, col in enumerate(cols)
-            if x0 <= (col[0] + col[2]) / 2 <= x1 and y0 <= (row[1] + row[3]) / 2 <= y1
+            if x0 <= (col[0] + col[2]) / 2 <= x1 and y0 <= center <= y1
         ]
         if len(inside) < 2:
             continue

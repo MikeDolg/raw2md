@@ -513,3 +513,23 @@ def test_a_spanning_cell_of_the_row_repeats_in_each_part(engine: Loader) -> None
         (2, 0, 1, 2),
         (2, 2, 1, 1),
     ]
+
+
+def test_a_fold_does_not_join_rows_for_a_span_over_the_moved_centers(
+    engine: Loader,
+) -> None:
+    span = _box("table spanning cell", [10.0, 27.0, 290.0, 82.0], 0.9)
+
+    result = _grid_of(engine, [*_four_rows(), span], _three_lines())
+
+    assert len(result.rows) == 3
+    assert all(cell.rowspan == 1 for cell in result.cells)
+
+
+def test_a_sliver_folds_onto_its_edge_that_cuts_no_line(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+    rows = [[0, 0, 9, 40], [0, 40, 9, 50], [0, 50, 9, 100]]
+
+    folded = grid.fold_slivers(rows, [[0, 10, 9, 30], [0, 40, 9, 70]])
+
+    assert [b[1::2] for b in folded] == [[0, 40], [40, 100]]
