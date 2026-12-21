@@ -4,7 +4,8 @@ The OCR builder sends the whole block, and the lines only on a page whose
 blocks overlap. The equation processor sends boxes, which take the formula
 prompt; the OCR builder and the table processor send polygons, which take the
 text prompt. Each caller turns the raw read of the model into the tag stream
-and hands its `recognition_batch_size` to the model.
+and hands its batch size to the model: `recognition_batch_size`, or
+`cell_batch_size` for the table processor.
 """
 
 from __future__ import annotations
@@ -166,7 +167,7 @@ def test_equation_processor_reads_boxes_as_formulas(engine: Loader) -> None:
 def test_table_processor_reads_cells_as_text(engine: Loader) -> None:
     model = _Model(engine, "12.5")
     processor = engine("marker.processors.table").TableProcessor(
-        model, None, None, {"recognition_batch_size": 5}
+        model, None, None, {"cell_batch_size": 5}
     )
     image = Image.new("RGB", (200, 100), "white")
     draw = ImageDraw.Draw(image)
@@ -191,3 +192,30 @@ def test_table_processor_reads_cells_as_text(engine: Loader) -> None:
     assert "bboxes" not in call
     assert call["polygons"] == [[[[10, 10], [100, 10], [100, 50], [10, 50]]]]
     assert call["recognition_batch_size"] == 5
+
+
+def test_table_processor_reads_cells_one_at_a_time_by_default(
+    engine: Loader,
+) -> None:
+    model = _Model(engine, "12.5")
+    processor = engine("marker.processors.table").TableProcessor(
+        model, None, None, {"recognition_batch_size": 8}
+    )
+    image = Image.new("RGB", (200, 100), "white")
+    draw = ImageDraw.Draw(image)
+    for x in range(20, 80, 8):
+        draw.line([(x, 20), (x, 40)], fill="black", width=2)
+    cell = engine("surya.table_rec.schema").TableCell(
+        polygon=[[10, 10], [100, 10], [100, 50], [10, 50]],
+        row_id=0,
+        col_id=0,
+        colspan=1,
+        rowspan=1,
+        within_row_id=0,
+        cell_id=0,
+        is_header=False,
+    )
+
+    processor.get_ocr_results(table_images=[image], ocr_polys=[[cell]])
+
+    assert model.calls[0]["recognition_batch_size"] == 1
