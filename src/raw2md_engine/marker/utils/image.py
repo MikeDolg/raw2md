@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 # A rule of a table spans its cell: at least this share of the crop side.
 RULE_SPAN = 0.9
@@ -14,6 +14,8 @@ STROKE_SPAN = 15
 # Gray levels by which a stroke is darker than its background: faint print on
 # white measured 85, a gray rule over a fill 72.
 MIN_STROKE_CONTRAST = 30
+# Mean gray level below which a crop is light print on a dark fill.
+DARK_FILL = 110
 
 
 def is_blank_image(image: Image.Image, polygon: list[list[int]] | None = None) -> bool:
@@ -52,8 +54,12 @@ def is_blank_cell(image: Image.Image, polygon: list[list[int]] | None = None) ->
     and ink are strokes darker than their own background, so a fill is
     neither: next to a fill, a local threshold breaks a rule into short
     pieces and marks the edge of the fill. The recognition model invents
-    text on such a crop, often in a foreign script.
+    text on such a crop, often in a foreign script. A crop on a dark fill is
+    inverted first, so that its light strokes are the ink.
     """
+    gray = np.asarray(image.convert("L"))
+    if gray.size and gray.mean() < DARK_FILL:
+        image = ImageOps.invert(image.convert("RGB"))
     if is_blank_image(image, polygon):
         return True
     pixels = np.asarray(image)

@@ -90,6 +90,20 @@ def test_dash_on_a_fill_is_not_blank(engine: Loader) -> None:
     assert not _blank(engine, image)
 
 
+def test_light_value_on_a_dark_fill_is_not_blank(engine: Loader) -> None:
+    image = Image.new("RGB", _SIZE, (50, 50, 60))
+    _digits(image, 240)
+
+    assert not _blank(engine, image)
+
+
+def test_dark_fill_with_a_light_rule_is_blank(engine: Loader) -> None:
+    image = Image.new("RGB", _SIZE, (50, 50, 60))
+    ImageDraw.Draw(image).line([(0, 1), (_SIZE[0] - 1, 1)], fill="white", width=2)
+
+    assert _blank(engine, image)
+
+
 def test_cell_with_a_speck_is_blank(engine: Loader) -> None:
     image = _ruled_cell()
     ImageDraw.Draw(image).point((60, 20), fill="black")
