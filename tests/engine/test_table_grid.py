@@ -6,9 +6,10 @@ outer boxes reach the edges of the crop. A spanning cell joins the rectangle
 of the cells whose centers it holds, and a header box marks each row that it
 covers by more than half of the row height. With the text of the crop, a
 boundary moves off the lines and the words to the nearest free point between
-the centers of its two neighbors. A body row that holds two rows of the text
-splits between them unless the lower lines wrap, and a line of one value
-joins the cells of one row that its words fall in.
+the centers of its two neighbors, and a row that holds no line and is lower
+than a share of a line folds into its neighbors. A body row that holds two rows of
+the text splits between them unless the lower lines wrap, and a line of one
+value joins the cells of one row that its words fall in.
 """
 
 from __future__ import annotations
@@ -203,7 +204,13 @@ def test_a_column_boundary_moves_past_words_that_touch(engine: Loader) -> None:
 
 
 def test_a_boundary_without_a_free_point_stays_in_the_middle(engine: Loader) -> None:
-    result = _snapped(engine, [[20, 30, 120, 170]], [])
+    lines: list[list[float]] = [
+        [20, 30, 120, 170],
+        [150, 5, 200, 25],
+        [150, 180, 200, 195],
+    ]
+
+    result = _snapped(engine, lines, [])
 
     assert [r.bbox[1::2] for r in result.rows][:2] == [[0, 65], [65, 115]]
 
@@ -213,6 +220,83 @@ def test_of_two_free_points_at_one_distance_the_lower_wins(engine: Loader) -> No
 
     assert grid.free_point(65, 40, 90, [(55, 75)]) == 55
     assert grid.free_point(65, 40, 90, [(20, 30)]) == 65
+
+
+def _four_rows() -> list[dict[str, Any]]:
+    return [
+        _row(20, 50),
+        _row(52, 58),
+        _row(64, 100),
+        _row(110, 180),
+        _col(20, 140),
+        _col(150, 280),
+    ]
+
+
+def _three_lines() -> list[list[float]]:
+    return [[30, 28, 120, 50], [30, 64, 120, 86], [30, 118, 120, 140]]
+
+
+def test_a_sliver_row_between_two_lines_folds(engine: Loader) -> None:
+    result = _grid_of(engine, _four_rows(), _three_lines())
+
+    assert [r.bbox[1::2] for r in result.rows] == [[0, 56], [56, 105], [105, 200]]
+    assert _cells(result) == [(r, c, 1, 1) for r in range(3) for c in range(2)]
+
+
+def test_a_blank_row_of_a_line_height_stays(engine: Loader) -> None:
+    lines: list[list[float]] = [[30, 30, 120, 50], [30, 120, 120, 140]]
+    boxes = [_row(20, 50), _row(55, 75), _row(80, 100), _row(110, 180)]
+
+    result = _grid_of(engine, [*boxes, _col(20, 140)], lines)
+
+    assert len(result.rows) == 4
+
+
+def test_a_thin_row_that_holds_a_line_stays(engine: Loader) -> None:
+    lines = [*_three_lines(), [200.0, 56.0, 230.0, 59.0]]
+
+    result = _grid_of(engine, _four_rows(), lines)
+
+    assert len(result.rows) == 4
+
+
+def test_a_strip_over_the_edge_of_a_line_folds_off_the_line(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+    rows = [[0, 0, 9, 40], [0, 40, 9, 50], [0, 50, 9, 100]]
+
+    folded = grid.fold_slivers(rows, [[0, 10, 9, 46], [0, 60, 9, 80]])
+
+    assert [b[1::2] for b in folded] == [[0, 46], [46, 100]]
+
+
+def test_a_sliver_at_the_edge_of_the_crop_folds_into_the_next_row(
+    engine: Loader,
+) -> None:
+    grid = engine("surya.table_rec.grid")
+    rows = [[0, 0, 9, 4], [0, 4, 9, 50], [0, 50, 9, 96], [0, 96, 9, 100]]
+
+    folded = grid.fold_slivers(rows, [[0, 10, 9, 30], [0, 60, 9, 80]])
+
+    assert [b[1::2] for b in folded] == [[0, 50], [50, 100]]
+
+
+def test_without_lines_or_with_slivers_only_the_rows_stay(engine: Loader) -> None:
+    grid = engine("surya.table_rec.grid")
+    rows = [[0, 0, 9, 4], [0, 4, 9, 8]]
+
+    assert grid.fold_slivers(rows, []) == rows
+    assert grid.fold_slivers(rows, [[0, 20, 9, 40]]) == rows
+
+
+def _grid_of(
+    engine: Loader, boxes: list[dict[str, Any]], line_boxes: list[list[float]]
+) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid(
+        [schema.TableDetection(**b) for b in boxes], _SIZE, line_boxes=line_boxes
+    )
 
 
 def test_a_crop_without_boxes_is_one_cell(engine: Loader) -> None:

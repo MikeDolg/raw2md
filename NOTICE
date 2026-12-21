@@ -475,6 +475,12 @@ of the repository holds each change with its diff.
   fill is not read. A crop with a mean gray level below 110 is inverted
   first, so light print on a dark fill counts as ink (2026-12-21). Changed
   file, under src/raw2md_engine/marker/: `utils/image.py`.
+- In a table with a text layer, a row of the grid that holds no line of
+  the layer and is lower than 0.7 of the median line height folds into its
+  neighbors. A line stands in the row that holds the most of its height.
+  The neighbors meet at the point nearest the middle of the folded row
+  that cuts no line. A blank row of a line height stays (2026-12-21).
+  Changed file, under src/raw2md_engine/surya/: `table_rec/grid.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

@@ -6,12 +6,14 @@ header in the pixels of the table crop. `build_grid` keeps the boxes above
 tiles each axis: two neighbors meet in the middle of their gap or overlap, and
 the outer boxes reach the edges of the crop, so each point of the crop lies in
 one cell. With the text of the crop, a boundary that cuts a text line or a
-word moves to the nearest point that cuts none. A cell is the intersection of
-a row and a column. A spanning cell joins the cells whose centers it holds.
-A body row whose cells hold two rows of the text splits between them, unless
-in each column with lines of both the lower line wraps the upper one. A line
-of one value then joins the cells of one row that its words fall in. A row is
-a header row when a header box covers more than half of its height.
+word moves to the nearest point that cuts none, and a row that holds no
+line and is lower than `SLIVER_HEIGHT` of a line folds into its neighbors.
+A cell is the intersection of a row and a column. A spanning cell joins the
+cells whose centers it holds. A body row whose cells hold two rows of the
+text splits between them, unless in each column with lines of both the lower
+line wraps the upper one. A line of one value then joins the cells of one
+row that its words fall in. A row is a header row when a header box covers
+more than half of its height.
 """
 
 from __future__ import annotations
@@ -47,6 +49,12 @@ TEXT_ROW_OVERLAP = 0.5
 # Pieces of a text row farther apart than this share of the median line
 # height are the values of two columns.
 COLUMN_GAP = 0.3
+# A row that holds no line of the text and is lower than this share of the
+# median line height is a sliver: two boundaries snapped to one gap between
+# lines, or a strip over the edges of lines that stand in a neighbor row.
+# Measured slivers stay below about 0.65 of a line; a blank row of a table
+# keeps the height of a line or more.
+SLIVER_HEIGHT = 0.7
 
 Box = list[float]
 Axis = tuple[int, int]
@@ -120,6 +128,45 @@ def tile(
     return out
 
 
+def fold_slivers(rows: Sequence[Box], line_boxes: Sequence[Box]) -> list[Box]:
+    """The tiled `rows` without the slivers among the `line_boxes`.
+
+    A line stands in the row that holds the most of its height. A run of
+    slivers between two rows gives way to one boundary at the free point
+    nearest its middle. At an edge of the crop, the next row reaches the
+    edge. Without lines, or when each row is a sliver, the rows stay.
+    """
+    out = [list(r) for r in rows]
+    if not line_boxes or not out:
+        return out
+    limit = SLIVER_HEIGHT * median(b[3] - b[1] for b in line_boxes)
+    held: set[int] = set()
+    for box in line_boxes:
+        overlaps = [_overlap(r[1], r[3], box[1], box[3]) for r in out]
+        best = max(range(len(out)), key=overlaps.__getitem__)
+        if overlaps[best] > 0:
+            held.add(best)
+    spans = [(b[1], b[3]) for b in line_boxes]
+    kept: list[Box] = []
+    top: float | None = None
+    for r, row in enumerate(out):
+        if r not in held and row[3] - row[1] < limit:
+            top = row[1] if top is None else top
+            continue
+        if top is not None and kept:
+            middle = (top + row[1]) / 2
+            kept[-1][3] = row[1] = free_point(middle, top, row[1], spans)
+        elif top is not None:
+            row[1] = top
+        top = None
+        kept.append(row)
+    if not kept:
+        return out
+    if top is not None:
+        kept[-1][3] = out[-1][3]
+    return kept
+
+
 def build_grid(
     detections: Sequence[TableDetection],
     size: tuple[int, int],
@@ -133,12 +180,12 @@ def build_grid(
 
     A boundary between two rows avoids the height of each of `line_boxes`,
     and a boundary between two columns the width of each of `word_boxes`:
-    the boxes of the text in the crop. With `wraps`, a body row splits
-    between the rows of `text_lines` that its cells hold. Each of
-    `value_lines` holds the word boxes of a line of one value, which joins
-    the cells of one row that its words fall in. A crop without a row or
-    without a column box gets one that covers it, so the text of the crop
-    keeps a cell.
+    the boxes of the text in the crop, and a sliver row between them folds.
+    With `wraps`, a body row splits between the rows of `text_lines` that its
+    cells hold. Each of `value_lines` holds the word boxes of a line of one
+    value, which joins the cells of one row that its words fall in. A crop
+    without a row or without a column box gets one that covers it, so the
+    text of the crop keeps a cell.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -151,6 +198,7 @@ def build_grid(
     row_spans = [(b[1], b[3]) for b in line_boxes]
     col_spans = [(b[0], b[2]) for b in word_boxes]
     rows = tile(suppress(by_label.get(ROW, []), ROWS), ROWS, height, row_spans)
+    rows = fold_slivers(rows, line_boxes)
     cols = tile(suppress(by_label.get(COLUMN, []), COLUMNS), COLUMNS, width, col_spans)
     rows = rows or [full]
     cols = cols or [full]
