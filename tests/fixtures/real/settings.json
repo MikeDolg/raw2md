@@ -11,7 +11,7 @@
     "claude_cli": {
       "access": "claude_cli",
       "command": "claude",
-      "model": "claude-sonnet-5-5"
+      "model": "claude-sonnet-5-6"
     },
     "codex_cli": {
       "access": "codex_cli",

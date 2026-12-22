@@ -384,7 +384,7 @@ priority over a built-in value. This is the template that `init` writes:
     "claude_cli": {
       "access": "claude_cli",
       "command": "claude",
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-5-6",
       "cli_timeout_s": 120
     },
     "codex_cli": {
