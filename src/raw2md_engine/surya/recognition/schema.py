@@ -24,6 +24,7 @@ class TextChar(BaseChar):
 
 class TextLine(BaseChar):
     chars: list[TextChar]  # Individual characters in the line
+    cut: bool = False  # The read ends at the token limit, not at its own end
 
 
 class OCRResult(BaseModel):

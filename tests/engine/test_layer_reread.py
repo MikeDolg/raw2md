@@ -1,4 +1,4 @@
-"""The re-read of marked layer lines on scan pages, and its rules."""
+"""The re-read of formula blocks and marked layer lines on scan pages."""
 
 from __future__ import annotations
 
@@ -34,6 +34,87 @@ def test_replacement_char_marks_a_line(ocr: types.ModuleType) -> None:
 
 def test_clean_line_is_not_marked(ocr: types.ModuleType) -> None:
     assert not ocr.has_layer_mark("Installation Guide 3.4-5")
+
+
+_COMMON = {"a", "i"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the speed a = 4",
+        "about 3 \u2264 the load",
+        "the value ^ of the load",
+        "the value v_1 of the load",
+        "the value \\ of the load",
+        "heat to 90 \u00b0 first",
+        "the value \ufffd of the load",
+        "the p\u0440essure of the load",
+        "the angle aB of the load",
+        "the force F2 of the load",
+        "the load cos4 of the beam",
+        "the load p!q of the beam",
+        "the force F of the load",
+        "the force (F), then",
+    ],
+    ids=[
+        "equals",
+        "math-sign",
+        "caret",
+        "underscore",
+        "backslash",
+        "degree",
+        "replacement-char",
+        "mixed-scripts",
+        "case-jump",
+        "one-letter-index",
+        "three-letter-index",
+        "sign-in-word",
+        "rare-letter",
+        "rare-letter-in-brackets",
+    ],
+)
+def test_formula_sign_marks_a_line(ocr: types.ModuleType, text: str) -> None:
+    assert ocr.has_formula_sign(text, _COMMON)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A plain line of an invented book.",
+        "I saw a well-made door, and/or a gate (open).",
+        "the reader\u2019s copy \u2013 page 12, 1990\u20131994",
+        "the bridge of 1912 (see p.15) at 12:30",
+        "NASA and UNESCO met in room 14b",
+        "a soft\u00adhyphen in the line",
+        "\u4f7f\u7528CPU\u8fdb\u884c\uff0c\u7b2c3\u7ae0\u3002",
+        "\u6f22\u5b57\u3068\u30ab\u30bf\u30ab\u30ca",
+        "N\u00ba 7 of the series",
+    ],
+    ids=[
+        "prose",
+        "prose-signs",
+        "dashes-and-quotes",
+        "numbers",
+        "capitals",
+        "soft-hyphen",
+        "han-with-latin",
+        "han-with-kana",
+        "ordinal-sign",
+    ],
+)
+def test_prose_has_no_formula_sign(ocr: types.ModuleType, text: str) -> None:
+    assert not ocr.has_formula_sign(text, _COMMON)
+
+
+def test_common_letters_stand_alone_in_enough_lines(ocr: types.ModuleType) -> None:
+    lines = ["a plain line"] * 97 + ["A door and a gate", "the axis x", "the axis X"]
+    assert ocr.common_letters(lines) == {"a", "x"}
+    assert ocr.common_letters([*lines, "one more line"]) == {"a"}
+
+
+def test_common_letters_of_no_lines(ocr: types.ModuleType) -> None:
+    assert ocr.common_letters([]) == set()
 
 
 def test_center_inside_a_block(ocr: types.ModuleType) -> None:
@@ -124,27 +205,44 @@ _LONG_MARKED = "Step two: ^onnect the cab1e to the p0rt and t^rn the key"
 
 
 class _Model:
-    """Returns the raw reading set for the top edge of each polygon, in order."""
+    """Returns the raw reading set for the top edge of each polygon, in order.
 
-    def __init__(self, recognition: types.ModuleType, readings: dict[int, str]):
+    `calls` holds the calls for lines, which carry a token limit, and
+    `block_calls` the calls for blocks. A block without a reading reads empty.
+    """
+
+    def __init__(
+        self,
+        recognition: types.ModuleType,
+        readings: dict[int, str],
+        blocks: dict[int, str],
+        cut: bool,
+    ) -> None:
         self.recognition = recognition
         self.readings = readings
+        self.blocks = blocks
+        self.cut = cut
         self.calls: list[dict[str, Any]] = []
+        self.block_calls: list[dict[str, Any]] = []
 
     def __call__(self, **kwargs: Any) -> list[Any]:
-        self.calls.append(kwargs)
+        is_line = "max_tokens" in kwargs
+        (self.calls if is_line else self.block_calls).append(kwargs)
         return [
             self.recognition.OCRResult(
-                text_lines=[self._line(polygon) for polygon in page_polygons],
+                text_lines=[self._line(polygon, is_line) for polygon in page_polygons],
                 image_bbox=[0, 0, *_PAGE],
             )
             for page_polygons in kwargs["polygons"]
         ]
 
-    def _line(self, polygon: list[list[int]]) -> Any:
-        text = self.readings[polygon[0][1]]
+    def _line(self, polygon: list[list[int]], is_line: bool) -> Any:
+        top = polygon[0][1]
+        text = self.readings[top] if is_line else self.blocks.get(top, "")
         corners = [[float(x), float(y)] for x, y in polygon]
-        return self.recognition.TextLine(text=text, polygon=corners, chars=[])
+        return self.recognition.TextLine(
+            text=text, polygon=corners, chars=[], cut=self.cut
+        )
 
 
 class _Builder:
@@ -179,7 +277,9 @@ class _Builder:
         page.add_structure(block)
         return block
 
-    def line(self, page: Any, block: Any, top: int, text: str) -> Any:
+    def line(
+        self, page: Any, block: Any, top: int, text: str, url: str | None = None
+    ) -> Any:
         box = (40.0, float(top), 560.0, float(top + 18))
         line = page.add_full_block(
             self.engine("marker.schema.text.line").Line(
@@ -200,6 +300,7 @@ class _Builder:
                 minimum_position=0,
                 maximum_position=len(text),
                 formats=["plain"],
+                url=url,
                 text_extraction_method="pdftext",
             )
         )
@@ -213,13 +314,22 @@ class _Builder:
             self.line(page, block, top, text)
         return page
 
-    def run(self, readings: dict[int, str], scan_pages: set[int]) -> _Model:
+    def run(
+        self,
+        readings: dict[int, str],
+        scan_pages: set[int],
+        blocks: dict[int, str] | None = None,
+        cut: bool = False,
+    ) -> _Model:
         document = self.engine("marker.schema.document").Document(
             filepath="invented.pdf", pages=self.pages
         )
-        model = _Model(self.engine("surya.recognition"), readings)
+        model = _Model(self.engine("surya.recognition"), readings, blocks or {}, cut)
         provider = SimpleNamespace(
             scan_pages=scan_pages,
+            page_lines={
+                page.page_id: self._layer(document, page) for page in self.pages
+            },
             get_page_bbox=lambda page_id: self.box((0.0, 0.0, *_PAGE)),
         )
         builder = self.engine("marker.builders.ocr").OcrBuilder(
@@ -228,6 +338,13 @@ class _Builder:
         builder(document, provider)
         self.document = document
         return model
+
+    def _layer(self, document: Any, page: Any) -> list[Any]:
+        types = self.schema.BlockTypes
+        return [
+            SimpleNamespace(spans=line.contained_blocks(document, [types.Span]))
+            for line in page.contained_blocks(document, [types.Line])
+        ]
 
     def text(self, line: Any) -> str:
         text: str = line.raw_text(self.document)
@@ -407,3 +524,199 @@ def test_readings_return_to_their_lines(engine: Loader) -> None:
         for line in page.contained_blocks(builder.document, [line_type])
     ]
     assert texts == ["Step two\n", "Installation Guide\n", "Setup Guide\n"]
+
+
+_FORMULA_LINES = {120: "The total area is given by S = VT,", 160: "in square units."}
+_FORMULA_READ = "The total area is given by \\(S^{2} = VT\\), in square units."
+
+
+def _block_text(builder: _Builder, page: Any) -> str:
+    text: str = page.structure_blocks(builder.document)[0].raw_text(builder.document)
+    return text
+
+
+def _layer_text(lines: dict[int, str]) -> str:
+    return "".join(line + "\n" for line in lines.values())
+
+
+def test_formula_block_is_read_whole(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+
+    model = builder.run({}, {0}, {100: _FORMULA_READ})
+
+    polygon = [[40, 100], [560, 100], [560, 700], [40, 700]]
+    assert [call["polygons"] for call in model.block_calls] == [[[polygon]]]
+    assert model.block_calls[0]["recognition_batch_size"] == 1
+    types = builder.schema.BlockTypes
+    spans = page.contained_blocks(builder.document, [types.Span])
+    assert [(span.text, "math" in span.formats) for span in spans] == [
+        ("The total area is given by ", False),
+        ("S^{2}=VT", True),
+        (", in square units.\n", False),
+    ]
+    block = page.structure_blocks(builder.document)[0]
+    assert block.text_extraction_method == "surya"
+    assert page.text_extraction_method == "pdftext"
+
+
+def test_caret_of_an_accepted_formula_is_not_read_again(engine: Loader) -> None:
+    builder = _Builder(engine)
+    builder.text_page({120: "The area S^ = VT"})
+
+    model = builder.run({}, {0}, {100: _FORMULA_READ})
+
+    assert len(model.block_calls) == 1
+    assert model.calls == []
+
+
+def test_read_block_keeps_the_frames_of_its_layer_lines(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+
+    builder.run({}, {0}, {100: _FORMULA_READ})
+
+    block = page.structure_blocks(builder.document)[0]
+    frames = [frame.bbox for frame in block.line_polygons(builder.document)]
+    assert frames == [[40, 120, 560, 138], [40, 160, 560, 178]]
+
+
+def test_read_block_keeps_a_link_once(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    block = builder.block(page, "Text", (40.0, 100.0, 560.0, 700.0))
+    builder.line(page, block, 120, "area", url="https://example.org/area")
+    builder.line(page, block, 160, "S = VT")
+
+    builder.run({}, {0}, {100: "The area\n\n\\(S = VT\\) is an area"})
+
+    spans = page.contained_blocks(builder.document, [builder.schema.BlockTypes.Span])
+    assert [span.text for span in spans if span.url] == ["area"]
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        "",
+        "The total area is given by S = VT, in square units.",
+        "The price is $15 00 for the set",
+        "The price is \\( \\) for the set",
+        "The area \\(\\frac{S}{}\\) in square units",
+        "The area ^ is \\(S = VT\\)",
+        "The area \\(S = VT\\) " + "in units " * 5,
+    ],
+    ids=[
+        "empty",
+        "no-formula",
+        "price",
+        "blank-formula",
+        "empty-fraction",
+        "mark-outside-math",
+        "repeat",
+    ],
+)
+def test_refused_block_reading_keeps_the_layer(engine: Loader, reading: str) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+
+    model = builder.run({}, {0}, {100: reading})
+
+    assert len(model.block_calls) == 1
+    assert _block_text(builder, page) == _layer_text(_FORMULA_LINES)
+    block = page.structure_blocks(builder.document)[0]
+    assert block.text_extraction_method != "surya"
+
+
+def test_reading_cut_at_the_token_limit_keeps_the_layer(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+
+    builder.run({}, {0}, {100: _FORMULA_READ}, cut=True)
+
+    assert _block_text(builder, page) == _layer_text(_FORMULA_LINES)
+
+
+def test_marked_line_of_a_refused_block_is_read_alone(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "The area S = VT", 160: _MARKED})
+
+    model = builder.run({160: "Installation Guide"}, {0}, {100: "The area S = VT"})
+
+    assert len(model.block_calls) == 1
+    assert len(model.calls) == 1
+    assert _block_text(builder, page) == "The area S = VT\nInstallation Guide\n"
+
+
+def test_block_of_plain_lines_goes_nowhere(engine: Loader) -> None:
+    builder = _Builder(engine)
+    builder.text_page({120: "A clean invented line"})
+
+    model = builder.run({}, {0})
+
+    assert model.block_calls == []
+
+
+@pytest.mark.parametrize("name", ["PageHeader", "PageFooter", "Equation", "Table"])
+def test_formula_in_a_skipped_block_goes_nowhere(engine: Loader, name: str) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    block = builder.block(page, name, (40.0, 100.0, 560.0, 200.0))
+    builder.line(page, block, 120, "S = VT")
+
+    model = builder.run({}, {0})
+
+    assert model.block_calls == []
+
+
+def test_overlapping_blocks_are_not_read_whole(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "The area S = VT", 160: _MARKED})
+    builder.block(page, "Text", (40.0, 300.0, 560.0, 600.0))
+
+    model = builder.run({160: "Installation Guide"}, {0}, {100: _FORMULA_READ})
+
+    assert model.block_calls == []
+    assert len(model.calls) == 1
+
+
+def test_overlap_of_other_blocks_leaves_a_formula_block(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+    builder.block(page, "PageHeader", (40.0, 30.0, 560.0, 50.0))
+    builder.block(page, "PageFooter", (540.0, 32.0, 558.0, 48.0))
+
+    model = builder.run({}, {0}, {100: _FORMULA_READ})
+
+    assert len(model.block_calls) == 1
+
+
+def test_formula_block_off_the_scan_set_goes_nowhere(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(_FORMULA_LINES)
+
+    model = builder.run({}, set(), {100: _FORMULA_READ})
+
+    assert model.block_calls == []
+    assert _block_text(builder, page) == _layer_text(_FORMULA_LINES)
+
+
+def test_block_readings_return_to_their_blocks(engine: Loader) -> None:
+    builder = _Builder(engine)
+    first = builder.text_page({120: "The area S = VT"})
+    builder.text_page({120: "A clean invented line"})
+    third = builder.page()
+    for top in (100, 300):
+        box = (40.0, float(top), 560.0, float(top + 100))
+        builder.line(third, builder.block(third, "Text", box), top + 20, "S = VT")
+
+    model = builder.run(
+        {}, {0, 1, 2}, {100: "One \\(S = VT\\)", 300: "Two \\(S = VT\\)"}
+    )
+
+    assert [len(polygons) for polygons in model.block_calls[0]["polygons"]] == [1, 2]
+    assert _block_text(builder, first) == "One S=VT\n"
+    texts = [
+        block.raw_text(builder.document)
+        for block in third.structure_blocks(builder.document)
+    ]
+    assert texts == ["One S=VT\n", "Two S=VT\n"]

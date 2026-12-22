@@ -1,7 +1,10 @@
 import copy
 import re
+import unicodedata
+from collections import Counter
 from typing import Annotated
 
+import regex
 from ftfy import fix_text
 from PIL import Image
 
@@ -41,10 +44,70 @@ REREAD_TOKEN_STEPS = (64, 128, 256, 512)
 _MATH_SPAN = re.compile(r"<math[^>]*>.*?</math>", re.DOTALL)
 _REPEATED_GROUP = re.compile(r"(.{3,}?)\1{4,}", re.DOTALL)
 
+FORMULA_MARKS = ("^", "_", "\\", chr(0xB0), chr(0xFFFD))
+# A lone letter below this share of the lines of a document is not a word of
+# its language, so it is likely the name of a quantity.
+RARE_LETTER_SHARE = 0.02
+_FILLED_MATH = re.compile(r"<math[^>]*>\s*(?!</math>)\S")
+_WORD_EDGES = regex.compile(r"^\W+|\W+$")
+# Only a letter with case counts below. A script without case can write words
+# with no space and signs between them, and each of its lines would match.
+_CASED = r"[\p{Lu}\p{Ll}\p{Lt}]"
+_CASED_LETTER = regex.compile(_CASED)
+_CASE_JUMP = regex.compile(r"\p{Ll}\p{Lu}")
+_INDEXED_NAME = regex.compile(rf"^{_CASED}{{1,3}}\d")
+# Hyphens, dashes, quotes, and the signs of prose may stand inside a word.
+_SIGN_IN_WORD = regex.compile(
+    _CASED + r"[^\w\s\-\u2013\u2014'\u2019.,/():;\u00AD&]+[^\W_]"
+)
+
 
 def has_layer_mark(text: str) -> bool:
     """A scan page marks an unread glyph in its text layer with `^` or U+FFFD."""
     return any(mark in text for mark in LAYER_BAD_MARKS)
+
+
+def lone_letters(text: str) -> set[str]:
+    words = (_WORD_EDGES.sub("", word) for word in text.split())
+    return {word.lower() for word in words if _CASED_LETTER.fullmatch(word)}
+
+
+def common_letters(lines: list[str]) -> set[str]:
+    """The letters that stand alone often enough to be words of the document."""
+    counts = Counter(letter for line in lines for letter in lone_letters(line))
+    return {
+        letter
+        for letter, count in counts.items()
+        if count >= RARE_LETTER_SHARE * len(lines)
+    }
+
+
+def has_formula_sign(text: str, common: set[str]) -> bool:
+    """Whether a layer line looks like a formula that an OCR program misread.
+
+    `common` holds the letters that stand alone as words of the document.
+    """
+    if any(
+        char in FORMULA_MARKS or unicodedata.category(char) == "Sm" for char in text
+    ):
+        return True
+    if lone_letters(text) - common:
+        return True
+    return any(_is_formula_word(word) for word in text.split())
+
+
+def _is_formula_word(word: str) -> bool:
+    scripts = {
+        unicodedata.name(letter, "").split(" ")[0]
+        for letter in _CASED_LETTER.findall(word)
+    }
+    bare = _WORD_EDGES.sub("", word)
+    return (
+        len(scripts) > 1
+        or _CASE_JUMP.search(bare) is not None
+        or _INDEXED_NAME.search(bare) is not None
+        or _SIGN_IN_WORD.search(word) is not None
+    )
 
 
 def bbox_center_in_blocks(
@@ -80,6 +143,18 @@ def accept_reread(text: str) -> bool:
     return not has_layer_mark(outside_math)
 
 
+def accept_formula_reading(reading: TextLine) -> bool:
+    """A block reading replaces the layer only when it is whole and has a formula.
+
+    Without a formula the layer is the better text of the two.
+    """
+    return (
+        not reading.cut
+        and _FILLED_MATH.search(reading.text) is not None
+        and accept_reread(reading.text)
+    )
+
+
 class OcrBuilder(BaseBuilder):
     """
     A builder for performing OCR on PDF pages and merging the results into the document.
@@ -108,6 +183,11 @@ class OcrBuilder(BaseBuilder):
         BlockTypes.Form,
         BlockTypes.TableOfContents,
     ]
+    reread_skip_blocks: Annotated[
+        list[BlockTypes],
+        "Blocktypes that the formula re-read of a scan page skips,",
+        "in addition to skip_ocr_blocks. The output does not hold them.",
+    ] = [BlockTypes.PageHeader, BlockTypes.PageFooter]
     keep_chars: Annotated[bool, "Keep individual characters."] = False
     block_mode_intersection_thresh: Annotated[
         float, "Max intersection before falling back to line mode"
@@ -128,7 +208,98 @@ class OcrBuilder(BaseBuilder):
         self.ocr_extraction(
             document, pages_to_ocr, ocr_page_images, block_polygons, block_ids
         )
+        # The blocks go first: a refused block still gets its marked lines read.
+        self.reread_formula_blocks(document, provider)
         self.reread_layer_lines(document, provider)
+
+    def layer_scan_pages(
+        self, document: Document, provider: PdfProvider
+    ) -> list[PageGroup]:
+        return [
+            page
+            for page in document.pages
+            if page.text_extraction_method == "pdftext"
+            and page.page_id in provider.scan_pages
+        ]
+
+    def formula_blocks(
+        self, document: Document, page: PageGroup, common: set[str]
+    ) -> list[Block]:
+        return [
+            block
+            for block in page.structure_blocks(document)
+            if block.block_type not in self.skip_ocr_blocks
+            and block.block_type not in self.reread_skip_blocks
+            and any(
+                has_formula_sign(self.layer_line_text(document, line), common)
+                for line in block.contained_blocks(document, [BlockTypes.Line])
+            )
+            and not self.crop_takes_neighbor(document, page, block)
+        ]
+
+    def crop_takes_neighbor(
+        self, document: Document, page: PageGroup, block: Block
+    ) -> bool:
+        """Whether the crop of the block would take in the text of another block.
+
+        The share is of the smaller block, so a small block inside a large one
+        counts for both. Blocks that overlap elsewhere on the page do not count.
+        """
+        return any(
+            block.polygon.intersection_area(other.polygon)
+            > self.block_mode_intersection_thresh
+            * min(block.polygon.area, other.polygon.area)
+            for other in page.structure_blocks(document)
+            if other.id != block.id
+        )
+
+    def reread_formula_blocks(self, document: Document, provider: PdfProvider):
+        """Read again each block of a scan page whose layer looks like a formula.
+
+        A text layer holds no formulas, so an outside OCR program leaves them
+        as garbage. A reading with a formula replaces the lines of its block.
+        """
+        scan_pages = self.layer_scan_pages(document, provider)
+        if not scan_pages:
+            return
+        common = common_letters(
+            [
+                "".join(span.text for span in provider_line.spans)
+                for page_lines in provider.page_lines.values()
+                for provider_line in page_lines
+            ]
+        )
+        page_blocks = [
+            (page, blocks)
+            for page in scan_pages
+            if (blocks := self.formula_blocks(document, page, common))
+        ]
+        if not page_blocks:
+            return
+
+        images = [page.get_image(highres=True) for page, _ in page_blocks]
+        self.recognition_model.disable_tqdm = self.disable_tqdm
+        results: list[OCRResult] = to_tag_stream(
+            self.recognition_model(
+                images=images,
+                polygons=[
+                    [
+                        self.layer_line_polygon(block, provider, page, image)
+                        for block in blocks
+                    ]
+                    for (page, blocks), image in zip(page_blocks, images, strict=True)
+                ],
+                recognition_batch_size=self.recognition_batch_size,
+            ),
+            TEXT_TASK,
+        )
+        for (page, blocks), image, result in zip(
+            page_blocks, images, results, strict=True
+        ):
+            for block, reading in zip(blocks, result.text_lines, strict=True):
+                if accept_formula_reading(reading):
+                    self.replace_block_lines(document, page, block, reading, image)
+                    block.text_extraction_method = "surya"
 
     def layer_reread_candidates(
         self, document: Document, page: PageGroup
@@ -141,7 +312,9 @@ class OcrBuilder(BaseBuilder):
         return [
             line
             for line in page.contained_blocks(document, [BlockTypes.Line])
-            if has_layer_mark(self.layer_line_text(document, line))
+            # A line of an accepted block may hold `^` inside its formula.
+            if line.text_extraction_method != "surya"
+            and has_layer_mark(self.layer_line_text(document, line))
             and not bbox_center_in_blocks(line.polygon.bbox, excluded)
         ]
 
@@ -158,11 +331,7 @@ class OcrBuilder(BaseBuilder):
         of that limit. A clean reading replaces the spans of its line.
         """
         groups: dict[int, dict[int, list[Line]]] = {}
-        for page in document.pages:
-            if page.text_extraction_method != "pdftext":
-                continue
-            if page.page_id not in provider.scan_pages:
-                continue
+        for page in self.layer_scan_pages(document, provider):
             for line in self.layer_reread_candidates(document, page):
                 limit = reread_token_limit(self.layer_line_text(document, line).strip())
                 groups.setdefault(limit, {}).setdefault(page.page_id, []).append(line)
@@ -195,11 +364,11 @@ class OcrBuilder(BaseBuilder):
                     self.replace_layer_line(document, page, line, line_result, image)
 
     def layer_line_polygon(
-        self, line: Line, provider: PdfProvider, page: PageGroup, image: Image.Image
+        self, block: Block, provider: PdfProvider, page: PageGroup, image: Image.Image
     ) -> list[list[int]]:
         page_size = provider.get_page_bbox(page.page_id).size
         polygon = (
-            copy.deepcopy(line.polygon)
+            copy.deepcopy(block.polygon)
             .rescale(page_size, image.size)
             .fit_to_bounds((0, 0, *image.size))
         )
@@ -319,42 +488,56 @@ class OcrBuilder(BaseBuilder):
                     continue
 
                 block = document_page.get_block(block_id)
-                # This is a nested list of spans, so multiple lines are supported
-                all_line_spans = self.spans_from_html_chars(
-                    block_ocr_result.chars, document_page, image
-                )
                 if block.block_type == BlockTypes.Line:
+                    all_line_spans = self.spans_from_html_chars(
+                        block_ocr_result.chars, document_page, image
+                    )
                     # flatten all spans across lines
                     flat_spans = [
                         s for line_spans in all_line_spans for s in line_spans
                     ]
                     self.replace_line_spans(document, document_page, block, flat_spans)
                 else:
-                    # Clear out any old lines. Mark as removed for the json ocr renderer
-                    detected_lines = block.contained_blocks(
-                        document_page, block_types=[BlockTypes.Line]
+                    self.replace_block_lines(
+                        document, document_page, block, block_ocr_result, image
                     )
-                    if detected_lines:
-                        block.detected_line_polygons = [
-                            copy.deepcopy(line.polygon) for line in detected_lines
-                        ]
-                    for line in detected_lines:
-                        line.removed = True
-                    block.structure = []
 
-                    for line_spans in all_line_spans:
-                        # TODO Replace this polygon with the polygon for each line, constructed from the spans
-                        # This needs the OCR model bbox predictions to improve first
-                        new_line = Line(
-                            polygon=block.polygon,
-                            page_id=block.page_id,
-                            text_extraction_method="surya",
-                        )
-                        document_page.add_full_block(new_line)
-                        block.add_structure(new_line)
-                        self.replace_line_spans(
-                            document, document_page, new_line, line_spans
-                        )
+    def replace_block_lines(
+        self,
+        document: Document,
+        page: PageGroup,
+        block: Block,
+        reading: TextLine,
+        image: Image.Image,
+    ):
+        # This is a nested list of spans, so multiple lines are supported
+        all_line_spans = self.spans_from_html_chars(reading.chars, page, image)
+        refs = {
+            span.text.strip(): span.url
+            for span in block.contained_blocks(page, block_types=[BlockTypes.Span])
+            if span.url and span.text.strip()
+        }
+        # Clear out any old lines. Mark as removed for the json ocr renderer
+        detected_lines = block.contained_blocks(page, block_types=[BlockTypes.Line])
+        if detected_lines:
+            block.detected_line_polygons = [
+                copy.deepcopy(line.polygon) for line in detected_lines
+            ]
+        for line in detected_lines:
+            line.removed = True
+        block.structure = []
+
+        for line_spans in all_line_spans:
+            # TODO Replace this polygon with the polygon for each line, constructed from the spans
+            # This needs the OCR model bbox predictions to improve first
+            new_line = Line(
+                polygon=block.polygon,
+                page_id=block.page_id,
+                text_extraction_method="surya",
+            )
+            page.add_full_block(new_line)
+            block.add_structure(new_line)
+            self.replace_line_spans(document, page, new_line, line_spans, refs)
 
     # TODO Fix polygons when we cut the span into multiple spans
     def link_and_break_span(self, span: Span, text: str, match_text, url: str):
@@ -377,10 +560,18 @@ class OcrBuilder(BaseBuilder):
 
     # Pull all refs from old spans and attempt to insert back into appropriate place in new spans
     def replace_line_spans(
-        self, document: Document, page: PageGroup, line: Line, new_spans: list[Span]
+        self,
+        document: Document,
+        page: PageGroup,
+        line: Line,
+        new_spans: list[Span],
+        refs: dict[str, str] | None = None,
     ):
-        old_spans = line.contained_blocks(document, [BlockTypes.Span])
-        text_ref_matching = {span.text: span.url for span in old_spans if span.url}
+        # Refs of the caller lose each match, so the next line cannot repeat it
+        text_ref_matching = refs
+        if text_ref_matching is None:
+            old_spans = line.contained_blocks(document, [BlockTypes.Span])
+            text_ref_matching = {span.text: span.url for span in old_spans if span.url}
 
         # Insert refs into new spans, since the OCR model does not (cannot) generate these
         final_new_spans = []

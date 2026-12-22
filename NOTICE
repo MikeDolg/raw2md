@@ -498,6 +498,19 @@ of the repository holds each change with its diff.
   similarity is below 0.6 is broken. No builder calls the module yet
   (2026-12-22). Added file, under src/raw2md_engine/:
   `marker/builders/layer_fonts.py`.
+- The OCR builder reads again whole the blocks of a scan page whose text
+  layer looks like a misread formula: a mathematical sign, `^`, `_`, `\`,
+  a degree sign, or U+FFFD, a word of two scripts, a capital after a small
+  letter, one to three letters before a digit, a sign inside a word, or a
+  lone letter that stands in under 2 % of the lines. It skips the blocks
+  that OCR skips, the page headers and footers, and a block whose crop
+  takes in another block. The reading replaces the lines of its block only
+  when it holds a formula, passes the check of a line reading, and ends
+  before the token limit; the links of the layer stay. A line of the
+  recognition result tells whether the limit cut it. The marked lines of
+  the other blocks are still read one by one (2026-12-22). Changed files,
+  under src/raw2md_engine/: `marker/builders/ocr.py`,
+  `surya/recognition/xiaomi.py`, and `surya/recognition/schema.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

@@ -693,3 +693,24 @@ def test_a_read_at_the_limit_needs_fewer_repeats_for_a_loop(
     assert cut[0].text_lines[0].text == "Sum 12 ab-cd-ef-gh-ij"
     assert ended[0].text_lines[0].text == looped
     assert len(model.calls) == 3
+
+
+def test_a_read_that_ends_at_the_limit_is_cut(
+    xiaomi: types.ModuleType, fake_torch: None
+) -> None:
+    looped = "Paid to: " + "North Bay Ltd, " * 12
+    long = "The invented report opens with a sentence longer than the limit"
+    processor = _ScriptedProcessor()
+    model = _ScriptedModel(
+        processor,
+        reads={100: "Plain line", 110: long, 120: looped, 130: looped},
+        retries={120: "Paid to: North Bay Ltd, East Pier Co.", 130: long},
+    )
+    predictor = xiaomi.XiaomiRecognitionPredictor(model, processor, "cpu")
+    page = Image.new("RGB", (400, 300), "white")
+    polygons = [[_box(0, y, 100 + y, y + 9) for y in (0, 10, 20, 30)]]
+
+    raw = predictor([page], polygons=polygons, max_tokens=50)
+
+    lines = xiaomi.to_tag_stream(raw, xiaomi.TEXT_TASK)[0].text_lines
+    assert [line.cut for line in lines] == [False, True, False, True]

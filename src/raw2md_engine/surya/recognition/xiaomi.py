@@ -350,6 +350,7 @@ def _tag_line(line: TextLine, task: str, filter_tag_list: list[str] | None) -> T
         polygon=_copy(line.polygon),
         chars=chars,
         confidence=1,
+        cut=line.cut,
     )
 
 
@@ -586,13 +587,8 @@ class XiaomiRecognitionPredictor:
         return [
             OCRResult(
                 text_lines=[
-                    TextLine(
-                        text=next(reads),
-                        polygon=box,
-                        chars=[],
-                        confidence=1,
-                    )
-                    for box in page_boxes
+                    TextLine(text=text, polygon=box, chars=[], confidence=1, cut=cut)
+                    for box, (text, cut) in zip(page_boxes, reads)
                 ],
                 image_bbox=[0, 0, image.size[0], image.size[1]],
             )
@@ -601,14 +597,16 @@ class XiaomiRecognitionPredictor:
 
     def _read(
         self, pieces: list[Image.Image], task: str, limit: int, batch_size: int
-    ) -> list[str]:
+    ) -> list[tuple[str, bool]]:
+        """The read of each piece, and whether the token limit cuts it."""
         order = sorted(
             range(len(pieces)), key=lambda i: pieces[i].width * pieces[i].height
         )
         texts = [""] * len(pieces)
+        cuts = [False] * len(pieces)
         loops: dict[int, Loop] = {}
         for i, text, at_limit in self._generate(pieces, order, task, limit, batch_size):
-            texts[i] = text
+            texts[i], cuts[i] = text, at_limit
             loop = find_loop(text, at_limit)
             if loop is not None:
                 loops[i] = loop
@@ -622,7 +620,9 @@ class XiaomiRecognitionPredictor:
         )
         for i, text, at_limit in retries:
             texts[i] = settle_loop(texts[i], loops[i], text, at_limit)
-        return texts
+            if texts[i].rstrip() == text.rstrip():
+                cuts[i] = at_limit
+        return list(zip(texts, cuts, strict=True))
 
     def _generate(
         self,
