@@ -585,10 +585,18 @@ class OcrBuilder(BaseBuilder):
             while remaining_text:
                 matched = False
                 for match_text, url in text_ref_matching.items():
-                    if match_text in remaining_text:
+                    # A label inside a formula is a part of it, not the link,
+                    # so a formula links only as a whole and is never cut.
+                    if "math" not in original_span.formats:
+                        part = match_text
+                    elif match_text.strip() == remaining_text.strip():
+                        part = remaining_text
+                    else:
+                        continue
+                    if part in remaining_text:
                         matched = True
                         before, current, after = self.link_and_break_span(
-                            original_span, remaining_text, match_text, url
+                            original_span, remaining_text, part, url
                         )
                         if before:
                             final_new_spans.append(before)

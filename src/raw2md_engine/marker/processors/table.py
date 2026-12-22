@@ -178,7 +178,7 @@ class TableProcessor(BaseProcessor):
         )  # Handle tables where good text exists in the PDF
         self.snap_to_text_layer(tables, table_data)
         self.assign_text_to_cells(tables, table_data)
-        self.reread_formula_cells(tables, table_data)
+        readings = self.reread_formula_cells(tables, table_data)
 
         # Assign OCR lines if needed - we do this at a cell level
         self.assign_ocr_lines(tables, table_data)
@@ -187,8 +187,7 @@ class TableProcessor(BaseProcessor):
         header_rows = [
             {row.row_id for row in table.rows if row.is_header} for table in tables
         ]
-        self.finalize_table_text(tables)
-        self.split_combined_rows(tables, header_rows)
+        self.finalize_cells(tables, header_rows, readings)
 
         # Assign table cells to the table
         table_idx = 0
@@ -238,6 +237,43 @@ class TableProcessor(BaseProcessor):
                     intersection_pct = intersection / max(child.polygon.area, 1)
                     if intersection_pct > 0.95 and child.id in page.structure:
                         page.structure.remove(child.id)
+
+    def finalize_cells(
+        self,
+        tables: list[TableResult],
+        header_rows: list[set[int]],
+        readings: list[tuple[SuryaTableCell, list[str]]],
+    ):
+        """Clean the cell texts, split the merged rows, then put the readings in.
+
+        The layer alone decides the grid: a reading can wrap a value or join
+        two lines, so it must not take part in the row split.
+        """
+        self.finalize_table_text(tables)
+        for cell, lines in readings:
+            count = len(cell.text_lines)
+            read = self.finalize_cell_text(
+                cell.model_copy(update={"text_lines": [{"text": t} for t in lines]})
+            )
+            # The mark follows its line into the cells of a split row.
+            for index, line in enumerate(cell.text_lines):
+                line["reading"] = (read, index, count)
+        self.split_combined_rows(tables, header_rows)
+        for table in tables:
+            for cell in table.cells:
+                self.apply_reading(cell)
+
+    @staticmethod
+    def apply_reading(cell: SuryaTableCell):
+        marked = [line for line in cell.text_lines or [] if "reading" in line]
+        if not marked:
+            return
+        read, index, count = marked[0]["reading"]
+        if len(marked) == count:
+            cell.text_lines = [{"text": text} for text in read]
+        elif len(read) == count:
+            # A split cell holds one line; the reading gives the same one.
+            cell.text_lines = [{"text": read[index]}]
 
     def finalize_table_text(self, tables: list[TableResult]):
         # The wrapped lines of a cell join while the lines keep their frames,
@@ -551,21 +587,24 @@ class TableProcessor(BaseProcessor):
                 assert all("bbox" in t for t in text), "All text lines must have a bbox"
                 table_cells[k].text_lines = text
 
-    def reread_formula_cells(self, tables: list[TableResult], table_data: list):
+    def reread_formula_cells(
+        self, tables: list[TableResult], table_data: list
+    ) -> list[tuple[SuryaTableCell, list[str]]]:
         """Read again each cell of a scan table whose layer looks like a formula.
 
         The table keeps the grid and the values of its layer. A reading
         replaces its cell only when it holds a formula, as for a text block.
+        Returns the accepted readings with their cells.
         """
         if self.disable_ocr:
-            return
+            return []
         table_cells = [
             (data["table_image"], cells)
             for table, data in zip(tables, table_data, strict=True)
             if (cells := self.formula_cells(table, data))
         ]
         if not table_cells:
-            return
+            return []
 
         self.recognition_model.disable_tqdm = self.disable_tqdm
         results = self.get_ocr_results(
@@ -575,10 +614,12 @@ class TableProcessor(BaseProcessor):
                 for image, cells in table_cells
             ],
         )
-        for (_, cells), result in zip(table_cells, results, strict=True):
-            for cell, reading in zip(cells, result.text_lines, strict=True):
-                if accept_formula_reading(reading):
-                    cell.text_lines = self.reading_lines(reading.text)
+        return [
+            (cell, [line["text"] for line in self.reading_lines(reading.text)])
+            for (_, cells), result in zip(table_cells, results, strict=True)
+            for cell, reading in zip(cells, result.text_lines, strict=True)
+            if accept_formula_reading(reading)
+        ]
 
     @staticmethod
     def formula_cells(table: TableResult, data: dict) -> list[SuryaTableCell]:

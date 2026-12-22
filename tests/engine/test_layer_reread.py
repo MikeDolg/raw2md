@@ -594,6 +594,35 @@ def test_read_block_keeps_a_link_once(engine: Loader) -> None:
     assert [span.text for span in spans if span.url] == ["area"]
 
 
+def test_line_formula_with_a_link_is_not_repeated(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    block = builder.block(page, "Text", (40.0, 100.0, 560.0, 700.0))
+    # The label of the layer ends in a space and its reading does not.
+    builder.line(page, block, 120, "x^2 ", url="https://example.org/note")
+
+    builder.run({120: "\\(x^2\\)"}, {0}, {100: "no formula"})
+
+    spans = page.contained_blocks(builder.document, [builder.schema.BlockTypes.Span])
+    live = [span for span in spans if "math" in span.formats]
+    assert [(span.text.strip(), bool(span.url)) for span in live] == [("x^2", True)]
+
+
+def test_read_block_keeps_a_link_out_of_a_formula(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    block = builder.block(page, "Text", (40.0, 100.0, 560.0, 700.0))
+    builder.line(page, block, 120, "2", url="https://example.org/note")
+    builder.line(page, block, 160, "S = VT")
+
+    builder.run({}, {0}, {100: "\\(x^{2}\\) is the note 2"})
+
+    spans = page.contained_blocks(builder.document, [builder.schema.BlockTypes.Span])
+    linked = [span for span in spans if span.url]
+    assert [span.text for span in linked] == ["2"]
+    assert "math" not in linked[0].formats
+
+
 @pytest.mark.parametrize(
     "reading",
     [

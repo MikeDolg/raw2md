@@ -76,6 +76,7 @@ class _Table:
                     ],
                     row_id=row,
                     col_id=col,
+                    rowspan=1,
                     colspan=1,
                     within_row_id=col,
                     cell_id=index,
@@ -102,9 +103,10 @@ class _Table:
             "common_letters": _COMMON,
             **data,
         }
-        processor.reread_formula_cells(
-            [SimpleNamespace(cells=self.cells)], [table_data]
-        )
+        tables = [SimpleNamespace(cells=self.cells)]
+        readings = processor.reread_formula_cells(tables, [table_data])
+        processor.finalize_cells(tables, [set()], readings)
+        self.cells = tables[0].cells
         return model
 
     def texts(self) -> list[list[str]]:
@@ -159,7 +161,8 @@ def test_crop_reaches_the_end_of_a_line_over_the_edge(engine: Loader) -> None:
     # The line ends at x = 215 and its cell at x = 200.
     assert model.polygons == [[[[0, 0], [215, 0], [215, 100], [0, 100]]]]
     assert table.cells[0].bbox == [0, 0, 200, 100]
-    assert table.texts()[0] == ["<math>S=121,8</math>"]
+    # The cell text drops the tags of a formula without LaTeX.
+    assert table.texts()[0] == ["S=121,8"]
 
 
 def test_crop_stays_inside_the_image(engine: Loader) -> None:
@@ -193,6 +196,47 @@ def test_cell_without_text_is_not_read(engine: Loader) -> None:
     model = table.run([])
 
     assert model.polygons == []
+
+
+def _two_value_rows(engine: Loader, texts: list[str]) -> _Table:
+    """A table whose every cell holds two values, so its rows split."""
+    table = _Table(engine, texts)
+    for cell in table.cells:
+        line = cell.text_lines[0]
+        x0, y0, x1, y1 = line["bbox"]
+        below = {"text": "7,5", "bbox": [x0, y0 + 40, x1, y1 + 40]}
+        cell.text_lines = [line, below]
+    return table
+
+
+@pytest.mark.parametrize(
+    ("reading", "expected"),
+    [
+        ("\\(x^2\\)<br>\\(y^2\\)", [["<math>x^2</math>"], ["<math>y^2</math>"]]),
+        ("\\(x^2 y^2\\)", [["^-1"], ["7,5"]]),
+    ],
+    ids=["line-for-line", "another-line-count"],
+)
+def test_reading_does_not_change_the_split_of_the_rows(
+    engine: Loader, reading: str, expected: list[list[str]]
+) -> None:
+    table = _two_value_rows(engine, ["Load", "^-1", "12,5", "0,85"])
+
+    table.run([reading])
+
+    assert [(c.row_id, c.col_id) for c in table.cells] == [
+        (row, col) for row in range(4) for col in range(2)
+    ]
+    assert [table.texts()[1], table.texts()[3]] == expected
+
+
+def test_wrapped_reading_does_not_split_a_row(engine: Loader) -> None:
+    table = _Table(engine, ["x^1", "^-1", "12,5", "0,85"])
+
+    table.run(["\\(x^1\\)<br>a", "\\(y^1\\)<br>b"])
+
+    assert len(table.cells) == 4
+    assert table.texts()[:2] == [["<math>x^1</math>", "a"], ["<math>y^1</math>", "b"]]
 
 
 class _GridModel:
