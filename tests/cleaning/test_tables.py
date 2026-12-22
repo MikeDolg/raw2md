@@ -1348,6 +1348,26 @@ def test_a_part_the_page_left_empty_is_dropped_from_the_tail() -> None:
     )
 
 
+def test_a_blank_row_inside_a_part_is_dropped_from_the_fold() -> None:
+    # The left part prints more lines than the right one over one height.
+    text = (
+        "| Code | Mass | Code | Mass |\n"
+        "|---|---|---|---|\n"
+        "| A-1 | 3.20 | A-4 | 4.20 |\n"
+        "| A-2 | 3.40 |  |  |\n"
+        "|  | 3.60 | A-5 |  |\n"
+    )
+    assert clean_in_place(text) == (
+        "| Code | Mass |\n"
+        "|------|------|\n"
+        "| A-1  | 3.20 |\n"
+        "| A-2  | 3.40 |\n"
+        "|      | 3.60 |\n"
+        "| A-4  | 4.20 |\n"
+        "| A-5  |      |\n"
+    )
+
+
 def test_a_header_of_distinct_titles_is_not_folded() -> None:
     text = (
         "| Code | Length | Mass | Note |\n"

@@ -151,8 +151,8 @@ def fold_repeated_column_cycle(seg_list: list[Segment]) -> list[Segment]:
     narrowest cycle wins. Parts stack whole, since such a page is read down
     one column and on to the next. Guards: every row has the header's width,
     the cycle spans at least two columns, and it names columns rather than
-    values. Blank rows at the tail of the fold go. The order between two
-    printed pages cannot be recovered.
+    values. Blank rows of the fold go: parts of unequal length leave them.
+    The order between two printed pages cannot be recovered.
     """
     out: list[Segment] = []
     count = len(seg_list)
@@ -201,13 +201,16 @@ def _folded_column_cycle(
     cycle = _column_cycle([cell.strip() for cell in header_cells])
     if cycle is None:
         return None
-    folded = [
+    laid = [
         (row_line, cells[part * cycle : (part + 1) * cycle])
         for part in range(width // cycle)
         for row_line, cells in rows
     ]
-    while folded and not any(cell.strip() for cell in folded[-1][1]):
-        folded.pop()
+    folded = [
+        (row_line, cells)
+        for row_line, cells in laid
+        if any(cell.strip() for cell in cells)
+    ]
     if not folded:
         return None
     laid_out: list[Segment] = [
