@@ -41,17 +41,6 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
         "model.safetensors",
         "preprocessor_config.json",
     ),
-    "ocr_error_detection/surya-2025_02_18": (
-        ".gitattributes",
-        "README.md",
-        "config.json",
-        "manifest.json",
-        "model.safetensors",
-        "special_tokens_map.json",
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "vocab.txt",
-    ),
     "table_recognition/table-transformer-1.1-all-2023_11_18": (
         ".gitattributes",
         "LICENSE",

@@ -495,9 +495,8 @@ of the repository holds each change with its diff.
   and its center lies outside a picture, a figure, a table, a form, and a
   table of contents. The letters and digits of the layer and the reading
   are compared without case, accents, and markup. A font whose median
-  similarity is below 0.6 is broken. No builder calls the module yet
-  (2026-12-22). Added file, under src/raw2md_engine/:
-  `marker/builders/layer_fonts.py`.
+  similarity is below 0.6 is broken (2026-12-22). Added file, under
+  src/raw2md_engine/: `marker/builders/layer_fonts.py`.
 - The OCR builder reads again whole the blocks of a scan page whose text
   layer looks like a misread formula: a mathematical sign, `^`, `_`, `\`,
   a degree sign, or U+FFFD, a word of two scripts, a capital after a small
@@ -519,6 +518,19 @@ of the repository holds each change with its diff.
   carries the letters that are common in the document (2026-12-22). Changed
   files, under src/raw2md_engine/marker/: `processors/table.py`,
   `builders/ocr.py`, and `schema/groups/page.py`.
+- The line builder checks the fonts of the text layer with the module above
+  in place of the OCR error model. The pages that hold a compared line of a
+  broken font go to OCR, and so do the pages with that font in a table, a
+  form, or a table of contents. A scan page is not checked, and a document
+  read without OCR is not checked. The model dictionary no longer holds the
+  OCR error model. The model, its settings, the flag of its verdict on the
+  page, the helper that rebuilt its buffers, and the head mask that only it
+  used go (2026-12-22). Changed files, under src/raw2md_engine/:
+  `marker/builders/line.py`, `marker/builders/layer_fonts.py`,
+  `marker/models.py`, `marker/processors/table.py`,
+  `marker/schema/groups/page.py`, `surya/common/load.py`,
+  `surya/common/pretrained.py`, and `surya/settings.py`. Removed files:
+  `surya/ocr_error/`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

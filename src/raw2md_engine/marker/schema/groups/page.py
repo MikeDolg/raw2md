@@ -38,7 +38,6 @@ class PageGroup(Group):
     )
     maximum_assignment_distance: float = 20  # pixels
     block_description: str = "A single page in the document."
-    ocr_errors_detected: bool = False
     # The letters that stand alone as words of the document. Only a scan page
     # that keeps its text layer has them: they tell its formulas from prose.
     common_letters: set[str] | None = Field(default=None, exclude=True)

@@ -58,11 +58,6 @@ class Settings:
 
     RECOGNITION_PAD_VALUE: int = 255  # Should be 0 or 255
 
-    # OCR Error Detection
-    OCR_ERROR_MODEL_CHECKPOINT: str = "s3://ocr_error_detection/2025_02_18"
-    OCR_ERROR_BATCH_SIZE: int | None = None
-    COMPILE_OCR_ERROR: bool = False
-
     COMPILE_ALL: bool = False
 
     @property
@@ -72,14 +67,6 @@ class Settings:
             or self.COMPILE_DETECTOR
             or self.TORCH_DEVICE_MODEL == "xla"
         )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
-
-    @property
-    def OCR_ERROR_STATIC_CACHE(self) -> bool:
-        return (
-            self.COMPILE_ALL
-            or self.COMPILE_OCR_ERROR
-            or self.TORCH_DEVICE_MODEL == "xla"
-        )
 
     @property
     def MODEL_DTYPE(self) -> torch.dtype:

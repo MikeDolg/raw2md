@@ -98,6 +98,16 @@ def test_every_engine_checkpoint_has_its_files() -> None:
             assert f"{task}/surya-{date}/{name}" in weights.FILES
 
 
+def test_every_checkpoint_folder_belongs_to_a_model() -> None:
+    tasks = {name.split("/")[0] for name in weights.FILES if "/" in name}
+    assert tasks == {
+        "layout",
+        "table_recognition",
+        "text_detection",
+        "text_recognition",
+    }
+
+
 def test_every_layout_checkpoint_has_its_files() -> None:
     tree = ast.parse(_LAYOUT_PREDICTOR.read_text(encoding="utf-8"))
     checkpoints = {

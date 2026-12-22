@@ -12,7 +12,7 @@ nothing here tells that its characters are wrong.
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import zip_longest
@@ -23,6 +23,7 @@ from raw2md_engine.marker.builders.ocr import (
     bbox_center_in_blocks,
 )
 from raw2md_engine.marker.providers import ProviderOutput
+from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.surya.recognition.xiaomi import strip_table_tags
 
@@ -40,6 +41,10 @@ MAX_READS_PER_FONT = 9
 # A sound font of a digital PDF scores 1.0 (165 fonts) and a broken one at most
 # 0.45. A font of a scan layer, which holds OCR errors, falls as low as 0.65.
 BROKEN_BELOW = 0.6
+# Enough for the reading of a line of the largest length.
+READ_TOKENS = 128
+# Blocks whose lines no reading judges, but whose text the output shows.
+TABLE_BLOCKS = (BlockTypes.Table, BlockTypes.Form, BlockTypes.TableOfContents)
 
 _WORD = re.compile(r"[^\W\d_]{3,}")
 _LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
@@ -106,6 +111,26 @@ def usable_lines(
                 LayerLine(page.page_id, fonts.pop(), text, tuple(polygon.bbox))
             )
     return usable
+
+
+def fonts_in_tables(page: PageGroup, provider_lines: list[ProviderOutput]) -> set[str]:
+    """The fonts of the letters and digits in the tables of a page.
+
+    A line of a table is not compared, because a cell is short and its reading
+    can take in a neighbor. The verdict on its font comes from other lines.
+    """
+    tables = [
+        block.polygon.bbox
+        for block in map(page.get_block, page.structure or [])
+        if block.block_type in TABLE_BLOCKS
+    ]
+    return {
+        span.font
+        for provider_line in provider_lines
+        if bbox_center_in_blocks(provider_line.line.polygon.bbox, tables)
+        for span in provider_line.spans
+        if any(char.isalnum() for char in span.text)
+    }
 
 
 def _is_covered(index: int, boxes: list[list[float]]) -> bool:
@@ -205,8 +230,15 @@ def is_broken(scores: list[float]) -> bool:
 
 
 def broken_pages(
-    lines: Iterable[LayerLine], scores: dict[str, list[float]]
+    lines: Iterable[LayerLine],
+    scores: dict[str, list[float]],
+    table_fonts: Mapping[int, set[str]],
 ) -> set[int]:
-    """The pages that hold a usable line of a broken font."""
+    """The pages that hold a usable line or a table in a broken font.
+
+    `table_fonts` maps a page to the fonts of its tables.
+    """
     broken = {font for font, values in scores.items() if is_broken(values)}
-    return {line.page_id for line in lines if line.font in broken}
+    return {line.page_id for line in lines if line.font in broken} | {
+        page_id for page_id, fonts in table_fonts.items() if fonts & broken
+    }

@@ -1,10 +1,20 @@
+from collections import defaultdict
 from copy import deepcopy
+from functools import partial
 from typing import Annotated
 
 import numpy as np
 from PIL import Image
 
 from raw2md_engine.marker.builders import BaseBuilder
+from raw2md_engine.marker.builders.layer_fonts import (
+    READ_TOKENS,
+    LayerLine,
+    broken_pages,
+    fonts_in_tables,
+    score_fonts,
+    usable_lines,
+)
 from raw2md_engine.marker.providers import ProviderOutput, ProviderPageLines
 from raw2md_engine.marker.providers.pdf import PdfProvider
 from raw2md_engine.marker.schema import BlockTypes
@@ -17,7 +27,7 @@ from raw2md_engine.marker.settings import settings
 from raw2md_engine.marker.util import matrix_intersection_area, sort_text_lines
 from raw2md_engine.marker.utils.image import is_blank_image
 from raw2md_engine.surya.detection import DetectionPredictor
-from raw2md_engine.surya.ocr_error import OCRErrorPredictor
+from raw2md_engine.surya.recognition.xiaomi import XiaomiRecognitionPredictor
 
 
 class LineBuilder(BaseBuilder):
@@ -30,9 +40,9 @@ class LineBuilder(BaseBuilder):
         "The batch size to use for the detection model.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
-    ocr_error_batch_size: Annotated[
+    recognition_batch_size: Annotated[
         int,
-        "The batch size to use for the ocr error detection model.",
+        "The number of layer lines that the recognition model reads at once.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
     layout_coverage_min_lines: Annotated[
@@ -85,13 +95,13 @@ class LineBuilder(BaseBuilder):
     def __init__(
         self,
         detection_model: DetectionPredictor,
-        ocr_error_model: OCRErrorPredictor,
+        recognition_model: XiaomiRecognitionPredictor,
         config=None,
     ):
         super().__init__(config)
 
         self.detection_model = detection_model
-        self.ocr_error_model = ocr_error_model
+        self.recognition_model = recognition_model
 
     def __call__(self, document: Document, provider: PdfProvider):
         # Disable inline detection for documents where layout model doesn't detect any equations
@@ -104,13 +114,6 @@ class LineBuilder(BaseBuilder):
             return self.detection_batch_size
         if settings.TORCH_DEVICE_MODEL == "cuda":
             return 10
-        return 4
-
-    def get_ocr_error_batch_size(self):
-        if self.ocr_error_batch_size is not None:
-            return self.ocr_error_batch_size
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 14
         return 4
 
     def get_detection_results(
@@ -136,8 +139,9 @@ class LineBuilder(BaseBuilder):
         return detection_results
 
     def get_all_lines(self, document: Document, provider: PdfProvider):
-        ocr_error_detection_results = self.ocr_error_detection(
-            document.pages, provider.page_lines
+        # Without OCR the layer stays whatever its fonts hold.
+        broken_layers = (
+            set() if self.disable_ocr else self.broken_layer_pages(document, provider)
         )
 
         boxes_to_ocr = {page.page_id: [] for page in document.pages}
@@ -146,17 +150,14 @@ class LineBuilder(BaseBuilder):
         LineClass: Line = get_block_class(BlockTypes.Line)
 
         layout_good = []
-        for document_page, ocr_error_detection_label in zip(
-            document.pages, ocr_error_detection_results.labels
-        ):
-            document_page.ocr_errors_detected = ocr_error_detection_label == "bad"
+        for document_page in document.pages:
             provider_lines: list[ProviderOutput] = provider.page_lines.get(
                 document_page.page_id, []
             )
             provider_lines_good = all(
                 [
                     bool(provider_lines),
-                    not document_page.ocr_errors_detected,
+                    document_page.page_id not in broken_layers,
                     self.check_layout_coverage(document_page, provider_lines),
                     self.check_line_overlaps(
                         document_page, provider_lines
@@ -233,22 +234,56 @@ class LineBuilder(BaseBuilder):
 
         return page_lines, ocr_lines
 
-    def ocr_error_detection(
-        self, pages: list[PageGroup], provider_page_lines: ProviderPageLines
-    ):
-        page_texts = []
-        for document_page in pages:
-            provider_lines = provider_page_lines.get(document_page.page_id, [])
-            page_text = "\n".join(
-                " ".join(s.text for s in line.spans) for line in provider_lines
-            )
-            page_texts.append(page_text)
+    def broken_layer_pages(self, document: Document, provider: PdfProvider) -> set[int]:
+        """The pages whose layer has a font with wrong characters.
 
-        self.ocr_error_model.disable_tqdm = self.disable_tqdm
-        ocr_error_detection_results = self.ocr_error_model(
-            page_texts, batch_size=int(self.get_ocr_error_batch_size())
+        A scan page is not checked: its layer holds OCR errors, so a sound font
+        can score nearly as low as a broken one.
+        """
+        lines: list[LayerLine] = []
+        table_fonts: dict[int, set[str]] = {}
+        for page in document.pages:
+            if page.page_id in provider.scan_pages:
+                continue
+            provider_lines = provider.page_lines.get(page.page_id, [])
+            lines.extend(usable_lines(page, provider_lines))
+            table_fonts[page.page_id] = fonts_in_tables(page, provider_lines)
+        scores = score_fonts(lines, partial(self.read_layer_lines, document))
+        return broken_pages(lines, scores, table_fonts)
+
+    def read_layer_lines(self, document: Document, lines: list[LayerLine]) -> list[str]:
+        """The raw readings of the layer lines, in their order."""
+        by_page: dict[int, list[int]] = defaultdict(list)
+        for index, line in enumerate(lines):
+            by_page[line.page_id].append(index)
+        images, polygons = [], []
+        for page_id, indexes in by_page.items():
+            page = document.get_page(page_id)
+            image = page.get_image(highres=True)
+            images.append(image)
+            polygons.append(
+                [
+                    PolygonBox.from_bbox(list(lines[index].bbox))
+                    .rescale(page.polygon.size, image.size)
+                    .fit_to_bounds((0, 0, *image.size))
+                    .polygon
+                    for index in indexes
+                ]
+            )
+
+        # A short check inside the layout phase: it shows no progress line.
+        self.recognition_model.disable_tqdm = True
+        results = self.recognition_model(
+            images=images,
+            polygons=polygons,
+            recognition_batch_size=self.recognition_batch_size,
+            max_tokens=READ_TOKENS,
         )
-        return ocr_error_detection_results
+        readings = [""] * len(lines)
+        for indexes, result in zip(by_page.values(), results, strict=True):
+            for index, reading in zip(indexes, result.text_lines, strict=True):
+                readings[index] = reading.text
+        return readings
 
     def check_line_overlaps(
         self, document_page: PageGroup, provider_lines: list[ProviderOutput]

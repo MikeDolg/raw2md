@@ -4,7 +4,7 @@ import ast
 import sys
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import TypeGuard
 
 import pytest
 
@@ -270,73 +270,3 @@ def test_copy_reads_no_environment() -> None:
 )
 def test_environment_reads_finds_each_form(source: str, expected: list[int]) -> None:
     assert _environment_reads(ast.parse(source)) == expected
-
-
-def _torch() -> Any:
-    # The CI install of the fast layer leaves torch out.
-    return pytest.importorskip("torch", reason="torch is not installed")
-
-
-def _buffer_owner() -> Any:
-    """Return a small instance of the module that owns a non-persistent buffer."""
-    from raw2md_engine.surya.ocr_error.model.config import DistilBertConfig
-    from raw2md_engine.surya.ocr_error.model.encoder import Embeddings
-
-    return Embeddings(
-        DistilBertConfig(vocab_size=10, dim=8, max_position_embeddings=16)
-    )
-
-
-def _non_persistent(model: Any) -> dict[str, tuple[Any, str]]:
-    found = {}
-    for prefix, module in model.named_modules():
-        for name in module._non_persistent_buffers_set:
-            found[f"{prefix}.{name}"] = (module, name)
-    return found
-
-
-@pytest.mark.parametrize("damage", ["garbage", "meta"])
-def test_restore_rebuilds_buffers(damage: str) -> None:
-    torch = _torch()
-    from raw2md_engine.surya.common.load import restore_buffers
-
-    model = _buffer_owner()
-    owners = _non_persistent(model)
-    assert owners
-    expected = {key: getattr(m, n).clone() for key, (m, n) in owners.items()}
-    for module, buffer_name in owners.values():
-        buffer = getattr(module, buffer_name)
-        if damage == "garbage":
-            broken = torch.full_like(buffer, 7)
-        else:
-            broken = torch.empty_like(buffer, device="meta")
-        setattr(module, buffer_name, broken)
-
-    restore_buffers(model)
-
-    for key, (module, buffer_name) in owners.items():
-        buffer = getattr(module, buffer_name)
-        assert buffer.device.type == "cpu", key
-        assert buffer.dtype == expected[key].dtype, key
-        assert torch.equal(buffer, expected[key]), key
-
-
-def test_encoder_head_mask() -> None:
-    torch = _torch()
-    from raw2md_engine.surya.ocr_error.model.config import DistilBertConfig
-    from raw2md_engine.surya.ocr_error.model.encoder import DistilBertModel
-
-    config = DistilBertConfig(
-        vocab_size=10,
-        dim=8,
-        n_heads=2,
-        hidden_dim=16,
-        n_layers=1,
-        max_position_embeddings=16,
-    )
-    model = DistilBertModel(config)
-
-    assert model.get_head_mask(None, 3) == [None, None, None]
-    mask = model.get_head_mask(torch.tensor([1.0, 0.0]), 3)
-    assert mask.shape == (3, 1, 2, 1, 1)
-    assert mask.dtype == model.dtype

@@ -49,7 +49,6 @@ OCR_PHASE = "OCR"
 _ENGINE_PHASES: tuple[tuple[str, str], ...] = (
     ("Detecting bboxes", "detection"),
     ("Recognizing Layout", "layout"),
-    ("Running OCR Error Detection", "OCR check"),
     ("Recognizing Text", OCR_PHASE),
     ("Recognizing tables", "tables"),
 )

@@ -420,7 +420,6 @@ def test_terminal_size_reads_the_environment_first(
     [
         ("Recognizing Layout:  50%|#####     | 1/2 [00:01<00:01]", "layout"),
         ("Detecting bboxes: 100%|##########| 2/2", "detection"),
-        ("Running OCR Error Detection:   0%|", "OCR check"),
         ("Recognizing Text:  25%|##", "OCR"),
         ("Recognizing tables: 100%|##########|", "tables"),
     ],

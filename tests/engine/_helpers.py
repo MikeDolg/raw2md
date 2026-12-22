@@ -24,10 +24,7 @@ _HIDDEN = ("torch", _ENGINE)
 # The `__init__` of each package imports torch for its predictor. The stub
 # keeps the real `__path__`, so the submodules, such as `schema`, load from
 # disk.
-_SURYA_PREDICTORS = {
-    "detection": "DetectionPredictor",
-    "ocr_error": "OCRErrorPredictor",
-}
+_SURYA_PREDICTORS = {"detection": "DetectionPredictor"}
 
 Loader = Callable[[str], types.ModuleType]
 

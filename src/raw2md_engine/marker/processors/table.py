@@ -153,12 +153,7 @@ class TableProcessor(BaseProcessor):
                         "table_image": image,
                         "table_bbox": image_poly.bbox,
                         "img_size": page.get_image(highres=True).size,
-                        "ocr_block": any(
-                            [
-                                page.text_extraction_method in ["surya"],
-                                page.ocr_errors_detected,
-                            ]
-                        ),
+                        "ocr_block": page.text_extraction_method == "surya",
                         "common_letters": page.common_letters
                         if block.block_type == BlockTypes.Table
                         else None,

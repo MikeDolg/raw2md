@@ -960,8 +960,8 @@ def test_the_worker_measures_at_the_first_ocr_progress_and_at_the_phase_end() ->
     probe = _CountingProbe()
     reporter = _reporter(probe, events)
 
-    reporter.phase_changed("layout 3/3", "OCR check 2/2")
-    reporter.phase_changed("OCR check 2/2", "OCR 0/9")
+    reporter.phase_changed("layout 3/3", "detection 2/2")
+    reporter.phase_changed("detection 2/2", "OCR 0/9")
     assert events.sent == []
     reporter.phase_changed("OCR 0/9", "OCR 1/9")
     assert _moments(events) == ["the first OCR progress"]
@@ -984,7 +984,7 @@ def test_a_job_that_ends_in_its_ocr_phase_takes_the_late_measure() -> None:
     events = _SentEvents()
     reporter = _reporter(_CountingProbe(), events)
 
-    reporter.phase_changed("OCR check 2/2", "OCR 1/9")
+    reporter.phase_changed("detection 2/2", "OCR 1/9")
     reporter.job_ended()
     reporter.job_ended()
 

@@ -76,6 +76,11 @@ class _Page:
         lines: list[Any] = module.usable_lines(self.page, self.lines)
         return lines
 
+    def in_tables(self) -> set[str]:
+        module = self.engine("marker.builders.layer_fonts")
+        fonts: set[str] = module.fonts_in_tables(self.page, self.lines)
+        return fonts
+
 
 def test_line_of_one_font_is_usable(engine: Loader) -> None:
     page = _Page(engine)
@@ -146,6 +151,25 @@ def test_lines_across_each_other(engine: Loader, top: float, count: int) -> None
     page.line((_TEXT, _FONT))
     page.line((_TEXT, "Hidden"), box=(40.0, top, 400.0, top + 18.0))
     assert len(page.usable()) == count
+
+
+@pytest.mark.parametrize(
+    ("name", "fonts"),
+    [
+        ("Table", {_FONT, "Digits"}),
+        ("Form", {_FONT, "Digits"}),
+        ("TableOfContents", {_FONT, "Digits"}),
+        ("Picture", set()),
+        ("Figure", set()),
+        ("Text", set()),
+    ],
+)
+def test_fonts_in_tables(engine: Loader, name: str, fonts: set[str]) -> None:
+    page = _Page(engine)
+    page.block(name, (0.0, 50.0, 600.0, 300.0))
+    page.line(("Mass", _FONT), (" ", "Blank"), ("-", "Dash"), ("7", "Digits"))
+    page.line((_TEXT, "Below"), box=(40.0, 400.0, 400.0, 418.0))
+    assert page.in_tables() == fonts
 
 
 @pytest.mark.parametrize("count", [0, 1, 2, 3, 10, 100])
@@ -225,7 +249,7 @@ def test_sound_font_passes(fonts: types.ModuleType) -> None:
     scores = fonts.score_fonts(lines, _Reader())
 
     assert scores == {_FONT: [1.0, 1.0, 1.0]}
-    assert fonts.broken_pages(lines, scores) == set()
+    assert fonts.broken_pages(lines, scores, {}) == set()
 
 
 def test_broken_font_names_its_pages_only(fonts: types.ModuleType) -> None:
@@ -235,7 +259,19 @@ def test_broken_font_names_its_pages_only(fonts: types.ModuleType) -> None:
 
     scores = fonts.score_fonts(lines, _Reader())
 
-    assert fonts.broken_pages(lines, scores) == {2, 5}
+    assert fonts.broken_pages(lines, scores, {}) == {2, 5}
+
+
+def test_broken_font_names_the_pages_of_its_tables(fonts: types.ModuleType) -> None:
+    lines = [
+        _line(fonts, 1, _TEXT),
+        _line(fonts, 2, _shift(_TEXT), "Broken"),
+    ]
+    tables = {3: {"Broken", _FONT}, 4: {_FONT}, 5: {"Unread"}, 6: set()}
+
+    scores = fonts.score_fonts(lines, _Reader())
+
+    assert fonts.broken_pages(lines, scores, tables) == {2, 3}
 
 
 def test_empty_reading_takes_another_line(fonts: types.ModuleType) -> None:
@@ -256,7 +292,7 @@ def test_empty_readings_alone_reject_nothing(fonts: types.ModuleType) -> None:
 
     assert sum(len(call) for call in reader.calls) == fonts.MAX_READS_PER_FONT
     assert scores == {_FONT: []}
-    assert fonts.broken_pages(lines, scores) == set()
+    assert fonts.broken_pages(lines, scores, {}) == set()
 
 
 def test_no_usable_line_reads_nothing(fonts: types.ModuleType) -> None:

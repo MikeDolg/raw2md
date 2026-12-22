@@ -1,0 +1,285 @@
+"""The choice of the line builder between the text layer of a page and OCR."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from ._helpers import Loader
+
+_PAGE = (600.0, 800.0)
+# The page images stand at two pixels to a unit of the page.
+_SCALE = 2
+_PRINTED = "The invented pump lifts water to the upper tank"
+_SOUND = "Invented-Roman"
+_BROKEN = "Invented-Broken"
+
+
+def _shift(text: str) -> str:
+    """The layer of a font whose map moves each letter by three."""
+    return "".join(chr(ord(char) + 3) if char.isalpha() else char for char in text)
+
+
+class _Reader:
+    """Reads every line as printed, and records each call."""
+
+    def __init__(self) -> None:
+        self.disable_tqdm = False
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, **kwargs: Any) -> list[Any]:
+        self.calls.append({**kwargs, "disable_tqdm": self.disable_tqdm})
+        return [
+            SimpleNamespace(text_lines=[SimpleNamespace(text=_PRINTED) for _ in page])
+            for page in kwargs["polygons"]
+        ]
+
+
+class _Detector:
+    """Finds no line, and counts the pages that it gets."""
+
+    def __init__(self) -> None:
+        self.disable_tqdm = False
+        self.pages = 0
+
+    def __call__(self, images: list[Any], batch_size: int) -> list[Any]:
+        self.pages += len(images)
+        return [SimpleNamespace(bboxes=[]) for _ in images]
+
+
+class _Document:
+    """Pages of one block each, with the text layer of the block."""
+
+    def __init__(self, engine: Loader) -> None:
+        self.engine = engine
+        self.pages: list[Any] = []
+        self.page_lines: dict[int, list[Any]] = {}
+        self.scan_pages: set[int] = set()
+        self.reader = _Reader()
+        self.detector = _Detector()
+
+    def box(self, box: tuple[float, float, float, float]) -> Any:
+        return self.engine("marker.schema.polygon").PolygonBox.from_bbox(list(box))
+
+    def page(
+        self,
+        *lines: tuple[str, str],
+        block: str = "Text",
+        scan: bool = False,
+        step: float = 30.0,
+    ) -> None:
+        """Add a page; each line gives its layer text and its font."""
+        page_id = len(self.pages)
+        types = self.engine("marker.schema").BlockTypes
+        registry = self.engine("marker.schema.registry")
+        text = self.engine("marker.schema.text")
+        size = (int(_PAGE[0]), int(_PAGE[1]))
+        page = self.engine("marker.schema.groups.page").PageGroup(
+            polygon=self.box((0.0, 0.0, *_PAGE)),
+            page_id=page_id,
+            structure=[],
+            children=[],
+            lowres_image=Image.new("RGB", size, "white"),
+            highres_image=Image.new(
+                "RGB", (size[0] * _SCALE, size[1] * _SCALE), "white"
+            ),
+        )
+        block_class = registry.get_block_class(getattr(types, block))
+        page.add_structure(
+            page.add_full_block(
+                block_class(polygon=self.box((30.0, 90.0, 560.0, 700.0)), page_id=0)
+            )
+        )
+        self.pages.append(page)
+        self.page_lines[page_id] = [
+            self.engine("marker.providers").ProviderOutput(
+                line=text.Line(polygon=self.box(box), page_id=page_id),
+                spans=[
+                    text.Span(
+                        polygon=self.box(box),
+                        page_id=page_id,
+                        text=layer,
+                        font=font,
+                        font_weight=400,
+                        font_size=12,
+                        minimum_position=0,
+                        maximum_position=len(layer),
+                        formats=["plain"],
+                    )
+                ],
+            )
+            for index, (layer, font) in enumerate(lines)
+            for box in [(40.0, 100.0 + step * index, 400.0, 118.0 + step * index)]
+        ]
+        if scan:
+            self.scan_pages.add(page_id)
+
+    def methods(self, **config: Any) -> list[str]:
+        """The source of the text of each page after the choice."""
+        builder = self.engine("marker.builders.line").LineBuilder(
+            detection_model=self.detector,
+            recognition_model=self.reader,
+            config={"detection_batch_size": 4, **config},
+        )
+        provider = SimpleNamespace(
+            page_lines=self.page_lines,
+            scan_pages=self.scan_pages,
+            get_page_bbox=lambda page_id: self.pages[page_id].polygon,
+        )
+        document = self.engine("marker.schema.document").Document(
+            filepath="invented.pdf", pages=self.pages
+        )
+        builder.get_all_lines(document, provider)
+        return [page.text_extraction_method for page in self.pages]
+
+
+def test_sound_layer_stays(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND))
+    document.page((_PRINTED, _SOUND))
+
+    assert document.methods() == ["pdftext", "pdftext"]
+    assert document.detector.pages == 0
+
+
+def test_pages_of_a_broken_font_go_to_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND))
+    document.page((_PRINTED, _SOUND), (_shift(_PRINTED), _BROKEN))
+    document.page((_shift(_PRINTED), _BROKEN))
+
+    assert document.methods() == ["pdftext", "surya", "surya"]
+    assert document.detector.pages == 2
+
+
+@pytest.mark.parametrize("block", ["Table", "Form", "TableOfContents"])
+def test_page_with_a_broken_font_in_a_table_alone_goes_to_ocr(
+    engine: Loader, block: str
+) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN))
+    document.page((_shift("Mass"), _BROKEN), block=block)
+    document.page(("Mass", _SOUND), block=block)
+
+    assert document.methods() == ["surya", "surya", "pdftext"]
+
+
+def test_table_alone_is_not_judged(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN), block="Table")
+
+    assert document.methods() == ["pdftext"]
+    assert document.reader.calls == []
+
+
+def test_scan_page_is_not_checked(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN), scan=True)
+
+    assert document.methods() == ["pdftext"]
+    assert document.reader.calls == []
+
+
+def test_broken_font_of_a_document_leaves_its_scan_pages(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN))
+    document.page((_shift(_PRINTED), _BROKEN), scan=True)
+
+    assert document.methods() == ["surya", "pdftext"]
+
+
+def test_page_without_a_layer_goes_to_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page()
+    document.page((_PRINTED, _SOUND))
+
+    assert document.methods() == ["surya", "pdftext"]
+
+
+def test_page_of_lines_over_each_other_goes_to_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 4, step=2.0)
+
+    assert document.methods() == ["surya"]
+
+
+def test_disabled_ocr_reads_nothing(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN))
+
+    assert document.methods(disable_ocr=True) == ["pdftext"]
+    assert document.reader.calls == []
+
+
+def test_call_of_the_recognition_model(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND), (_shift(_PRINTED), _BROKEN))
+    document.page((_PRINTED, _SOUND))
+
+    document.methods(recognition_batch_size=3)
+
+    (call,) = document.reader.calls
+    assert call["disable_tqdm"] is True
+    assert call["recognition_batch_size"] == 3
+    assert call["max_tokens"] == 128
+    sizes = [image.size for image in call["images"]]
+    assert sizes == [(1200, 1600), (1200, 1600)]
+    first, second = ([page[0] for page in polygons] for polygons in call["polygons"])
+    assert first[0] == second[0] == [80.0, 200.0]
+
+
+class _ReaderByLine(_Reader):
+    """Reads the text that stands at the top of each polygon."""
+
+    def __init__(self, printed: dict[tuple[int, float], str]) -> None:
+        super().__init__()
+        self.printed = printed
+
+    def __call__(self, **kwargs: Any) -> list[Any]:
+        return [
+            SimpleNamespace(
+                text_lines=[
+                    SimpleNamespace(
+                        text=self.printed[image.getpixel((0, 0))[0], polygon[0][1]]
+                    )
+                    for polygon in page
+                ]
+            )
+            for image, page in zip(kwargs["images"], kwargs["polygons"], strict=True)
+        ]
+
+
+def test_each_reading_meets_its_own_line(engine: Loader) -> None:
+    document = _Document(engine)
+    texts = {
+        (page, 200.0 + 60 * line): f"line {word} of the invented report"
+        for page, line, word in [
+            (0, 0, "alpha"),
+            (0, 1, "bravo"),
+            (1, 0, "charlie"),
+            (1, 1, "delta"),
+        ]
+    }
+    for page in (0, 1):
+        document.page(
+            *[(text, _SOUND) for (at, _), text in texts.items() if at == page]
+        )
+        document.pages[page].highres_image.putpixel((0, 0), (page, 0, 0))
+    fonts = engine("marker.builders.layer_fonts")
+    lines = [
+        line
+        for page in (1, 0)
+        for line in fonts.usable_lines(document.pages[page], document.page_lines[page])
+    ]
+    lines = [lines[0], lines[2], lines[1], lines[3]]
+    builder = engine("marker.builders.line").LineBuilder(
+        detection_model=document.detector, recognition_model=_ReaderByLine(texts)
+    )
+    source = engine("marker.schema.document").Document(
+        filepath="invented.pdf", pages=document.pages
+    )
+
+    assert builder.read_layer_lines(source, lines) == [line.text for line in lines]
