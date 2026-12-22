@@ -125,11 +125,10 @@ GitHub repository <https://github.com/microsoft/table-transformer>. The Hub
 repository holds no license file: its model card states the MIT License in its
 metadata. Microsoft does not endorse or support raw2md.
 
-### surya models
+### surya model
 
-raw2md downloads two more checkpoints: the ones that `surya-ocr` 0.17.1
-uses for text detection and for the check of the text layer.
-Datalab created and trained these models.
+raw2md downloads one more checkpoint: the one that `surya-ocr` 0.17.1 uses for
+text detection. Datalab created and trained this model.
 
 The `surya` weights are licensed by Datalab under a modified AI Pubs OpenRAIL-M
 license. The repository and the weights folder carry its full text as
@@ -145,7 +144,7 @@ In short, and the license text governs:
   funding.
 - An organization whose product or service competes with Datalab may not use
   the weights, whatever its size.
-- The license applies to the output of the models too: a Markdown file that
+- The license applies to the output of the model too: a Markdown file that
   raw2md makes from a PDF or a DjVu file with `raw2md-engine`. If you share
   such a file, give credit to Datalab, link to the model, and include a copy
   of the license.

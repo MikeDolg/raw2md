@@ -164,6 +164,42 @@ A single worker gets a replacement instead. The file of the failed worker goes
 back to the start of the queue once. A second failure of the same file is an
 error of the file. After a failure, the run starts no more workers.
 
+## Text layer of a PDF
+
+For each page of a `pdf`, `raw2md-engine` takes the text layer of the file or
+recognizes the page image. A page goes to recognition when one of these checks
+fails:
+
+| Check | When it fails |
+|---|---|
+| text | the page has no text layer, or the layer is mostly spaces, line breaks, and signs |
+| layout | the layer has lines in less than a quarter of the blocks outside figures and tables |
+| lines | a line lies far outside the page, or it overlaps two or more other lines |
+| fonts | a font of the layer gives wrong characters, although the page looks right |
+
+For the font check, the recognition model reads up to 3 lines of each font. The
+tool compares the letters and digits of the reading with the layer. When they
+differ too much, the pages with a line of plain text or a table in that font go
+to recognition. A font without a line of 15 letters or more, such as a symbol
+font, is not checked.
+
+A scan can also have a text layer, which another OCR program made. The engine
+treats a page as a scan when one image covers 90% of the page or more. Such a
+page skips the font check. If it passes the other checks, it keeps its layer,
+and the engine reads only these parts again:
+
+- a text block or a table cell with the signs of a misread formula; the new
+  reading replaces the layer only when it holds a formula;
+- a line with `^` or U+FFFD, the marks of a character that the OCR program did
+  not read.
+
+The text layer of a scan can be wrong on the whole page and still pass the
+checks. Then its text goes into the result. To recognize the page images
+instead, use LLM-OCR mode (`-e <model>`).
+
+A `djvu` file goes to `raw2md-engine` as page images, so every page goes to
+recognition.
+
 ## Result files
 
 The tool writes the result next to the source, under the same name with the
@@ -604,7 +640,7 @@ the copy does not have stays empty, and the rule of that section finds nothing.
 
 ### Weights
 
-`raw2md-engine` reads its model weights, about 2.5 GB, from
+`raw2md-engine` reads its model weights, about 2.3 GB, from
 `~/.raw2md/models`. The tool downloads them from the
 [raw2md-models](https://huggingface.co/MikeDolg/raw2md-models) repository on
 Hugging Face, at the fixed revision that each raw2md release names. A new
