@@ -625,3 +625,25 @@ def test_a_cell_that_holds_one_of_the_rows_keeps_them(engine: Loader) -> None:
 
     assert (2, 4, 2, 1) in _cells(result)
     assert len(result.rows) == 5
+
+
+def test_an_empty_spanning_cell_does_not_take_the_values_beside_it(
+    engine: Loader,
+) -> None:
+    boxes, words = _shifted_pairs()
+    empty = _box("table spanning cell", [150, 0, 290, 31])
+
+    result = _worded(engine, [*boxes, empty], words)
+
+    assert (0, 2, 1, 2) in _cells(result)
+    assert len(result.rows) == 4
+
+
+def test_a_short_word_elsewhere_does_not_lower_the_overlap(engine: Loader) -> None:
+    boxes = [_row(20, 30), _row(31, 40), *_pair_columns()]
+    words: list[list[float]] = [[15, 20, 60, 30], [155, 29.5, 200, 39.5]]
+
+    apart = _worded(engine, boxes, words)
+    short = _worded(engine, boxes, [*words, [85, 21, 130, 22]])
+
+    assert len(apart.rows) == len(short.rows) == 2

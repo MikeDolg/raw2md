@@ -570,7 +570,7 @@ def _join_beside(
             and r > 0
             and (r in headers) == (r - 1 in headers)
             and _beside(held.get(r - 1, []), held.get(r, []))
-            and _spans_allow(spans, r - 1)
+            and _spans_allow(spans, held, r - 1)
         )
         row_of.append(row_of[-1] if joined else (row_of[-1] + 1 if row_of else 0))
     out: list[Box] = []
@@ -598,22 +598,29 @@ def _beside(
     )
     if not apart:
         return False
-    boxes = [box for held in (upper, lower) for box, _, _ in held]
-    overlap = max(b[3] for b, _, _ in upper) - min(b[1] for b, _, _ in lower)
-    return overlap >= BESIDE_OVERLAP * min(b[3] - b[1] for b in boxes)
+    high = max((box for box, _, _ in upper), key=lambda b: b[3])
+    low = min((box for box, _, _ in lower), key=lambda b: (b[1], b[3]))
+    return high[3] - low[1] >= BESIDE_OVERLAP * (low[3] - low[1])
 
 
-def _spans_allow(spans: dict[Cell, Cell], upper: int) -> bool:
+def _spans_allow(
+    spans: dict[Cell, Cell],
+    held: dict[int, list[tuple[Box, int, int]]],
+    upper: int,
+) -> bool:
     """Whether the row `upper` and the next one can join under the `spans`.
 
     A cell of several rows holds both rows or none. The cells of one row
-    that span columns take no column of a cell of the other row.
+    that span columns take no column of a cell or of a word of the other row.
     """
     taken: list[tuple[int, int, int]] = []
     for (r, c), (rowspan, colspan) in spans.items():
         inside = [x for x in (upper, upper + 1) if r <= x < r + rowspan]
         if len(inside) == 1:
             if rowspan > 1:
+                return False
+            other = 2 * upper + 1 - inside[0]
+            if any(a < c + colspan and c <= b for _, a, b in held.get(other, [])):
                 return False
             taken.append((inside[0], c, c + colspan))
     return not any(
