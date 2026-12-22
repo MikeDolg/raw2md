@@ -481,7 +481,13 @@ of the repository holds each change with its diff.
   The neighbors meet at the point nearest the middle of the folded row
   that cuts no line. A blank row of a line height stays (2026-12-21).
   Changed file, under src/raw2md_engine/surya/: `table_rec/grid.py`.
+- In a table with a text layer, two neighbor rows of the grid join when the
+  text of one stands in columns left of the text of the other and the two
+  overlap in height. Two groups of columns side by side with lines at
+  different heights then share their rows. A row joins one neighbor at
+  most, and a header row joins no body row (2026-12-22). Changed file,
+  under src/raw2md_engine/surya/: `table_rec/grid.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-21.
+Last change: 2026-12-22.

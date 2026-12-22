@@ -11,15 +11,16 @@ line and is lower than `SLIVER_HEIGHT` of a line folds into its neighbors.
 A cell is the intersection of a row and a column. A spanning cell joins the
 cells whose centers it holds. A body row whose cells hold two rows of the
 text splits between them, unless in each column with lines of both the lower
-line wraps the upper one. A line of one value then joins the cells of one
-row that its words fall in. A row is a header row when a header box covers
-more than half of its height.
+line wraps the upper one. Two neighbor rows join when their text stands at
+one height in columns side by side. A line of one value then joins the cells
+of one row that its words fall in. A row is a header row when a header box
+covers more than half of its height.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from itertools import pairwise
+from itertools import combinations, pairwise
 from statistics import median
 from typing import Any
 
@@ -55,6 +56,10 @@ COLUMN_GAP = 0.3
 # Measured slivers stay below about 0.65 of a line; a blank row of a table
 # keeps the height of a line or more.
 SLIVER_HEIGHT = 0.7
+# The text of two neighbor rows stands at one height when it overlaps by this
+# share of the lower word. Shares from 0 to 0.1 join the same measured rows;
+# a gap between the two is the leading of real rows.
+BESIDE_OVERLAP = 0.1
 
 Box = list[float]
 Axis = tuple[int, int]
@@ -211,10 +216,11 @@ def build_grid(
     and a boundary between two columns the width of each of `word_boxes`:
     the boxes of the text in the crop, and a sliver row between them folds.
     With `wraps`, a body row splits between the rows of `text_lines` that its
-    cells hold. Each of `value_lines` holds the word boxes of a line of one
-    value, which joins the cells of one row that its words fall in. A crop
-    without a row or without a column box gets one that covers it, so the
-    text of the crop keeps a cell.
+    cells hold. Two rows with words at one height in separate columns join.
+    Each of `value_lines` holds the word boxes of a line of one value, which
+    joins the cells of one row that its words fall in. A crop without a row or
+    without a column box gets one that covers it, so the text of the crop
+    keeps a cell.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -239,6 +245,7 @@ def build_grid(
     if wraps is not None:
         cuts = _row_cuts(rows, cols, spans, headers, text_lines, wraps)
         rows, spans, headers = _cut_rows(rows, spans, headers, cuts)
+    rows, spans, headers = _join_beside(rows, cols, spans, headers, word_boxes)
     for words in value_lines:
         _join_line(rows, cols, spans, words)
 
@@ -527,6 +534,91 @@ def _cut_rows(
         for part in range(first[r], first[r + 1]):
             moved[(part, c)] = (1, colspan)
     return out, moved, {first[r] for r in headers}
+
+
+def _join_beside(
+    rows: Sequence[Box],
+    cols: Sequence[Box],
+    spans: dict[Cell, Cell],
+    headers: set[int],
+    words: Sequence[Box],
+) -> tuple[list[Box], dict[Cell, Cell], set[int]]:
+    """The rows with the neighbors joined that hold text beside each other.
+
+    Two groups of columns side by side can set their lines at different
+    heights, and a boundary for a line of one group then cuts a line of the
+    other. Two neighbor rows join when the text of one stands in columns left
+    of the text of the other, and the two overlap in height by
+    `BESIDE_OVERLAP` of the lower word. A row joins one neighbor at most, and
+    the text of a cell comes from one of the two. A header row joins no body
+    row.
+    """
+    owners = _owners(spans)
+    held: dict[int, list[tuple[Box, int, int]]] = {}
+    for word in words:
+        origin = _host(word, rows, cols, owners, spans)
+        if origin is None:
+            continue
+        rowspan, colspan = spans.get(origin, (1, 1))
+        for r in range(origin[0], origin[0] + rowspan):
+            held.setdefault(r, []).append((word, origin[1], origin[1] + colspan - 1))
+    row_of: list[int] = []
+    joined = False
+    for r in range(len(rows)):
+        joined = (
+            not joined
+            and r > 0
+            and (r in headers) == (r - 1 in headers)
+            and _beside(held.get(r - 1, []), held.get(r, []))
+            and _spans_allow(spans, r - 1)
+        )
+        row_of.append(row_of[-1] if joined else (row_of[-1] + 1 if row_of else 0))
+    out: list[Box] = []
+    for r, row in enumerate(rows):
+        if r and row_of[r] == row_of[r - 1]:
+            out[-1][3] = row[3]
+        else:
+            out.append(list(row))
+    moved = {
+        (row_of[r], c): (row_of[r + rowspan - 1] - row_of[r] + 1, colspan)
+        for (r, c), (rowspan, colspan) in spans.items()
+    }
+    moved = {cell: span for cell, span in moved.items() if span != (1, 1)}
+    return out, moved, {row_of[r] for r in headers}
+
+
+def _beside(
+    upper: Sequence[tuple[Box, int, int]], lower: Sequence[tuple[Box, int, int]]
+) -> bool:
+    """Whether the words of two rows stand in separate columns at one height."""
+    if not upper or not lower:
+        return False
+    apart = max(last for _, _, last in upper) < min(first for _, first, _ in lower) or (
+        max(last for _, _, last in lower) < min(first for _, first, _ in upper)
+    )
+    if not apart:
+        return False
+    boxes = [box for held in (upper, lower) for box, _, _ in held]
+    overlap = max(b[3] for b, _, _ in upper) - min(b[1] for b, _, _ in lower)
+    return overlap >= BESIDE_OVERLAP * min(b[3] - b[1] for b in boxes)
+
+
+def _spans_allow(spans: dict[Cell, Cell], upper: int) -> bool:
+    """Whether the row `upper` and the next one can join under the `spans`.
+
+    A cell of several rows holds both rows or none. The cells of one row
+    that span columns take no column of a cell of the other row.
+    """
+    taken: list[tuple[int, int, int]] = []
+    for (r, c), (rowspan, colspan) in spans.items():
+        inside = [x for x in (upper, upper + 1) if r <= x < r + rowspan]
+        if len(inside) == 1:
+            if rowspan > 1:
+                return False
+            taken.append((inside[0], c, c + colspan))
+    return not any(
+        a[0] != b[0] and a[1] < b[2] and b[1] < a[2] for a, b in combinations(taken, 2)
+    )
 
 
 def _center(box: Box, axis: Axis) -> float:

@@ -533,3 +533,95 @@ def test_a_sliver_folds_onto_its_edge_that_cuts_no_line(engine: Loader) -> None:
     folded = grid.fold_slivers(rows, [[0, 10, 9, 30], [0, 40, 9, 70]])
 
     assert [b[1::2] for b in folded] == [[0, 40], [40, 100]]
+
+
+def _pair_columns() -> list[dict[str, Any]]:
+    return [_col(10, 70), _col(80, 140), _col(150, 210), _col(220, 290)]
+
+
+def _worded(
+    engine: Loader, boxes: list[dict[str, Any]], words: list[list[float]]
+) -> Any:
+    schema = engine("surya.table_rec.schema")
+    grid = engine("surya.table_rec.grid")
+    return grid.build_grid(
+        [schema.TableDetection(**b) for b in boxes],
+        _SIZE,
+        line_boxes=words,
+        word_boxes=words,
+    )
+
+
+def _shifted_pairs() -> tuple[list[dict[str, Any]], list[list[float]]]:
+    """Two pairs of columns; the lines of the right one stand 7 px lower."""
+    boxes = [_row(y, y + 10) for y in (20, 31, 50, 61, 80, 91)]
+    words: list[list[float]] = []
+    for y in (20, 50, 80):
+        words += [[15, y, 60, y + 12], [85, y, 130, y + 12]]
+        words += [[155, y + 7, 200, y + 19], [225, y + 7, 280, y + 19]]
+    return [*boxes, *_pair_columns()], words
+
+
+def test_two_pairs_with_shifted_lines_share_their_rows(engine: Loader) -> None:
+    boxes, words = _shifted_pairs()
+
+    result = _worded(engine, boxes, words)
+
+    assert _cells(result) == [(r, c, 1, 1) for r in range(3) for c in range(4)]
+    for top, row in zip((20, 50, 80), result.rows, strict=True):
+        assert row.bbox[1] <= top
+        assert row.bbox[3] >= top + 19
+
+
+def test_rows_with_blank_cells_of_one_pair_stay(engine: Loader) -> None:
+    # The left pair ends a row before the right pair starts: no shared height.
+    boxes = [_row(20, 40), _row(50, 70), _row(80, 100), *_pair_columns()]
+    words: list[list[float]] = [
+        [15, 24, 60, 36],
+        [85, 24, 130, 36],
+        [155, 54, 200, 66],
+        [225, 54, 280, 66],
+        [15, 84, 60, 96],
+        [85, 84, 130, 96],
+    ]
+
+    result = _worded(engine, boxes, words)
+
+    assert len(result.rows) == 3
+
+
+def test_rows_with_text_in_one_column_of_both_stay(engine: Loader) -> None:
+    boxes, words = _shifted_pairs()
+
+    result = _worded(engine, boxes, [*words, [85, 34, 130, 46]])
+
+    assert len(result.rows) == 4
+
+
+def test_a_header_row_does_not_join_a_body_row(engine: Loader) -> None:
+    boxes, words = _shifted_pairs()
+    header = _box("table column header", [10, 5, 290, 29])
+
+    result = _worded(engine, [*boxes, header], words)
+
+    assert [r.is_header for r in result.rows] == [True, False, False, False]
+
+
+def test_a_cell_of_two_rows_shrinks_with_the_joined_rows(engine: Loader) -> None:
+    boxes, words = _shifted_pairs()
+    boxes = [*boxes, _col(292, 299), _box("table spanning cell", [291, 48, 300, 72])]
+
+    result = _worded(engine, boxes, words)
+
+    assert len(result.rows) == 3
+    assert all((c.rowspan, c.colspan) == (1, 1) for c in result.cells)
+
+
+def test_a_cell_that_holds_one_of_the_rows_keeps_them(engine: Loader) -> None:
+    boxes, words = _shifted_pairs()
+    boxes = [*boxes, _col(292, 299), _box("table spanning cell", [291, 60, 300, 90])]
+
+    result = _worded(engine, boxes, words)
+
+    assert (2, 4, 2, 1) in _cells(result)
+    assert len(result.rows) == 5
