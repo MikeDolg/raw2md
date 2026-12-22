@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw
-from pydantic import computed_field
+from pydantic import Field, computed_field
 
 from raw2md_engine.marker.providers import ProviderOutput
 from raw2md_engine.marker.schema import BlockTypes
@@ -39,6 +39,9 @@ class PageGroup(Group):
     maximum_assignment_distance: float = 20  # pixels
     block_description: str = "A single page in the document."
     ocr_errors_detected: bool = False
+    # The letters that stand alone as words of the document. Only a scan page
+    # that keeps its text layer has them: they tell its formulas from prose.
+    common_letters: set[str] | None = Field(default=None, exclude=True)
 
     def incr_block_id(self):
         if self.block_id is None:

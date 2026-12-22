@@ -5,6 +5,7 @@ from typing import Annotated
 
 from PIL import Image
 
+from raw2md_engine.marker.builders.ocr import accept_formula_reading, has_formula_sign
 from raw2md_engine.marker.logger import get_logger
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.schema import BlockTypes
@@ -158,6 +159,9 @@ class TableProcessor(BaseProcessor):
                                 page.ocr_errors_detected,
                             ]
                         ),
+                        "common_letters": page.common_letters
+                        if block.block_type == BlockTypes.Table
+                        else None,
                     }
                 )
 
@@ -179,6 +183,7 @@ class TableProcessor(BaseProcessor):
         )  # Handle tables where good text exists in the PDF
         self.snap_to_text_layer(tables, table_data)
         self.assign_text_to_cells(tables, table_data)
+        self.reread_formula_cells(tables, table_data)
 
         # Assign OCR lines if needed - we do this at a cell level
         self.assign_ocr_lines(tables, table_data)
@@ -551,6 +556,64 @@ class TableProcessor(BaseProcessor):
                 assert all("bbox" in t for t in text), "All text lines must have a bbox"
                 table_cells[k].text_lines = text
 
+    def reread_formula_cells(self, tables: list[TableResult], table_data: list):
+        """Read again each cell of a scan table whose layer looks like a formula.
+
+        The table keeps the grid and the values of its layer. A reading
+        replaces its cell only when it holds a formula, as for a text block.
+        """
+        if self.disable_ocr:
+            return
+        table_cells = [
+            (data["table_image"], cells)
+            for table, data in zip(tables, table_data, strict=True)
+            if (cells := self.formula_cells(table, data))
+        ]
+        if not table_cells:
+            return
+
+        self.recognition_model.disable_tqdm = self.disable_tqdm
+        results = self.get_ocr_results(
+            table_images=[image for image, _ in table_cells],
+            ocr_polys=[
+                [self.cell_with_its_lines(cell, image) for cell in cells]
+                for image, cells in table_cells
+            ],
+        )
+        for (_, cells), result in zip(table_cells, results, strict=True):
+            for cell, reading in zip(cells, result.text_lines, strict=True):
+                if accept_formula_reading(reading):
+                    cell.text_lines = self.reading_lines(reading.text)
+
+    @staticmethod
+    def formula_cells(table: TableResult, data: dict) -> list[SuryaTableCell]:
+        common = data["common_letters"]
+        if data["ocr_block"] or common is None:
+            return []
+        return [
+            cell
+            for cell in table.cells
+            if any(
+                has_formula_sign(line["text"], common) for line in cell.text_lines or []
+            )
+        ]
+
+    @staticmethod
+    def cell_with_its_lines(cell: SuryaTableCell, image: Image.Image) -> SuryaTableCell:
+        """A copy of the cell, wide enough for its layer lines.
+
+        A line can reach over the edge of its cell, and a crop of the cell
+        alone would cut off the end of the value.
+        """
+        x0, y0, x1, y1 = _union(
+            [cell.bbox, *(line["bbox"] for line in cell.text_lines)]
+        )
+        x0, y0 = max(x0, 0), max(y0, 0)
+        x1, y1 = min(x1, image.width), min(y1, image.height)
+        wide = cell.model_copy(deep=True)
+        wide.polygon = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        return wide
+
     @staticmethod
     def split_text_line_at_cells(text_line: dict, cell_bboxes: list) -> list:
         # pdftext joins the values of columns closer than its gap threshold into
@@ -823,11 +886,10 @@ class TableProcessor(BaseProcessor):
             for cell_text, cell_needs_text in zip(ocr_res.text_lines, cells_need_text):
                 # Don't need to correct back to image size
                 # Table rec boxes are relative to the table
-                cell_text_lines = [
-                    {"text": self.strip_edge_rules(t)}
-                    for t in cell_text.text.split("<br>")
-                ]
-                cell_needs_text.text_lines = cell_text_lines
+                cell_needs_text.text_lines = self.reading_lines(cell_text.text)
+
+    def reading_lines(self, text: str) -> list[dict]:
+        return [{"text": self.strip_edge_rules(t)} for t in text.split("<br>")]
 
     @staticmethod
     def strip_edge_rules(text: str) -> str:

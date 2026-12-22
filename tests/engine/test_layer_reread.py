@@ -720,3 +720,18 @@ def test_block_readings_return_to_their_blocks(engine: Loader) -> None:
         for block in third.structure_blocks(builder.document)
     ]
     assert texts == ["One S=VT\n", "Two S=VT\n"]
+
+
+def test_only_a_scan_page_on_its_layer_gets_the_common_letters(engine: Loader) -> None:
+    builder = _Builder(engine)
+    scan = builder.text_page({120: "a clean invented line"})
+    digital = builder.text_page({120: "a clean invented line"})
+    read = builder.text_page({120: "a clean invented line"}, method="surya")
+
+    builder.run({}, {0, 2})
+
+    assert scan.common_letters == {"a"}
+    assert digital.common_letters is None
+    assert read.common_letters is None
+    # The debug dump of the pages goes to JSON, which holds no set.
+    assert "common_letters" not in scan.model_dump()

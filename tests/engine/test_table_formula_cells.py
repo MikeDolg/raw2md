@@ -1,0 +1,266 @@
+"""The re-read of the formula cells of a scan table that keeps its text layer.
+
+The table stays on the grid and the values of its layer. Only a cell whose
+layer looks like a formula goes to the recognition model, and the reading
+replaces the cell only when it holds a formula.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from PIL import Image, ImageDraw
+
+from ._helpers import Loader
+
+_SIZE = (400, 200)
+_COMMON = {"a"}
+# The left edge of the text of each cell, in reading order, in a grid of two
+# rows and two columns.
+_CELLS = [(20, 40), (220, 40), (20, 140), (220, 140)]
+
+
+class _Model:
+    """Returns the raw readings in the order of the polygons."""
+
+    def __init__(self, engine: Loader, readings: list[str], cut: bool) -> None:
+        self.schema = engine("surya.recognition.schema")
+        self.readings = iter(readings)
+        self.cut = cut
+        self.polygons: list[list[Any]] = []
+        self.disable_tqdm = False
+
+    def __call__(self, **kwargs: Any) -> list[Any]:
+        self.polygons = kwargs["polygons"]
+        return [
+            self.schema.OCRResult(
+                text_lines=[
+                    self.schema.TextLine(
+                        text=next(self.readings),
+                        polygon=[[0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]],
+                        chars=[],
+                        cut=self.cut,
+                    )
+                    for _ in polygons
+                ],
+                image_bbox=[0, 0, *_SIZE],
+            )
+            for polygons in self.polygons
+        ]
+
+
+class _Table:
+    """A table of two rows and two columns with one layer line in each cell."""
+
+    def __init__(self, engine: Loader, texts: list[str], width: int = 60) -> None:
+        self.engine = engine
+        schema = engine("surya.table_rec.schema")
+        self.image = Image.new("RGB", _SIZE, "white")
+        draw = ImageDraw.Draw(self.image)
+        self.cells = []
+        for index, (text, (x, y)) in enumerate(zip(texts, _CELLS, strict=True)):
+            # Strokes of a value: a crop without ink is not read.
+            for stroke in range(x, x + width, 8):
+                draw.line([(stroke, y), (stroke, y + 20)], fill="black", width=2)
+            row, col = divmod(index, 2)
+            left, top = 200 * col, 100 * row
+            self.cells.append(
+                schema.TableCell(
+                    polygon=[
+                        [left, top],
+                        [left + 200, top],
+                        [left + 200, top + 100],
+                        [left, top + 100],
+                    ],
+                    row_id=row,
+                    col_id=col,
+                    colspan=1,
+                    within_row_id=col,
+                    cell_id=index,
+                    is_header=False,
+                    text_lines=[{"text": text, "bbox": [x, y, x + width, y + 20]}],
+                )
+            )
+
+    def run(
+        self,
+        readings: list[str],
+        *,
+        cut: bool = False,
+        config: dict[str, Any] | None = None,
+        **data: Any,
+    ) -> _Model:
+        model = _Model(self.engine, readings, cut)
+        processor = self.engine("marker.processors.table").TableProcessor(
+            model, None, None, config
+        )
+        table_data = {
+            "table_image": self.image,
+            "ocr_block": False,
+            "common_letters": _COMMON,
+            **data,
+        }
+        processor.reread_formula_cells(
+            [SimpleNamespace(cells=self.cells)], [table_data]
+        )
+        return model
+
+    def texts(self) -> list[list[str]]:
+        return [[line["text"] for line in cell.text_lines] for cell in self.cells]
+
+
+_LAYER = ["Load", "^-1 value", "12,5", "0,85"]
+
+
+def test_only_the_formula_cell_is_read(engine: Loader) -> None:
+    table = _Table(engine, _LAYER)
+
+    model = table.run(["\\(\\sigma_{-1}\\) value"])
+
+    assert [len(polygons) for polygons in model.polygons] == [1]
+    assert table.texts() == [
+        ["Load"],
+        ["<math>\\sigma_{-1}</math> value"],
+        ["12,5"],
+        ["0,85"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "reading",
+    ["minus one value", "", "\\(x\\) and ^ again"],
+    ids=["no-formula", "empty", "mark-outside-math"],
+)
+def test_refused_reading_keeps_the_layer_of_the_cell(
+    engine: Loader, reading: str
+) -> None:
+    table = _Table(engine, _LAYER)
+
+    table.run([reading])
+
+    assert table.texts() == [[text] for text in _LAYER]
+
+
+def test_reading_cut_at_the_token_limit_keeps_the_cell(engine: Loader) -> None:
+    table = _Table(engine, _LAYER)
+
+    table.run(["\\(\\sigma_{-1}\\) value"], cut=True)
+
+    assert table.texts() == [[text] for text in _LAYER]
+
+
+def test_crop_reaches_the_end_of_a_line_over_the_edge(engine: Loader) -> None:
+    table = _Table(engine, ["S = 121,8", "", "12,5", "0,85"], width=195)
+
+    model = table.run(["\\(S=121,8\\)"])
+
+    # The line ends at x = 215 and its cell at x = 200.
+    assert model.polygons == [[[[0, 0], [215, 0], [215, 100], [0, 100]]]]
+    assert table.cells[0].bbox == [0, 0, 200, 100]
+    assert table.texts()[0] == ["<math>S=121,8</math>"]
+
+
+def test_crop_stays_inside_the_image(engine: Loader) -> None:
+    table = _Table(engine, ["Load", "S = 121,8", "12,5", "0,85"], width=195)
+
+    model = table.run(["\\(S=121,8\\)"])
+
+    assert model.polygons == [[[[200, 0], [400, 0], [400, 100], [200, 100]]]]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [{"common_letters": None}, {"ocr_block": True}, {"config": {"disable_ocr": True}}],
+    ids=["not-a-scan-layer", "read-by-the-model", "ocr-disabled"],
+)
+def test_table_that_no_rule_covers_goes_nowhere(
+    engine: Loader, data: dict[str, Any]
+) -> None:
+    table = _Table(engine, _LAYER)
+
+    model = table.run([], **data)
+
+    assert model.polygons == []
+    assert table.texts() == [[text] for text in _LAYER]
+
+
+def test_cell_without_text_is_not_read(engine: Loader) -> None:
+    table = _Table(engine, ["Load", "Speed", "12,5", "0,85"])
+    table.cells[1].text_lines = None
+
+    model = table.run([])
+
+    assert model.polygons == []
+
+
+class _GridModel:
+    """Gives each table image a grid of one cell."""
+
+    def __init__(self, engine: Loader) -> None:
+        self.schema = engine("surya.table_rec.schema")
+        self.grid = engine("surya.table_rec.grid")
+        self.disable_tqdm = False
+
+    def __call__(self, images: list[Image.Image], batch_size: int | None) -> list[Any]:
+        return [
+            self.grid.build_grid(
+                [
+                    self.schema.TableDetection(
+                        label=label, score=0.9, bbox=[0.0, 0.0, *image.size]
+                    )
+                    for label in ("table row", "table column")
+                ],
+                image.size,
+            )
+            for image in images
+        ]
+
+
+def test_the_rule_covers_the_tables_of_a_page_with_common_letters(
+    engine: Loader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    polygon = engine("marker.schema.polygon").PolygonBox
+    types = engine("marker.schema").BlockTypes
+    image = Image.new("RGB", (600, 800), "white")
+    page = engine("marker.schema.groups.page").PageGroup(
+        polygon=polygon.from_bbox([0.0, 0.0, 600.0, 800.0]),
+        page_id=0,
+        text_extraction_method="pdftext",
+        highres_image=image,
+        common_letters=_COMMON,
+    )
+    for name, top in (("Table", 100.0), ("TableOfContents", 300.0)):
+        block_class = engine("marker.schema.registry").get_block_class(
+            getattr(types, name)
+        )
+        box = polygon.from_bbox([50.0, top, 550.0, top + 100.0])
+        page.add_structure(page.add_full_block(block_class(polygon=box, page_id=0)))
+        for x in range(100, 160, 8):
+            ImageDraw.Draw(image).line([(x, top + 40), (x, top + 60)], fill="black")
+    document = engine("marker.schema.document").Document(
+        filepath="invented.pdf", pages=[page]
+    )
+
+    def layer(_path: str, inputs: list[dict[str, Any]], **_: Any) -> list[Any]:
+        line = {"text": "S = VT", "bbox": [50.0, 40.0, 110.0, 60.0]}
+        return [[[dict(line)] for _ in page_input["tables"]] for page_input in inputs]
+
+    module = engine("marker.processors.table")
+    monkeypatch.setattr(module, "table_output", layer)
+    model = _Model(engine, ["\\(S=VT\\)"], cut=False)
+    processor = module.TableProcessor(
+        model, _GridModel(engine), lambda images, batch_size: [], {}
+    )
+    # Without a table to read whole, the last call to the model holds no image.
+    monkeypatch.setattr(processor, "assign_ocr_lines", lambda tables, blocks: None)
+
+    processor(document)
+
+    cells = page.contained_blocks(document, [types.TableCell])
+    assert [cell.text_lines for cell in cells] == [
+        # The cell text drops the tags of a formula without LaTeX.
+        ["S=VT"],
+        ["S = VT"],
+    ]

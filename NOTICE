@@ -511,6 +511,14 @@ of the repository holds each change with its diff.
   the other blocks are still read one by one (2026-12-22). Changed files,
   under src/raw2md_engine/: `marker/builders/ocr.py`,
   `surya/recognition/xiaomi.py`, and `surya/recognition/schema.py`.
+- The table processor reads again the cells of a table of a scan page that
+  keeps its text layer, when a line of the cell has one of the formula
+  signs above. The table keeps the grid and the other values of its layer.
+  The crop takes in the lines of the cell that reach over its edge. The
+  reading replaces the cell on the terms of a block reading. The page
+  carries the letters that are common in the document (2026-12-22). Changed
+  files, under src/raw2md_engine/marker/: `processors/table.py`,
+  `builders/ocr.py`, and `schema/groups/page.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

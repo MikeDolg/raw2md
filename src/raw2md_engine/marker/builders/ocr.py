@@ -269,6 +269,9 @@ class OcrBuilder(BaseBuilder):
                 for provider_line in page_lines
             ]
         )
+        # The table processor reads the formula cells of these pages later.
+        for page in scan_pages:
+            page.common_letters = common
         page_blocks = [
             (page, blocks)
             for page in scan_pages
