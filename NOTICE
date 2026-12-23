@@ -555,8 +555,8 @@ of the repository holds each change with its diff.
   only the cells with one. The reading replaces the line or the cell on the
   terms of a block that the layer leaves out, but one symbol alone counts
   as well when the layer holds one character there. The table text keeps the
-  font of each character. The comparison of two texts takes the LaTeX name of a Greek
-  letter as this letter (2026-12-23). Changed files, under
+  font of each character. The comparison of two texts takes the LaTeX name
+  of a Greek letter as this letter (2026-12-23). Changed files, under
   src/raw2md_engine/: `marker/builders/layer_fonts.py`,
   `marker/builders/line.py`, `marker/builders/ocr.py`,
   `marker/processors/table.py`, `marker/schema/groups/page.py`, and

@@ -59,7 +59,7 @@ The first step, the conversion itself, runs on one of these engines:
 - Gemini, Codex, or a model on OpenRouter for OCR of PDF and DjVu files, with the figures cut out of the page (the `-e` flag)
 - DjVuLibre to turn a DjVu file into a PDF before recognition
 
-A PDF page with a sound text layer keeps the text of that layer. The engine recognizes a page without a text layer, and a page where a font of the layer gives wrong characters. On a scan with a text layer, it reads the blocks with formulas again. The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#text-layer-of-a-pdf) describes the checks.
+A PDF page with a sound text layer keeps the text of that layer. The engine recognizes a page without a text layer, a page where a font of the layer gives wrong characters, and a scan whose text layer has too many errors. On a page that keeps its layer, the engine still reads the display formulas and the parts that the layer leaves out or gets wrong: text drawn or pasted as an image, symbols with wrong characters, and the formulas of a scan. The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#text-layer-of-a-pdf) describes the checks.
 
 The cleaning of a file then goes through three stages, and two of them are optional:
 
@@ -277,7 +277,7 @@ uv tool upgrade raw2md
 
 If you have not edited `prompts.yaml` and `keywords.yaml`, delete them from `~/.raw2md` after the upgrade and run `raw2md init` to get the new versions: the old files replace the built-in ones, and `init` does not overwrite them.
 
-After an upgrade from 0.5.x, `raw2md-engine` finds the page layout with new models, reads text with a new model, Xiaomi-OCR-0, and finds the structure of a table with Table Transformer 1.1. `raw2md init` or the first PDF or DjVu conversion downloads them, about 2.2 GB. The engine now checks the text layer of a PDF by rules, and the `surya` model for that check is gone. The old weights stay in `~/.raw2md/models/layout/surya-2025_09_23`, `~/.raw2md/models/text_recognition/surya-2025_09_23`, `~/.raw2md/models/table_recognition/surya-2025_02_18`, and `~/.raw2md/models/ocr_error_detection`. raw2md no longer uses these folders, so you can delete them.
+After an upgrade from 0.5.x, `raw2md-engine` finds the page layout with new models, reads text with a new model, Xiaomi-OCR-0, and finds the structure of a table with Table Transformer 1.1. `raw2md init` or the first PDF or DjVu conversion downloads them, about 2.2 GB. The engine now checks the text layer of a PDF with Xiaomi-OCR-0, and the `surya` model for that check is gone. The old weights stay in `~/.raw2md/models/layout/surya-2025_09_23`, `~/.raw2md/models/text_recognition/surya-2025_09_23`, `~/.raw2md/models/table_recognition/surya-2025_02_18`, and `~/.raw2md/models/ocr_error_detection`. raw2md no longer uses these folders, so you can delete them.
 
 After an upgrade from 0.3.x, the `access` field of `settings.json` names the provider: write `gemini_api` instead of `api`, and `claude_cli` instead of `cli`. An old value stops the run with a message that names the new one. To add the `codex_cli` and `openrouter_api` models and the new OCR prompts, move your changes into fresh `settings.json` and `prompts.yaml` files from `raw2md init`.
 

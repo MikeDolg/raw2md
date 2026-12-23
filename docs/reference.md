@@ -167,35 +167,50 @@ error of the file. After a failure, the run starts no more workers.
 ## Text layer of a PDF
 
 For each page of a `pdf`, `raw2md-engine` takes the text layer of the file or
-recognizes the page image. A page goes to recognition when one of these checks
-fails:
+recognizes the page image. The engine treats a page as a scan when one image
+covers 90% of the page or more. The text layer of a scan comes from another OCR
+program. A page goes to recognition when one of these checks fails:
 
-| Check | When it fails |
-|---|---|
-| text | the page has no text layer, or the layer is mostly spaces, line breaks, and signs |
-| layout | the layer has lines in less than a quarter of the blocks outside figures and tables |
-| lines | a line lies far outside the page, or it overlaps two or more other lines |
-| fonts | a font of the layer gives wrong characters, although the page looks right |
+| Check | Pages | When it fails |
+|---|---|---|
+| text | all | the page has no text layer, or the layer is mostly spaces, line breaks, and signs |
+| layout | all | the layer has lines in less than a quarter of the blocks outside figures and tables |
+| lines | all | a line lies far outside the page, or it overlaps two or more other lines |
+| fonts | all except scans | a font of the layer gives wrong characters, although the page looks right |
+| scan | scans | the lines of the layer differ too much from the page image |
 
-For the font check, the recognition model reads up to 3 lines of each font. The
-tool compares the letters and digits of the reading with the layer. When they
-differ too much, the pages with a line of plain text or a table in that font go
-to recognition. A font without a line of 15 letters or more, such as a symbol
-font, is not checked.
+For the last two checks, the recognition model reads a few lines from the page
+image. The tool compares the letters and digits of the reading with the layer:
 
-A scan can also have a text layer, which another OCR program made. The engine
-treats a page as a scan when one image covers 90% of the page or more. Such a
-page skips the font check. If it passes the other checks, it keeps its layer,
-and the engine reads only these parts again:
+- **Fonts.** The model reads up to 3 lines of each font. If they differ too much,
+  the pages with a line of plain text or a table in that font go to recognition.
+- **Scan.** The model reads 3 lines of each scan page that passes the other
+  checks. Lines in tables, figures, and formulas do not count. A page without
+  any other line goes to recognition.
 
-- a text block or a table cell with the signs of a misread formula; the new
-  reading replaces the layer only when it holds a formula;
-- a line with `^` or U+FFFD, the marks of a character that the OCR program did
-  not read.
+On a page that keeps its text layer, the engine still reads these parts from the
+page image:
 
-The text layer of a scan can be wrong on the whole page and still pass the
-checks. Then its text goes into the result. To recognize the page images
-instead, use LLM-OCR mode (`-e <model>`).
+| Part | Pages | When the reading replaces the layer |
+|---|---|---|
+| a display formula | all | it holds a formula |
+| a text block that the layer leaves out, such as a label drawn as curves or a paragraph pasted as an image | all | it holds a letter or a digit |
+| a line or a table cell with a font that gives wrong characters inside the lines of other fonts, such as a symbol font | all except scans | it holds a letter or a digit, or one symbol in place of one character |
+| a text block or a table cell with the signs of a misread formula | scans | it holds a formula |
+| a line with `^` or U+FFFD, the marks of a character that the OCR program did not read | scans | it holds text, and no such mark outside its formulas |
+
+A reading that repeats the same text many times never replaces the layer.
+
+The checks have limits, and these defects can reach the result:
+
+- wrong characters of a font that occurs only in tables, because the model has
+  no line to judge the font by;
+- a loss of text that is not in the layer, when the layout model finds no block
+  around it;
+- errors in a few words of a scan whose other lines are right;
+- a loss of italic or bold type in a line that the model reads again.
+
+To recognize all page images instead, use LLM-OCR mode (`-e <model>`).
 
 A `djvu` file goes to `raw2md-engine` as page images, so every page goes to
 recognition.
