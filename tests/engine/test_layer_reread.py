@@ -1,4 +1,4 @@
-"""The re-read of formula blocks and marked layer lines on scan pages."""
+"""The re-read of blocks and marked lines on the pages that keep their layer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from ._helpers import Loader, engine_copy
 
@@ -261,6 +261,7 @@ class _Builder:
             polygon=self.box((0.0, 0.0, *_PAGE)),
             page_id=len(self.pages),
             text_extraction_method=method,
+            lowres_image=Image.new("RGB", (int(_PAGE[0]), int(_PAGE[1])), "white"),
             highres_image=Image.new("RGB", (int(_PAGE[0]), int(_PAGE[1]))),
         )
         self.pages.append(page)
@@ -276,6 +277,13 @@ class _Builder:
         )
         page.add_structure(block)
         return block
+
+    def print_words(self, page: Any, tops: range) -> None:
+        """Ink across the page at each height; a layer line at it covers it."""
+        draw = ImageDraw.Draw(page.lowres_image)
+        for top in tops:
+            for x in range(48, 552, 8):
+                draw.rectangle((x, top + 3, x + 3, top + 14), fill="black")
 
     def line(
         self, page: Any, block: Any, top: int, text: str, url: str | None = None
@@ -764,3 +772,164 @@ def test_only_a_scan_page_on_its_layer_gets_the_common_letters(engine: Loader) -
     assert read.common_letters is None
     # The debug dump of the pages goes to JSON, which holds no set.
     assert "common_letters" not in scan.model_dump()
+
+
+_LEFT_OUT = "A label that the layer leaves out"
+
+
+def _live_text(builder: _Builder, page: Any) -> list[str]:
+    return [
+        block.raw_text(builder.document)
+        for block in page.structure_blocks(builder.document)
+    ]
+
+
+@pytest.mark.parametrize("scan_pages", [set(), {0}], ids=["digital", "scan"])
+def test_block_off_the_layer_is_read(engine: Loader, scan_pages: set[int]) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    kept = builder.block(page, "Text", (40.0, 100.0, 560.0, 180.0))
+    builder.line(page, kept, 120, "A clean invented line")
+    empty = builder.block(page, "Caption", (40.0, 300.0, 560.0, 340.0))
+    builder.print_words(page, range(120, 121))
+    builder.print_words(page, range(310, 311))
+
+    model = builder.run({}, scan_pages, {300: _LEFT_OUT})
+
+    polygon = [[40, 300], [560, 300], [560, 340], [40, 340]]
+    assert [call["polygons"] for call in model.block_calls] == [[[polygon]]]
+    assert _live_text(builder, page) == ["A clean invented line\n", _LEFT_OUT + "\n"]
+    assert empty.text_extraction_method == "surya"
+    assert page.text_extraction_method == "pdftext"
+
+
+def test_block_under_its_layer_goes_nowhere(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "A clean invented line", 160: "and one more"})
+    builder.print_words(page, range(120, 161, 40))
+
+    model = builder.run({}, set())
+
+    assert model.block_calls == []
+
+
+def test_block_half_off_the_layer_is_read_whole(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "A clean invented line"})
+    builder.print_words(page, range(120, 201, 40))
+
+    builder.run({}, set(), {100: "A clean invented line\n\nand two\n\nmore"})
+
+    assert _block_text(builder, page) == "A clean invented line\nand two\nmore\n"
+
+
+@pytest.mark.parametrize(
+    "reading",
+    ["", "---", "**\u2022**", "Total " + "abc" * 5],
+    ids=["empty", "rule", "marker", "repeat"],
+)
+def test_refused_reading_of_a_left_out_block(engine: Loader, reading: str) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "A clean invented line"})
+    builder.print_words(page, range(120, 201, 40))
+
+    model = builder.run({}, set(), {100: reading})
+
+    assert len(model.block_calls) == 1
+    assert _block_text(builder, page) == "A clean invented line\n"
+
+
+def test_cut_reading_of_a_left_out_block_is_refused(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "A clean invented line"})
+    builder.print_words(page, range(120, 201, 40))
+
+    builder.run({}, set(), {100: _LEFT_OUT}, cut=True)
+
+    assert _block_text(builder, page) == "A clean invented line\n"
+
+
+@pytest.mark.parametrize(
+    "name", ["PageHeader", "PageFooter", "Equation", "Picture", "Table"]
+)
+def test_skipped_block_off_the_layer_goes_nowhere(engine: Loader, name: str) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    builder.block(page, name, (40.0, 100.0, 560.0, 200.0))
+    builder.print_words(page, range(120, 121))
+
+    model = builder.run({}, set())
+
+    assert model.block_calls == []
+
+
+def test_page_read_by_the_model_has_no_left_out_blocks(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page("surya")
+    builder.block(page, "Text", (40.0, 100.0, 560.0, 200.0))
+    builder.print_words(page, range(120, 121))
+
+    model = builder.run({}, {0})
+
+    # The one call is the OCR of the page.
+    assert len(model.block_calls) == 1
+
+
+def test_two_frames_around_one_text_give_one_reading(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    builder.block(page, "Text", (60.0, 304.0, 540.0, 336.0))
+    builder.block(page, "SectionHeader", (40.0, 300.0, 560.0, 340.0))
+    builder.print_words(page, range(310, 311))
+
+    builder.run({}, set(), {300: f"1. {_LEFT_OUT}", 304: f"{_LEFT_OUT.upper()}."})
+
+    assert _live_text(builder, page) == ["", f"1. {_LEFT_OUT}\n"]
+
+
+def test_overlapping_frames_keep_different_lines(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    builder.block(page, "Text", (40.0, 320.0, 300.0, 340.0))
+    builder.block(page, "Text", (40.0, 300.0, 560.0, 334.0))
+    builder.print_words(page, range(302, 323, 20))
+
+    builder.run({}, set(), {300: _LEFT_OUT, 320: "and its second line"})
+
+    assert _live_text(builder, page) == ["and its second line\n", _LEFT_OUT + "\n"]
+
+
+def test_same_text_in_two_places_stays_twice(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    for top in (300, 400):
+        builder.block(page, "Caption", (40.0, float(top), 560.0, float(top + 40)))
+        builder.print_words(page, range(top + 10, top + 11))
+
+    builder.run({}, set(), {300: _LEFT_OUT, 400: _LEFT_OUT})
+
+    assert _live_text(builder, page) == [_LEFT_OUT + "\n"] * 2
+
+
+def test_left_out_block_inside_a_layer_block_is_read(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page(dict.fromkeys(range(120, 281, 40), "A clean line"))
+    builder.block(page, "Text", (40.0, 400.0, 560.0, 440.0))
+    builder.print_words(page, range(120, 281, 40))
+    builder.print_words(page, range(410, 411))
+
+    model = builder.run({}, set(), {400: _LEFT_OUT})
+
+    assert [len(polygons) for polygons in model.block_calls[0]["polygons"]] == [1]
+    assert _live_text(builder, page) == ["A clean line\n" * 5, _LEFT_OUT + "\n"]
+
+
+def test_left_out_block_with_a_formula_sign_is_read_once(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: "The area S = VT"})
+    builder.print_words(page, range(120, 201, 40))
+
+    model = builder.run({}, {0}, {100: _LEFT_OUT})
+
+    assert [len(polygons) for polygons in model.block_calls[0]["polygons"]] == [1]
+    assert _block_text(builder, page) == _LEFT_OUT + "\n"

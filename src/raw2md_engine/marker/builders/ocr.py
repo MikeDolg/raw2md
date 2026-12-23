@@ -9,6 +9,7 @@ from ftfy import fix_text
 from PIL import Image
 
 from raw2md_engine.marker.builders import BaseBuilder
+from raw2md_engine.marker.builders.layer_ink import LayerInk
 from raw2md_engine.marker.providers.pdf import PdfProvider
 from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.blocks import BlockId
@@ -143,15 +144,31 @@ def accept_reread(text: str) -> bool:
     return not has_layer_mark(outside_math)
 
 
-def accept_formula_reading(reading: TextLine) -> bool:
-    """A block reading replaces the layer only when it is whole and has a formula.
+def accept_block_reading(reading: TextLine) -> bool:
+    """A block reading replaces the layer only when it is whole and holds text.
 
-    Without a formula the layer is the better text of the two.
+    A rule or an icon can read as signs alone, and such a line is no text.
     """
     return (
         not reading.cut
-        and _FILLED_MATH.search(reading.text) is not None
+        and any(char.text.isalnum() for char in reading.chars)
         and accept_reread(reading.text)
+    )
+
+
+def _letters_and_digits(reading: TextLine) -> str:
+    return "".join(
+        char.text.casefold() for char in reading.chars if char.text.isalnum()
+    )
+
+
+def accept_formula_reading(reading: TextLine) -> bool:
+    """A reading of a formula block or cell needs a formula as well.
+
+    Without a formula the layer is the better text of the two.
+    """
+    return _FILLED_MATH.search(reading.text) is not None and accept_block_reading(
+        reading
     )
 
 
@@ -185,7 +202,7 @@ class OcrBuilder(BaseBuilder):
     ]
     reread_skip_blocks: Annotated[
         list[BlockTypes],
-        "Blocktypes that the formula re-read of a scan page skips,",
+        "Blocktypes that the re-read of blocks on a layer page skips,",
         "in addition to skip_ocr_blocks. The output does not hold them.",
     ] = [BlockTypes.PageHeader, BlockTypes.PageFooter]
     keep_chars: Annotated[bool, "Keep individual characters."] = False
@@ -209,28 +226,75 @@ class OcrBuilder(BaseBuilder):
             document, pages_to_ocr, ocr_page_images, block_polygons, block_ids
         )
         # The blocks go first: a refused block still gets its marked lines read.
-        self.reread_formula_blocks(document, provider)
+        self.reread_blocks(document, provider)
         self.reread_layer_lines(document, provider)
+
+    def layer_pages(self, document: Document) -> list[PageGroup]:
+        return [
+            page for page in document.pages if page.text_extraction_method == "pdftext"
+        ]
 
     def layer_scan_pages(
         self, document: Document, provider: PdfProvider
     ) -> list[PageGroup]:
         return [
             page
-            for page in document.pages
-            if page.text_extraction_method == "pdftext"
-            and page.page_id in provider.scan_pages
+            for page in self.layer_pages(document)
+            if page.page_id in provider.scan_pages
         ]
 
-    def formula_blocks(
-        self, document: Document, page: PageGroup, common: set[str]
+    def reread_block_candidates(
+        self, document: Document, page: PageGroup
     ) -> list[Block]:
         return [
             block
             for block in page.structure_blocks(document)
             if block.block_type not in self.skip_ocr_blocks
             and block.block_type not in self.reread_skip_blocks
-            and any(
+        ]
+
+    def left_out_blocks(
+        self, document: Document, page: PageGroup, provider: PdfProvider
+    ) -> list[Block]:
+        """The blocks whose visible text the layer of the page does not hold.
+
+        An overlap with a block of the layer does not matter: the ink of that
+        block is covered, so most of the ink here is text that is missing.
+        """
+        ink = LayerInk(
+            page.get_image(highres=False), provider.get_page_bbox(page.page_id).size
+        )
+        for provider_line in provider.page_lines.get(page.page_id, []):
+            for span in provider_line.spans:
+                if span.text.strip():
+                    ink.cover(span.polygon.bbox)
+        return [
+            block
+            for block in self.reread_block_candidates(document, page)
+            if ink.is_left_out(block.polygon.bbox)
+        ]
+
+    def repeats_neighbor(
+        self, block: Block, reading: TextLine, kept: list[tuple[Block, TextLine]]
+    ) -> bool:
+        """Whether a block around this one already gave the text of the reading.
+
+        The layout can put two frames around one text. Frames that overlap can
+        also hold different lines, so the readings decide and not the frames.
+        """
+        text = _letters_and_digits(reading)
+        return any(
+            text in _letters_and_digits(other_reading) and self.overlaps(block, other)
+            for other, other_reading in kept
+        )
+
+    def formula_blocks(
+        self, document: Document, page: PageGroup, common: set[str]
+    ) -> list[Block]:
+        return [
+            block
+            for block in self.reread_block_candidates(document, page)
+            if any(
                 has_formula_sign(self.layer_line_text(document, line), common)
                 for line in block.contained_blocks(document, [BlockTypes.Line])
             )
@@ -246,37 +310,54 @@ class OcrBuilder(BaseBuilder):
         counts for both. Blocks that overlap elsewhere on the page do not count.
         """
         return any(
-            block.polygon.intersection_area(other.polygon)
-            > self.block_mode_intersection_thresh
-            * min(block.polygon.area, other.polygon.area)
+            self.overlaps(block, other)
             for other in page.structure_blocks(document)
             if other.id != block.id
         )
 
-    def reread_formula_blocks(self, document: Document, provider: PdfProvider):
-        """Read again each block of a scan page whose layer looks like a formula.
+    def overlaps(self, block: Block, other: Block) -> bool:
+        return block.polygon.intersection_area(
+            other.polygon
+        ) > self.block_mode_intersection_thresh * min(
+            block.polygon.area, other.polygon.area
+        )
 
-        A text layer holds no formulas, so an outside OCR program leaves them
-        as garbage. A reading with a formula replaces the lines of its block.
+    def reread_blocks(self, document: Document, provider: PdfProvider):
+        """Read whole the blocks that the layer of a page leaves out or misreads.
+
+        A block whose text the layer leaves out takes any clean reading. On a
+        scan page a layer line can look like a formula: a text layer holds no
+        formulas, so an outside OCR program leaves them as garbage. Such a
+        block takes only a reading with a formula.
         """
         scan_pages = self.layer_scan_pages(document, provider)
-        if not scan_pages:
-            return
-        common = common_letters(
-            [
-                "".join(span.text for span in provider_line.spans)
-                for page_lines in provider.page_lines.values()
-                for provider_line in page_lines
-            ]
-        )
-        # The table processor reads the formula cells of these pages later.
-        for page in scan_pages:
-            page.common_letters = common
-        page_blocks = [
-            (page, blocks)
-            for page in scan_pages
-            if (blocks := self.formula_blocks(document, page, common))
-        ]
+        if scan_pages:
+            common = common_letters(
+                [
+                    "".join(span.text for span in provider_line.spans)
+                    for page_lines in provider.page_lines.values()
+                    for provider_line in page_lines
+                ]
+            )
+            # The table processor reads the formula cells of these pages later.
+            for page in scan_pages:
+                page.common_letters = common
+
+        page_blocks = []
+        left_out_ids = set()
+        for page in self.layer_pages(document):
+            blocks = self.left_out_blocks(document, page, provider)
+            left_out_ids.update(block.id for block in blocks)
+            if page.common_letters is not None:
+                blocks += [
+                    block
+                    for block in self.formula_blocks(
+                        document, page, page.common_letters
+                    )
+                    if block.id not in left_out_ids
+                ]
+            if blocks:
+                page_blocks.append((page, blocks))
         if not page_blocks:
             return
 
@@ -299,10 +380,24 @@ class OcrBuilder(BaseBuilder):
         for (page, blocks), image, result in zip(
             page_blocks, images, results, strict=True
         ):
-            for block, reading in zip(blocks, result.text_lines, strict=True):
-                if accept_formula_reading(reading):
-                    self.replace_block_lines(document, page, block, reading, image)
-                    block.text_extraction_method = "surya"
+            kept: list[tuple[Block, TextLine]] = []
+            # The largest block goes first, so a repeat inside it is dropped.
+            for block, reading in sorted(
+                zip(blocks, result.text_lines, strict=True),
+                key=lambda pair: pair[0].polygon.area,
+                reverse=True,
+            ):
+                if block.id not in left_out_ids:
+                    if not accept_formula_reading(reading):
+                        continue
+                elif not accept_block_reading(reading) or self.repeats_neighbor(
+                    block, reading, kept
+                ):
+                    continue
+                else:
+                    kept.append((block, reading))
+                self.replace_block_lines(document, page, block, reading, image)
+                block.text_extraction_method = "surya"
 
     def layer_reread_candidates(
         self, document: Document, page: PageGroup

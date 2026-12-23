@@ -534,7 +534,18 @@ of the repository holds each change with its diff.
   `marker/schema/groups/page.py`, `surya/common/load.py`,
   `surya/common/pretrained.py`, and `surya/settings.py`. Removed files:
   `surya/ocr_error/`.
+- The OCR builder reads whole the text blocks that the text layer of a page
+  leaves out, on scan pages and on other pages. A block is left out when at
+  least half of its ink lies outside the frames of the layer spans. A straight
+  run of 40 pixels at 96 DPI is a rule or a fill and no ink. The reading
+  replaces the lines of its block when it holds a letter or a digit, passes
+  the check of a line reading, and ends before the token limit. Of two frames
+  that overlap, the smaller one takes no reading that the larger one already
+  gave. The other blocks keep their layer. The formula blocks go to the model
+  in the same call (2026-12-23). Added file, under
+  src/raw2md_engine/: `marker/builders/layer_ink.py`. Changed file, under
+  src/raw2md_engine/: `marker/builders/ocr.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-22.
+Last change: 2026-12-23.
