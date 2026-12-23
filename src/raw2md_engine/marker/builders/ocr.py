@@ -51,6 +51,12 @@ FORMULA_MARKS = ("^", "_", "\\", chr(0xB0), chr(0xFFFD))
 RARE_LETTER_SHARE = 0.02
 _FILLED_MATH = re.compile(r"<math[^>]*>\s*(?!</math>)\S")
 _WORD_EDGES = regex.compile(r"^\W+|\W+$")
+_QUOTES = "\"'" + "".join(
+    map(chr, (0xAB, 0xBB, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E))
+)
+_WORD_BREAK = re.compile(rf"[\s()\[\]{_QUOTES}]+|(?<!\d)[.,:;]|[.,:;](?!\d)")
+# The glyphs that a printed rule at the side of a cell reads as.
+RULE_GLYPHS = "|" + chr(0x2502) + chr(0x00A6) + chr(0xFF5C)
 # Only a letter with case counts below. A script without case can write words
 # with no space and signs between them, and each of its lines would match.
 _CASED = r"[\p{Lu}\p{Ll}\p{Lt}]"
@@ -156,10 +162,40 @@ def accept_block_reading(reading: TextLine) -> bool:
     )
 
 
-def _letters_and_digits(reading: TextLine) -> str:
-    return "".join(
-        char.text.casefold() for char in reading.chars if char.text.isalnum()
+def accept_font_reading(reading: TextLine, layer_text: str) -> bool:
+    """A reading of a line or cell with a misread font may be a symbol alone.
+
+    The layer prints a character there, so a symbol is no icon. One symbol
+    stands for one glyph, or it would drop the rest of the layer text. A bar
+    is a rule of a table grid.
+    """
+    chars = [c.text for c in reading.chars if c.bbox_valid and c.text.strip()]
+    return (
+        not reading.cut
+        and (
+            any(char.isalnum() for char in chars)
+            or (
+                len(layer_text.strip()) == 1
+                and len(chars) == 1
+                and chars[0] not in RULE_GLYPHS
+                and unicodedata.category(chars[0])[0] == "S"
+            )
+        )
+        and accept_reread(reading.text)
     )
+
+
+def _words(reading: TextLine) -> str:
+    """The words of a reading between spaces, without case and punctuation.
+
+    A mark between two digits stays, so `12.5` is not `125`.
+    """
+    text = "".join(
+        char.text if char.bbox_valid else " " if char.text == "<br>" else ""
+        for char in reading.chars
+    )
+    words = _WORD_BREAK.split(text.casefold())
+    return f" {' '.join(filter(None, words))} "
 
 
 def accept_formula_reading(reading: TextLine) -> bool:
@@ -282,9 +318,9 @@ class OcrBuilder(BaseBuilder):
         The layout can put two frames around one text. Frames that overlap can
         also hold different lines, so the readings decide and not the frames.
         """
-        text = _letters_and_digits(reading)
+        text = _words(reading)
         return any(
-            text in _letters_and_digits(other_reading) and self.overlaps(block, other)
+            text in _words(other_reading) and self.overlaps(block, other)
             for other, other_reading in kept
         )
 
@@ -489,7 +525,9 @@ class OcrBuilder(BaseBuilder):
                 ):
                     # The layer of a scan page is garbage at the mark. Here the
                     # rest of the line is right, so a poor reading is a loss.
-                    if page.misread_fonts and not accept_block_reading(line_result):
+                    if page.misread_fonts and not accept_font_reading(
+                        line_result, self.layer_line_text(document, line)
+                    ):
                         continue
                     self.replace_layer_line(document, page, line, line_result, image)
 

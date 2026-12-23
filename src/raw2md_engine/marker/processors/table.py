@@ -6,7 +6,8 @@ from typing import Annotated
 from PIL import Image
 
 from raw2md_engine.marker.builders.ocr import (
-    accept_block_reading,
+    RULE_GLYPHS,
+    accept_font_reading,
     accept_formula_reading,
     has_formula_sign,
 )
@@ -39,9 +40,7 @@ from raw2md_engine.surya.table_rec.table_transformer import TableTransformerPred
 
 logger = get_logger()
 
-# The glyphs that a printed rule at the side of a cell reads as.
-_RULE_GLYPHS = "|" + chr(0x2502) + chr(0x00A6) + chr(0xFF5C)
-_EDGE_RULES = re.compile(f"^[\\s{_RULE_GLYPHS}]+|[\\s{_RULE_GLYPHS}]+$")
+_EDGE_RULES = re.compile(f"^[\\s{RULE_GLYPHS}]+|[\\s{RULE_GLYPHS}]+$")
 # Bars glued to a lettered value on both sides: an absolute value whose math
 # tags the recognition step already dropped, not two rules.
 _ABSOLUTE_VALUE = re.compile(r"^\|(?=\S)[^|]*[^\W\d_][^|]*(?<=\S)\|$")
@@ -610,8 +609,11 @@ class TableProcessor(BaseProcessor):
             for table, data in zip(tables, table_data, strict=True)
             # Only a scan table has formula cells, and no scan has misread fonts.
             for cells, accept in (
-                (self.formula_cells(table, data), accept_formula_reading),
-                (self.misread_font_cells(table, data), accept_block_reading),
+                (
+                    self.formula_cells(table, data),
+                    lambda reading, _: accept_formula_reading(reading),
+                ),
+                (self.misread_font_cells(table, data), accept_font_reading),
             )
             if cells
         ]
@@ -630,7 +632,7 @@ class TableProcessor(BaseProcessor):
             (cell, [line["text"] for line in self.reading_lines(reading.text)])
             for (_, cells, accept), result in zip(table_cells, results, strict=True)
             for cell, reading in zip(cells, result.text_lines, strict=True)
-            if accept(reading)
+            if accept(reading, "".join(line["text"] for line in cell.text_lines))
         ]
 
     @staticmethod

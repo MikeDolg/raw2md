@@ -98,6 +98,13 @@ def test_rule_alone_is_not_left_out(layer_ink: types.ModuleType) -> None:
     assert not layer_ink.LayerInk(image, (400.0, 200.0)).is_left_out(_BLOCK)
 
 
+def test_thick_bar_alone_is_not_left_out(layer_ink: types.ModuleType) -> None:
+    image = _page()
+    ImageDraw.Draw(image).rectangle((100, 50, 260, 69), fill="black")
+
+    assert not layer_ink.LayerInk(image, (400.0, 200.0)).is_left_out(_BLOCK)
+
+
 def test_light_print_on_a_dark_fill_counts(layer_ink: types.ModuleType) -> None:
     image = _page("#203040")
     _words(image, 50, 350, fill="white")

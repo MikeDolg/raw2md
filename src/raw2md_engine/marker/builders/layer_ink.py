@@ -22,7 +22,8 @@ LEFT_OUT_SHARE = 0.5
 SPAN_MARGIN = 2
 # A straight run of ink this long, in pixels at 96 DPI, is a rule or a fill
 # and no part of a letter: an underline must not outweigh its heading.
-RULE_LENGTH = 40
+# The length is odd: an even kernel shifts the opened mask by a pixel.
+RULE_LENGTH = 41
 
 Box = list[float]
 

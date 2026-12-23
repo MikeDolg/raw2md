@@ -377,3 +377,29 @@ def test_cells_without_a_misread_font_go_nowhere(
 ) -> None:
     model = _run_symbols(_symbol_table(engine), "", **data)
     assert model.polygons == []
+
+
+@pytest.mark.parametrize(
+    ("layer", "reading", "text"),
+    [
+        ("a", chr(0x2264), chr(0x2264)),
+        ("a, deg", chr(0x2264), "a, deg"),
+        # A bar reads as a rule of the grid and leaves no text.
+        ("a", "|", "a"),
+        ("a", chr(0x2502), "a"),
+        ("a", "**" + chr(0x2502) + "**", "a"),
+        ("a", "+\n" + chr(0x2212), "a"),
+    ],
+    ids=["one-glyph", "more-text", "bar", "box-bar", "bold-bar", "two-symbols"],
+)
+def test_symbol_alone_in_the_cell_of_a_misread_font(
+    engine: Loader, layer: str, reading: str, text: str
+) -> None:
+    table = _symbol_table(engine)
+    line = table.cells[1].text_lines[0]
+    line["text"] = layer
+    line["chars"] = [{"char": char, "font": _SYMBOL} for char in layer]
+
+    _run_symbols(table, reading)
+
+    assert table.texts()[1] == [text]

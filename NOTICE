@@ -537,12 +537,12 @@ of the repository holds each change with its diff.
 - The OCR builder reads whole the text blocks that the text layer of a page
   leaves out, on scan pages and on other pages. A block is left out when at
   least half of its ink lies outside the frames of the layer spans. A straight
-  run of 40 pixels at 96 DPI is a rule or a fill and no ink. The reading
+  run of 41 pixels at 96 DPI is a rule or a fill and no ink. The reading
   replaces the lines of its block when it holds a letter or a digit, passes
   the check of a line reading, and ends before the token limit. Of two frames
-  that overlap, the smaller one takes no reading that the larger one already
-  gave. The other blocks keep their layer. The formula blocks go to the model
-  in the same call (2026-12-23). Added file, under
+  that overlap, the smaller one takes no reading whose whole words the larger
+  one already gave. The other blocks keep their layer. The formula blocks go
+  to the model in the same call (2026-12-23). Added file, under
   src/raw2md_engine/: `marker/builders/layer_ink.py`. Changed file, under
   src/raw2md_engine/: `marker/builders/ocr.py`.
 - The line builder judges a font without a line of its own, such as a symbol
@@ -553,8 +553,9 @@ of the repository holds each change with its diff.
   page carries the misread fonts and keeps its layer. The OCR builder reads
   only its lines with a character of such a font, and the table processor
   only the cells with one. The reading replaces the line or the cell on the
-  terms of a block that the layer leaves out. The table text keeps the font of
-  each character. The comparison of two texts takes the LaTeX name of a Greek
+  terms of a block that the layer leaves out, but one symbol alone counts
+  as well when the layer holds one character there. The table text keeps the
+  font of each character. The comparison of two texts takes the LaTeX name of a Greek
   letter as this letter (2026-12-23). Changed files, under
   src/raw2md_engine/: `marker/builders/layer_fonts.py`,
   `marker/builders/line.py`, `marker/builders/ocr.py`,

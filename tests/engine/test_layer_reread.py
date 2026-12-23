@@ -1004,3 +1004,72 @@ def test_cut_reading_keeps_the_line_of_a_misread_font(engine: Loader) -> None:
     builder.run({160: _ALPHA}, set(), cut=True)
 
     assert _block_text(builder, page) == "A clean invented line\na\n"
+
+
+@pytest.mark.parametrize(
+    ("reading", "other", "repeat"),
+    [
+        ("12.5", "125", False),
+        ("12", "3120", False),
+        ("-5", "5", False),
+        ("in Internet", "Look in internet.", True),
+        ("<b>Total</b>", "The total<br>sum", True),
+        ("25 kg", "Scale:25 kg", True),
+        ("Stop", "The label says \u201cStop\u201d.", True),
+    ],
+)
+def test_repeat_of_a_neighbor_needs_the_same_words(
+    engine: Loader, reading: str, other: str, repeat: bool
+) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    small = builder.block(page, "Text", (40.0, 100.0, 300.0, 120.0))
+    large = builder.block(page, "Text", (40.0, 100.0, 560.0, 140.0))
+    recognition = engine("surya.recognition")
+
+    def read(text: str) -> Any:
+        polygon = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        return (
+            engine("surya.recognition.xiaomi")
+            .to_tag_stream(
+                [
+                    recognition.OCRResult(
+                        text_lines=[
+                            recognition.TextLine(text=text, polygon=polygon, chars=[])
+                        ],
+                        image_bbox=[0, 0, 1, 1],
+                    )
+                ],
+                "Text Recognition:",
+            )[0]
+            .text_lines[0]
+        )
+
+    ocr_builder = engine("marker.builders.ocr").OcrBuilder(recognition_model=None)
+
+    kept = [(large, read(other))]
+    assert ocr_builder.repeats_neighbor(small, read(reading), kept) is repeat
+
+
+@pytest.mark.parametrize("reading", ["\u2264", "\u00d7"], ids=["math", "times"])
+def test_sign_alone_replaces_the_line_of_a_misread_font(
+    engine: Loader, reading: str
+) -> None:
+    builder = _Builder(engine)
+    page = _page_with_symbols(builder)
+
+    builder.run({160: reading}, set())
+
+    assert _block_text(builder, page) == f"A clean invented line\n{reading}\n"
+
+
+def test_symbol_alone_keeps_a_longer_line_of_a_misread_font(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    block = builder.block(page, "Text", (40.0, 100.0, 560.0, 700.0))
+    builder.line(page, block, 160, "a, deg", font=_SYMBOL)
+    page.misread_fonts = {_SYMBOL}
+
+    builder.run({160: chr(0x2264)}, set())
+
+    assert _block_text(builder, page) == "a, deg\n"
