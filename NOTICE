@@ -560,6 +560,14 @@ of the repository holds each change with its diff.
   `marker/builders/line.py`, `marker/builders/ocr.py`,
   `marker/processors/table.py`, `marker/schema/groups/page.py`, and
   `pdftext/tables.py`.
+- The line builder checks the text layer of each scan page that would keep
+  it. The recognition model reads three lines of the page, and another line
+  for an empty reading. The lines with 15 letters or more in words go first,
+  then the lines with four letters or digits. A line in a formula, a table,
+  or a picture is not read. The page goes to OCR when the median similarity
+  is below 0.8, or when no line gives a score. A document read without OCR
+  is not checked (2026-12-23). Changed files, under src/raw2md_engine/:
+  `marker/builders/layer_fonts.py` and `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

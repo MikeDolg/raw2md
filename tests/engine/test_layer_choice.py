@@ -176,20 +176,48 @@ def test_table_alone_is_not_judged(engine: Loader) -> None:
     assert document.reader.calls == []
 
 
-def test_scan_page_is_not_checked(engine: Loader) -> None:
+def test_each_scan_page_is_judged_alone(engine: Loader) -> None:
     document = _Document(engine)
-    document.page((_shift(_PRINTED), _BROKEN), scan=True)
+    document.page((_PRINTED, _SOUND), scan=True)
+    document.page((_shift(_PRINTED), _SOUND), scan=True)
+    document.page((_PRINTED, _SOUND), scan=True)
 
-    assert document.methods() == ["pdftext"]
-    assert document.reader.calls == []
+    assert document.methods() == ["pdftext", "surya", "pdftext"]
+    assert document.detector.pages == 1
 
 
 def test_broken_font_of_a_document_leaves_its_scan_pages(engine: Loader) -> None:
     document = _Document(engine)
     document.page((_shift(_PRINTED), _BROKEN))
-    document.page((_shift(_PRINTED), _BROKEN), scan=True)
+    document.page((_PRINTED, _BROKEN), scan=True)
 
     assert document.methods() == ["surya", "pdftext"]
+
+
+def test_scan_page_without_a_line_to_judge_goes_to_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page(("7 .", _SOUND), scan=True)
+    document.page((_PRINTED, _SOUND), block="Picture", scan=True)
+
+    assert document.methods() == ["surya", "surya"]
+    assert document.reader.calls == []
+
+
+def test_scan_page_that_goes_to_ocr_anyway_is_not_read(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 4, step=2.0, scan=True)
+    document.page(scan=True)
+
+    assert document.methods() == ["surya", "surya"]
+    assert document.reader.calls == []
+
+
+def test_scan_page_is_not_read_without_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _SOUND), scan=True)
+
+    assert document.methods(disable_ocr=True) == ["pdftext"]
+    assert document.reader.calls == []
 
 
 def test_page_without_a_layer_goes_to_ocr(engine: Loader) -> None:
@@ -333,17 +361,22 @@ def test_letters_of_a_header_or_a_footer_are_not_read(
     assert _misread(document) == [set()]
 
 
-def test_letters_of_a_scan_page_and_of_a_page_for_ocr_need_no_verdict(
-    engine: Loader,
-) -> None:
+def test_letters_of_a_page_for_ocr_need_no_verdict(engine: Loader) -> None:
     mixed = [("The invented pump", _SOUND), ("x", _SYMBOL)]
     document = _Document(engine)
-    document.page(mixed, scan=True)
     document.page(*[mixed] * 4, step=2.0)
 
-    assert document.methods() == ["pdftext", "surya"]
+    assert document.methods() == ["surya"]
     assert document.reader.calls == []
-    assert _misread(document) == [set(), set()]
+    assert _misread(document) == [set()]
+
+
+def test_letters_of_a_scan_page_need_no_verdict(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page([(_PRINTED, _SOUND), ("x", _SYMBOL)], scan=True)
+
+    assert document.methods() == ["pdftext"]
+    assert _misread(document) == [set()]
 
 
 def test_disabled_ocr_marks_no_font(engine: Loader) -> None:

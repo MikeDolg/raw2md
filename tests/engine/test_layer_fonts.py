@@ -83,6 +83,12 @@ class _Page:
         lines: list[Any] = module.mixed_lines(self.page, self.lines, set(fonts))
         return lines
 
+    def of_scan(self) -> list[str]:
+        module = self.engine("marker.builders.layer_fonts")
+        lines: list[Any] = module.scan_page_lines(self.page, self.lines)
+        assert all((line.page_id, line.font) == (7, "") for line in lines)
+        return [line.text for line in lines]
+
     def in_output(self) -> set[str]:
         module = self.engine("marker.builders.layer_fonts")
         fonts: set[str] = module.fonts_of_output(self.page, self.lines)
@@ -306,7 +312,7 @@ def test_empty_readings_alone_reject_nothing(fonts: types.ModuleType) -> None:
 
     scores = fonts.score_fonts(lines, reader)
 
-    assert sum(len(call) for call in reader.calls) == fonts.MAX_READS_PER_FONT
+    assert sum(len(call) for call in reader.calls) == fonts.MAX_READS
     assert scores == {_FONT: []}
     assert fonts.broken_pages(lines, scores, {}) == set()
 
@@ -448,3 +454,74 @@ def test_line_with_letters_of_two_fonts_is_read_once(fonts: types.ModuleType) ->
     lines = [_mixed(fonts, 0, *spans, font=font) for font in (_SYMBOL, "Other")]
     # One reading serves both fonts: a second one would end the iterator.
     assert fonts.misread_fonts(lines, _reads(_ALPHA + "k")) == {_SYMBOL}
+
+
+def _row(index: int) -> tuple[float, float, float, float]:
+    return (40.0, 100.0 + 30 * index, 400.0, 118.0 + 30 * index)
+
+
+def test_long_lines_of_a_scan_page_go_before_short_ones(engine: Loader) -> None:
+    page = _Page(engine)
+    texts = ["Fig. 14", f"{_TEXT} one", "7 .", f"{_TEXT} two", "1903", f"{_TEXT} six"]
+    for index, text in enumerate(texts):
+        page.line((text, _FONT), box=_row(index))
+
+    assert page.of_scan() == [
+        f"{_TEXT} two",
+        f"{_TEXT} one",
+        f"{_TEXT} six",
+        "1903",
+        "Fig. 14",
+    ]
+
+
+def test_line_of_two_fonts_judges_a_scan_page(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line((_TEXT, _FONT), (" daily", "Other"))
+    assert page.of_scan() == [f"{_TEXT} daily"]
+
+
+@pytest.mark.parametrize(
+    ("name", "count"),
+    [("Text", 1), ("PageHeader", 1), ("Equation", 0), ("Picture", 0), ("Table", 0)],
+)
+def test_block_of_a_line_of_a_scan_page(engine: Loader, name: str, count: int) -> None:
+    page = _Page(engine)
+    page.block(name, (0.0, 50.0, 600.0, 300.0))
+    page.line((_TEXT, _FONT))
+    assert len(page.of_scan()) == count
+
+
+def test_each_page_has_its_own_scores(fonts: types.ModuleType) -> None:
+    lines = {
+        3: [_line(fonts, 3, _TEXT) for _ in range(5)],
+        4: [_line(fonts, 4, _shift(_TEXT))],
+        5: [_line(fonts, 5, _TEXT)],
+        6: [],
+    }
+
+    scores = fonts.score_lines(lines, _Reader(blank=(5,)))
+
+    assert scores[3] == [1.0, 1.0, 1.0]
+    assert [page for page, own in scores.items() if fonts.is_misrecognized(own)] == [
+        4,
+        5,
+        6,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scores", "misrecognized"),
+    [
+        ([], True),
+        ([0.79], True),
+        ([0.8], False),
+        ([0.2, 1.0], False),
+        ([0.5, 0.7, 1.0], True),
+        ([0.1, 0.9, 1.0], False),
+    ],
+)
+def test_verdict_of_a_scan_page(
+    fonts: types.ModuleType, scores: list[float], misrecognized: bool
+) -> None:
+    assert fonts.is_misrecognized(scores) is misrecognized

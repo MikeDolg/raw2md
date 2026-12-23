@@ -13,9 +13,12 @@ from raw2md_engine.marker.builders.layer_fonts import (
     broken_pages,
     fonts_in_tables,
     fonts_of_output,
+    is_misrecognized,
     misread_fonts,
     mixed_lines,
+    scan_page_lines,
     score_fonts,
+    score_lines,
     usable_lines,
 )
 from raw2md_engine.marker.providers import ProviderOutput, ProviderPageLines
@@ -175,6 +178,15 @@ class LineBuilder(BaseBuilder):
             layout_good.append(provider_lines_good)
 
         if not self.disable_ocr:
+            misrecognized = self.misrecognized_scan_pages(
+                document,
+                provider,
+                [page for page, good in zip(document.pages, layout_good) if good],
+            )
+            layout_good = [
+                good and page.page_id not in misrecognized
+                for page, good in zip(document.pages, layout_good)
+            ]
             self.mark_misread_fonts(
                 document,
                 provider,
@@ -252,9 +264,9 @@ class LineBuilder(BaseBuilder):
     ) -> tuple[set[int], set[str]]:
         """The pages whose layer has a font with wrong characters.
 
-        A scan page is not checked: its layer holds OCR errors, so a sound font
-        can score nearly as low as a broken one. The second value holds the
-        fonts that got a verdict.
+        A scan page is not checked here: its layer holds OCR errors, so a sound
+        font can score nearly as low as a broken one. The second value holds
+        the fonts that got a verdict.
         """
         lines: list[LayerLine] = []
         table_fonts: dict[int, set[str]] = {}
@@ -267,6 +279,23 @@ class LineBuilder(BaseBuilder):
         scores = score_fonts(lines, partial(self.read_layer_lines, document))
         judged = {font for font, values in scores.items() if values}
         return broken_pages(lines, scores, table_fonts), judged
+
+    def misrecognized_scan_pages(
+        self, document: Document, provider: PdfProvider, layer_pages: list[PageGroup]
+    ) -> set[int]:
+        """The scan pages whose layer another OCR program filled with errors.
+
+        Only a page that would keep its layer is read.
+        """
+        lines = {
+            page.page_id: scan_page_lines(
+                page, provider.page_lines.get(page.page_id, [])
+            )
+            for page in layer_pages
+            if page.page_id in provider.scan_pages
+        }
+        scores = score_lines(lines, partial(self.read_layer_lines, document))
+        return {page_id for page_id, own in scores.items() if is_misrecognized(own)}
 
     def mark_misread_fonts(
         self,

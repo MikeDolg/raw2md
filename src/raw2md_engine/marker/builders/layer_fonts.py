@@ -8,6 +8,9 @@ module holds the choice of the lines and the verdict; the caller reads them.
 A symbol font has no line of its own: its letters stand inside the lines of
 other fonts. Such a font is judged by these letters alone, and the verdict
 names a font, not a page: the other letters of the line are right.
+
+The layer of a scan page comes from another OCR program, and its errors do
+not follow the fonts. Such a page is judged alone, by a few of its lines.
 """
 
 import re
@@ -18,6 +21,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import zip_longest
 from statistics import median_high
+from typing import TypeVar
 
 from raw2md_engine.marker.builders.ocr import (
     REREAD_EXCLUDED_BLOCKS,
@@ -36,12 +40,19 @@ MAX_LENGTH = 110
 MIN_ASPECT = 2.0
 # The largest share of a line that another line of the page may cover.
 MAX_COVERED = 0.1
-LINES_PER_FONT = 3
-# An empty reading takes another line of the font, up to this many lines.
-MAX_READS_PER_FONT = 9
+# The number of lines that give the verdict on a font or on a scan page.
+SCORED_LINES = 3
+# An empty reading takes another line, up to this many lines for a verdict.
+MAX_READS = 9
 # A sound font of a digital PDF scores 1.0 (165 fonts) and a broken one at most
 # 0.45. A font of a scan layer, which holds OCR errors, falls as low as 0.65.
 BROKEN_BELOW = 0.6
+# The layer of a readable scan page scored 0.89 or more, and a layer with
+# errors in most words 0.78 at most.
+MISRECOGNIZED_BELOW = 0.8
+# The letters and digits of a line that can judge a scan page when the page
+# has no longer line, such as a title page or a drawing with a caption.
+MIN_CHARACTERS = 4
 # Enough for the reading of a line of the largest length.
 READ_TOKENS = 128
 # Blocks whose lines no reading judges, but whose text the output shows.
@@ -55,6 +66,8 @@ MISREAD_BELOW = 0.5
 # Blocks whose layer text the output does not take: a page header, a footer,
 # and a formula, which the recognition model reads anyway.
 UNUSED_BLOCKS = (BlockTypes.PageHeader, BlockTypes.PageFooter, BlockTypes.Equation)
+
+Key = TypeVar("Key", str, int)
 
 _WORD = re.compile(r"[^\W\d_]{3,}")
 _LATEX_COMMAND = re.compile(r"\\([A-Za-z]+)")
@@ -80,7 +93,10 @@ LATIN_LOOKALIKES = {
 
 @dataclass(frozen=True)
 class LayerLine:
-    """A layer line in one font; `bbox` is in the units of the page."""
+    """A layer line in one font; `bbox` is in the units of the page.
+
+    `font` is empty when the line judges its page and not a font.
+    """
 
     page_id: int
     font: str
@@ -120,7 +136,7 @@ def usable_lines(
     for provider_line in _readable_lines(page, provider_lines, REREAD_EXCLUDED_BLOCKS):
         fonts = {span.font for span in provider_line.spans if span.text.strip()}
         text = _line_text(provider_line)
-        if len(fonts) == 1 and sum(map(len, _WORD.findall(text))) >= MIN_LETTERS:
+        if len(fonts) == 1 and _has_words(text):
             usable.append(
                 LayerLine(
                     page.page_id,
@@ -130,6 +146,30 @@ def usable_lines(
                 )
             )
     return usable
+
+
+def scan_page_lines(
+    page: PageGroup, provider_lines: list[ProviderOutput]
+) -> list[LayerLine]:
+    """The lines that judge the layer of a scan page, in the order of reading.
+
+    The lines with enough letters in words go first, and the short lines stand
+    in for them. Each group is spread over the page. A line of a formula gives
+    no verdict: its reading in LaTeX does not follow the order of the layer.
+    """
+    long, short = [], []
+    for provider_line in _readable_lines(
+        page, provider_lines, (*REREAD_EXCLUDED_BLOCKS, BlockTypes.Equation)
+    ):
+        text = _line_text(provider_line)
+        line = LayerLine(page.page_id, "", text, tuple(provider_line.line.polygon.bbox))
+        if _has_words(text):
+            long.append(line)
+        elif sum(char.isalnum() for char in text) >= MIN_CHARACTERS:
+            short.append(line)
+    return [
+        lines[index] for lines in (long, short) for index in spread_order(len(lines))
+    ]
 
 
 def mixed_lines(
@@ -174,6 +214,10 @@ def _boxes_of(
 
 def _line_text(provider_line: ProviderOutput) -> str:
     return "".join(span.text for span in provider_line.spans).strip()
+
+
+def _has_words(text: str) -> bool:
+    return sum(map(len, _WORD.findall(text))) >= MIN_LETTERS
 
 
 def _letter_fonts(provider_line: ProviderOutput) -> set[str]:
@@ -296,31 +340,39 @@ def similarity(layer: str, reading: str) -> float | None:
 def score_fonts(
     lines: Iterable[LayerLine], read: Callable[[list[LayerLine]], list[str]]
 ) -> dict[str, list[float]]:
-    """The similarities of the lines read for each font.
-
-    `read` returns one reading for each line. An empty reading says nothing
-    about the layer, so another line of the font takes its place.
-    """
+    """The similarities of the lines read for each font."""
     by_font: dict[str, list[LayerLine]] = defaultdict(list)
     for line in lines:
         by_font[line.font].append(line)
-    queues = {
-        font: sample_order(font_lines)[:MAX_READS_PER_FONT]
-        for font, font_lines in by_font.items()
-    }
-    scores: dict[str, list[float]] = {font: [] for font in queues}
+    return score_lines(
+        {font: sample_order(font_lines) for font, font_lines in by_font.items()}, read
+    )
+
+
+def score_lines(
+    lines: Mapping[Key, list[LayerLine]],
+    read: Callable[[list[LayerLine]], list[str]],
+) -> dict[Key, list[float]]:
+    """The similarities of the first lines of each font or page.
+
+    `read` returns one reading for each line. An empty reading says nothing
+    about the layer, so the next line takes its place.
+    """
+    queues = {key: queue[:MAX_READS] for key, queue in lines.items()}
+    scores: dict[Key, list[float]] = {key: [] for key in queues}
     while True:
         batch = []
-        for font, queue in queues.items():
-            missing = LINES_PER_FONT - len(scores[font])
-            batch.extend(queue[:missing])
+        for key, queue in queues.items():
+            missing = SCORED_LINES - len(scores[key])
+            batch.extend((key, line) for line in queue[:missing])
             del queue[:missing]
         if not batch:
             return scores
-        for line, reading in zip(batch, read(batch), strict=True):
+        readings = read([line for _, line in batch])
+        for (key, line), reading in zip(batch, readings, strict=True):
             score = similarity(line.text, reading)
             if score is not None:
-                scores[line.font].append(score)
+                scores[key].append(score)
 
 
 def is_broken(scores: list[float]) -> bool:
@@ -330,6 +382,14 @@ def is_broken(scores: list[float]) -> bool:
     not reject a font. A font without a score passes.
     """
     return bool(scores) and median_high(scores) < BROKEN_BELOW
+
+
+def is_misrecognized(scores: list[float]) -> bool:
+    """Whether the layer of a scan page is too far from the readings.
+
+    A page without a score fails: nothing shows that its layer is right.
+    """
+    return not scores or median_high(scores) < MISRECOGNIZED_BELOW
 
 
 def broken_pages(
