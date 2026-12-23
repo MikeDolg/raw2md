@@ -1,8 +1,9 @@
-"""The re-read of the formula cells of a scan table that keeps its text layer.
+"""The re-read of the cells of a table that keeps its text layer.
 
-The table stays on the grid and the values of its layer. Only a cell whose
-layer looks like a formula goes to the recognition model, and the reading
-replaces the cell only when it holds a formula.
+The table stays on the grid and the values of its layer. In a scan table only
+a cell whose layer looks like a formula goes to the recognition model, and the
+reading replaces the cell only when it holds a formula. In any other table
+only a cell with a font of wrong letters goes there.
 """
 
 from __future__ import annotations
@@ -101,10 +102,11 @@ class _Table:
             "table_image": self.image,
             "ocr_block": False,
             "common_letters": _COMMON,
+            "misread_fonts": set(),
             **data,
         }
         tables = [SimpleNamespace(cells=self.cells)]
-        readings = processor.reread_formula_cells(tables, [table_data])
+        readings = processor.reread_cells(tables, [table_data])
         processor.finalize_cells(tables, [set()], readings)
         self.cells = tables[0].cells
         return model
@@ -308,3 +310,70 @@ def test_the_rule_covers_the_tables_of_a_page_with_common_letters(
         ["S=VT"],
         ["S = VT"],
     ]
+
+
+_SYMBOL = "Invented-Symbol"
+
+
+def _symbol_table(engine: Loader) -> _Table:
+    """A table whose second cell gives a Greek letter as a Latin one."""
+    table = _Table(engine, ["Angle", "a, deg", "12,5", "0,85"])
+    for cell in table.cells:
+        for line in cell.text_lines:
+            line["chars"] = [
+                {"char": char, "font": _SYMBOL if char == "a" else "Invented"}
+                for char in line["text"]
+            ]
+    return table
+
+
+def _run_symbols(table: _Table, reading: str, **data: Any) -> _Model:
+    fonts = {"common_letters": None, "misread_fonts": {_SYMBOL}}
+    return table.run([reading], **{**fonts, **data})
+
+
+@pytest.mark.parametrize(
+    ("reading", "text"),
+    [
+        (chr(0x03B1) + ", deg", chr(0x03B1) + ", deg"),
+        ("\\(\\alpha_{0}\\), deg", "<math>\\alpha_{0}</math>, deg"),
+    ],
+    ids=["no-formula", "formula"],
+)
+def test_only_the_cell_of_a_misread_font_is_read(
+    engine: Loader, reading: str, text: str
+) -> None:
+    table = _symbol_table(engine)
+
+    model = _run_symbols(table, reading)
+
+    assert [len(polygons) for polygons in model.polygons] == [1]
+    assert table.texts() == [["Angle"], [text], ["12,5"], ["0,85"]]
+
+
+@pytest.mark.parametrize("reading", ["", "...", "^ again"])
+def test_refused_reading_keeps_the_cell_of_a_misread_font(
+    engine: Loader, reading: str
+) -> None:
+    table = _symbol_table(engine)
+
+    _run_symbols(table, reading)
+
+    assert table.texts()[1] == ["a, deg"]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"misread_fonts": set()},
+        {"misread_fonts": {"Another"}},
+        {"ocr_block": True},
+        {"config": {"disable_ocr": True}},
+    ],
+    ids=["sound-fonts", "font-of-other-pages", "read-by-the-model", "ocr-disabled"],
+)
+def test_cells_without_a_misread_font_go_nowhere(
+    engine: Loader, data: dict[str, Any]
+) -> None:
+    model = _run_symbols(_symbol_table(engine), "", **data)
+    assert model.polygons == []

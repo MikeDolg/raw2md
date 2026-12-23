@@ -109,3 +109,42 @@ def test_gap_threshold_measures_the_gap_along_the_line(engine: Loader) -> None:
     page = _page(engine, [9.0] * 150)
     threshold = tables.get_dynamic_gap_thresh(page, _IMAGE_SIZE)
     assert threshold == pytest.approx(9.0 / 600)
+
+
+def test_a_character_of_a_cell_keeps_its_font(engine: Loader, tmp_path: Path) -> None:
+    path = tmp_path / "fonts.pdf"
+    pdf = FPDF(unit="pt", format="A4")
+    pdf.add_page()
+    pdf.set_font("helvetica", size=_FONT_SIZE)
+    pdf.text(100, 100, "Angle")
+    pdf.set_font("times", size=_FONT_SIZE)
+    pdf.text(100 + pdf.get_string_width("Angle  "), 100, "k")
+    pdf.output(str(path))
+
+    lines = engine("pdftext.extraction").table_output(
+        str(path),
+        [{"tables": [[0, 0, *_IMAGE_SIZE]], "img_size": _IMAGE_SIZE}],
+    )[0][0]
+
+    fonts = {
+        char["char"]: char["font"]
+        for line in lines
+        for char in line["chars"]
+        if char["char"].strip()
+    }
+    assert fonts == dict.fromkeys("Angle", "Helvetica") | {"k": "Times-Roman"}
+
+
+def test_pieces_of_a_run_keep_their_characters(engine: Loader) -> None:
+    chars = [
+        {"char": char, "bbox": [10 * i, 0, 10 * i + 8, 10], "font": "Invented"}
+        for i, char in enumerate("12 34")
+    ]
+    split = engine("marker.processors.table").TableProcessor.split_text_line_at_cells
+
+    pieces = split(
+        {"text": "12 34", "bbox": [0, 0, 48, 10], "chars": chars},
+        [[0, 0, 25, 10], [25, 0, 50, 10]],
+    )
+
+    assert [piece["chars"] for piece in pieces] == [chars[:2], chars[3:]]

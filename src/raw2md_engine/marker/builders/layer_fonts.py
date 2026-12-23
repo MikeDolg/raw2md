@@ -5,13 +5,14 @@ the layer holds garbage. The recognition model reads a few lines of each font,
 and the letters and digits of the reading are compared with the layer. The
 module holds the choice of the lines and the verdict; the caller reads them.
 
-A font without a usable line, such as a symbol font, is not checked, and
-nothing here tells that its characters are wrong.
+A symbol font has no line of its own: its letters stand inside the lines of
+other fonts. Such a font is judged by these letters alone, and the verdict
+names a font, not a page: the other letters of the line are right.
 """
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -45,9 +46,18 @@ BROKEN_BELOW = 0.6
 READ_TOKENS = 128
 # Blocks whose lines no reading judges, but whose text the output shows.
 TABLE_BLOCKS = (BlockTypes.Table, BlockTypes.Form, BlockTypes.TableOfContents)
+# A font without a usable line is judged by the letters of this many lines.
+MIXED_LINES_PER_FONT = 5
+# The share of its letters that the readings hold. The fonts with wrong letters
+# scored 0.0 to 0.43. A sound font fell to 0.5 at most: a reading puts an index
+# or a fraction in another order than the layer.
+MISREAD_BELOW = 0.5
+# Blocks whose layer text the output does not take: a page header, a footer,
+# and a formula, which the recognition model reads anyway.
+UNUSED_BLOCKS = (BlockTypes.PageHeader, BlockTypes.PageFooter, BlockTypes.Equation)
 
 _WORD = re.compile(r"[^\W\d_]{3,}")
-_LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
+_LATEX_COMMAND = re.compile(r"\\([A-Za-z]+)")
 # Lowercase Cyrillic letters that print as a Latin letter. A layer and a
 # reading may each pick either of the two.
 LATIN_LOOKALIKES = {
@@ -78,6 +88,25 @@ class LayerLine:
     bbox: tuple[float, float, float, float]
 
 
+@dataclass(frozen=True)
+class MixedLine(LayerLine):
+    """A layer line that holds letters of `font` among the text of other fonts.
+
+    `spans` gives the font and the text of each part of the line.
+    """
+
+    spans: tuple[tuple[str, str], ...]
+
+    @property
+    def letters(self) -> int:
+        return sum(
+            char.isalpha()
+            for font, text in self.spans
+            if font == self.font
+            for char in text
+        )
+
+
 def usable_lines(
     page: PageGroup, provider_lines: list[ProviderOutput]
 ) -> list[LayerLine]:
@@ -87,30 +116,90 @@ def usable_lines(
     under a picture or across the visible lines, so a line inside a picture is
     out, and so is a line that another line covers in part.
     """
-    blocks = [page.get_block(block_id) for block_id in page.structure or []]
-    excluded = [
-        block.polygon.bbox
-        for block in blocks
-        if block.block_type in REREAD_EXCLUDED_BLOCKS
-    ]
-    boxes = [provider_line.line.polygon.bbox for provider_line in provider_lines]
     usable = []
-    for index, provider_line in enumerate(provider_lines):
+    for provider_line in _readable_lines(page, provider_lines, REREAD_EXCLUDED_BLOCKS):
         fonts = {span.font for span in provider_line.spans if span.text.strip()}
-        text = "".join(span.text for span in provider_line.spans).strip()
-        polygon = provider_line.line.polygon
-        if (
-            len(fonts) == 1
-            and len(text) <= MAX_LENGTH
-            and sum(map(len, _WORD.findall(text))) >= MIN_LETTERS
-            and polygon.width > MIN_ASPECT * polygon.height
-            and not bbox_center_in_blocks(polygon.bbox, excluded)
-            and not _is_covered(index, boxes)
-        ):
+        text = _line_text(provider_line)
+        if len(fonts) == 1 and sum(map(len, _WORD.findall(text))) >= MIN_LETTERS:
             usable.append(
-                LayerLine(page.page_id, fonts.pop(), text, tuple(polygon.bbox))
+                LayerLine(
+                    page.page_id,
+                    fonts.pop(),
+                    text,
+                    tuple(provider_line.line.polygon.bbox),
+                )
             )
     return usable
+
+
+def mixed_lines(
+    page: PageGroup, provider_lines: list[ProviderOutput], fonts: set[str]
+) -> list[MixedLine]:
+    """The lines of a page that hold letters of these fonts, one for each font."""
+    mixed = []
+    for provider_line in _readable_lines(
+        page, provider_lines, REREAD_EXCLUDED_BLOCKS + UNUSED_BLOCKS
+    ):
+        spans = tuple((span.font, span.text) for span in provider_line.spans)
+        mixed.extend(
+            MixedLine(
+                page.page_id,
+                font,
+                _line_text(provider_line),
+                tuple(provider_line.line.polygon.bbox),
+                spans,
+            )
+            for font in sorted(_letter_fonts(provider_line) & fonts)
+        )
+    return mixed
+
+
+def fonts_of_output(page: PageGroup, provider_lines: list[ProviderOutput]) -> set[str]:
+    """The fonts of the letters that the output takes from the layer of a page."""
+    unused = _boxes_of(page, (BlockTypes.Picture, BlockTypes.Figure, *UNUSED_BLOCKS))
+    return {
+        font
+        for provider_line in provider_lines
+        if not bbox_center_in_blocks(provider_line.line.polygon.bbox, unused)
+        for font in _letter_fonts(provider_line)
+    }
+
+
+def _boxes_of(
+    page: PageGroup, block_types: tuple[BlockTypes, ...]
+) -> list[list[float]]:
+    blocks = map(page.get_block, page.structure or [])
+    return [block.polygon.bbox for block in blocks if block.block_type in block_types]
+
+
+def _line_text(provider_line: ProviderOutput) -> str:
+    return "".join(span.text for span in provider_line.spans).strip()
+
+
+def _letter_fonts(provider_line: ProviderOutput) -> set[str]:
+    return {
+        span.font
+        for span in provider_line.spans
+        if any(char.isalpha() for char in span.text)
+    }
+
+
+def _readable_lines(
+    page: PageGroup,
+    provider_lines: list[ProviderOutput],
+    excluded_blocks: tuple[BlockTypes, ...],
+) -> list[ProviderOutput]:
+    excluded = _boxes_of(page, excluded_blocks)
+    boxes = [provider_line.line.polygon.bbox for provider_line in provider_lines]
+    return [
+        provider_line
+        for index, provider_line in enumerate(provider_lines)
+        if len(_line_text(provider_line)) <= MAX_LENGTH
+        and provider_line.line.polygon.width
+        > MIN_ASPECT * provider_line.line.polygon.height
+        and not bbox_center_in_blocks(boxes[index], excluded)
+        and not _is_covered(index, boxes)
+    ]
 
 
 def fonts_in_tables(page: PageGroup, provider_lines: list[ProviderOutput]) -> set[str]:
@@ -119,11 +208,7 @@ def fonts_in_tables(page: PageGroup, provider_lines: list[ProviderOutput]) -> se
     A line of a table is not compared, because a cell is short and its reading
     can take in a neighbor. The verdict on its font comes from other lines.
     """
-    tables = [
-        block.polygon.bbox
-        for block in map(page.get_block, page.structure or [])
-        if block.block_type in TABLE_BLOCKS
-    ]
+    tables = _boxes_of(page, TABLE_BLOCKS)
     return {
         span.font
         for provider_line in provider_lines
@@ -165,20 +250,38 @@ def sample_order(lines: Iterable[LayerLine]) -> list[LayerLine]:
     Each page gives one line before any page gives a second one. The order
     depends on the lines alone, so a repeated run reads the same lines.
     """
+    return _by_turns(
+        lines, lambda page: [page[index] for index in spread_order(len(page))]
+    )
+
+
+def _by_turns(
+    lines: Iterable[LayerLine],
+    order_in_page: Callable[[list[LayerLine]], list[LayerLine]],
+) -> list[LayerLine]:
     by_page: dict[int, list[LayerLine]] = defaultdict(list)
     for line in lines:
         by_page[line.page_id].append(line)
-    pages = [by_page[page_id] for page_id in sorted(by_page)]
-    spread = [
-        [pages[page][line] for line in spread_order(len(pages[page]))]
-        for page in spread_order(len(pages))
-    ]
+    pages = [order_in_page(by_page[page_id]) for page_id in sorted(by_page)]
+    spread = [pages[index] for index in spread_order(len(pages))]
     return [line for turn in zip_longest(*spread) for line in turn if line is not None]
+
+
+def _greek_letter(command: re.Match[str]) -> str:
+    """The Greek letter that a LaTeX command names, or nothing."""
+    name = command.group(1).lower().removeprefix("var")
+    # Unicode spells this one name without the `b`.
+    name = "lamda" if name == "lambda" else name
+    try:
+        return unicodedata.lookup(f"GREEK SMALL LETTER {name}")
+    except KeyError:
+        return ""
 
 
 def normalize(text: str) -> str:
     """The letters and digits of a text, without case, accents, and markup."""
-    text = _LATEX_COMMAND.sub("", unicodedata.normalize("NFKD", text)).lower()
+    text = unicodedata.normalize("NFKD", text)
+    text = _LATEX_COMMAND.sub(_greek_letter, text).lower()
     return "".join(char for char in text if char.isalnum()).translate(LATIN_LOOKALIKES)
 
 
@@ -242,3 +345,55 @@ def broken_pages(
     return {line.page_id for line in lines if line.font in broken} | {
         page_id for page_id, fonts in table_fonts.items() if fonts & broken
     }
+
+
+def misread_fonts(
+    lines: Iterable[MixedLine], read: Callable[[list[LayerLine]], list[str]]
+) -> set[str]:
+    """The fonts whose own letters are not in the readings of their lines.
+
+    The lines with the most letters of a font go first, spread over its pages.
+    An empty reading does not count. A line with letters of two fonts is read
+    once.
+    """
+    by_font: dict[str, list[MixedLine]] = defaultdict(list)
+    for line in lines:
+        by_font[line.font].append(line)
+    chosen = [
+        line
+        for font_lines in by_font.values()
+        for line in _by_turns(
+            font_lines, lambda page: sorted(page, key=lambda one: -one.letters)
+        )[:MIXED_LINES_PER_FONT]
+    ]
+    places = {(line.page_id, line.bbox): line for line in chosen}
+    if not places:
+        return set()
+    readings = dict(zip(places, read(list(places.values())), strict=True))
+
+    found: Counter[str] = Counter()
+    total: Counter[str] = Counter()
+    for line in chosen:
+        reading = normalize(strip_table_tags(readings[line.page_id, line.bbox]))
+        if reading:
+            matches = _own_letter_matches(line, reading)
+            found[line.font] += sum(matches)
+            total[line.font] += len(matches)
+    return {
+        font for font, count in total.items() if found[font] < MISREAD_BELOW * count
+    }
+
+
+def _own_letter_matches(line: MixedLine, reading: str) -> list[bool]:
+    """For each letter of the font of the line, whether the reading holds it."""
+    layer = ""
+    own = []
+    for font, text in line.spans:
+        chars = normalize(text)
+        own.extend(font == line.font and char.isalpha() for char in chars)
+        layer += chars
+    blocks = SequenceMatcher(None, layer, reading, autojunk=False).get_matching_blocks()
+    matched = {
+        index for block in blocks for index in range(block.a, block.a + block.size)
+    }
+    return [index in matched for index, is_own in enumerate(own) if is_own]

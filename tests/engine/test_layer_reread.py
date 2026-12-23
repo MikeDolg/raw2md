@@ -286,7 +286,13 @@ class _Builder:
                 draw.rectangle((x, top + 3, x + 3, top + 14), fill="black")
 
     def line(
-        self, page: Any, block: Any, top: int, text: str, url: str | None = None
+        self,
+        page: Any,
+        block: Any,
+        top: int,
+        text: str,
+        url: str | None = None,
+        font: str = "Invented",
     ) -> Any:
         box = (40.0, float(top), 560.0, float(top + 18))
         line = page.add_full_block(
@@ -302,7 +308,7 @@ class _Builder:
                 polygon=self.box(box),
                 page_id=page.page_id,
                 text=text,
-                font="Invented",
+                font=font,
                 font_weight=400,
                 font_size=12,
                 minimum_position=0,
@@ -933,3 +939,68 @@ def test_left_out_block_with_a_formula_sign_is_read_once(engine: Loader) -> None
 
     assert [len(polygons) for polygons in model.block_calls[0]["polygons"]] == [1]
     assert _block_text(builder, page) == _LEFT_OUT + "\n"
+
+
+_SYMBOL = "Invented-Symbol"
+_ALPHA = chr(0x03B1)
+
+
+def _page_with_symbols(builder: _Builder, name: str = "Text") -> Any:
+    """A page whose second line holds a letter of a font with a wrong map."""
+    page = builder.page()
+    block = builder.block(page, name, (40.0, 100.0, 560.0, 700.0))
+    builder.line(page, block, 120, "A clean invented line")
+    builder.line(page, block, 160, "a", font=_SYMBOL)
+    page.misread_fonts = {_SYMBOL}
+    return page
+
+
+def test_line_of_a_misread_font_is_read_alone(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = _page_with_symbols(builder)
+
+    model = builder.run({160: _ALPHA}, set())
+
+    line_polygon = [[40, 160], [560, 160], [560, 178], [40, 178]]
+    assert [call["polygons"] for call in model.calls] == [[[line_polygon]]]
+    assert _block_text(builder, page) == f"A clean invented line\n{_ALPHA}\n"
+    assert page.text_extraction_method == "pdftext"
+
+
+def test_page_without_a_misread_font_is_not_read(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = _page_with_symbols(builder)
+    page.misread_fonts = set()
+
+    assert builder.run({}, set()).calls == []
+
+
+@pytest.mark.parametrize(
+    "name", ["PageHeader", "PageFooter", "Equation", "Table", "Picture"]
+)
+def test_misread_font_in_a_block_of_no_layer_text(engine: Loader, name: str) -> None:
+    builder = _Builder(engine)
+    _page_with_symbols(builder, name)
+
+    assert builder.run({}, set()).calls == []
+
+
+@pytest.mark.parametrize("reading", ["", "...", "^ again"])
+def test_refused_reading_keeps_the_line_of_a_misread_font(
+    engine: Loader, reading: str
+) -> None:
+    builder = _Builder(engine)
+    page = _page_with_symbols(builder)
+
+    builder.run({160: reading}, set())
+
+    assert _block_text(builder, page) == "A clean invented line\na\n"
+
+
+def test_cut_reading_keeps_the_line_of_a_misread_font(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = _page_with_symbols(builder)
+
+    builder.run({160: _ALPHA}, set(), cut=True)
+
+    assert _block_text(builder, page) == "A clean invented line\na\n"

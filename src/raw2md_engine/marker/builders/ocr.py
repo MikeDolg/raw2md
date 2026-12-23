@@ -416,21 +416,49 @@ class OcrBuilder(BaseBuilder):
             and not bbox_center_in_blocks(line.polygon.bbox, excluded)
         ]
 
+    def misread_font_lines(self, document: Document, page: PageGroup) -> list[Line]:
+        """The lines with a character of a font that the layer gives wrong.
+
+        A line of a block that the model already read is not a layer line.
+        """
+        if not page.misread_fonts:
+            return []
+        return [
+            line
+            for block in self.reread_block_candidates(document, page)
+            for line in block.contained_blocks(document, [BlockTypes.Line])
+            if line.text_extraction_method != "surya"
+            and any(
+                span.font in page.misread_fonts and span.text.strip()
+                for span in self.layer_spans(document, line)
+            )
+        ]
+
+    def layer_spans(self, document: Document, line: Line) -> list[Span]:
+        blocks = [document.get_block(block_id) for block_id in line.structure or []]
+        return [block for block in blocks if isinstance(block, Span)]
+
     def layer_line_text(self, document: Document, line: Line) -> str:
         # With keep_chars a span holds Char children that carry no text,
         # so the span text is read directly.
-        blocks = [document.get_block(block_id) for block_id in line.structure or []]
-        return "".join(block.text for block in blocks if isinstance(block, Span))
+        return "".join(span.text for span in self.layer_spans(document, line))
 
     def reread_layer_lines(self, document: Document, provider: PdfProvider):
-        """Re-read the marked layer lines of scan pages, one polygon per line.
+        """Re-read single layer lines, one polygon per line.
 
+        A scan page gives its marked lines. Any other page gives the lines with
+        a font whose letters are wrong: the other fonts of the page are right.
         The model runs once per token limit, on every page that holds a line
         of that limit. A clean reading replaces the spans of its line.
         """
         groups: dict[int, dict[int, list[Line]]] = {}
-        for page in self.layer_scan_pages(document, provider):
-            for line in self.layer_reread_candidates(document, page):
+        for page in self.layer_pages(document):
+            candidates = (
+                self.layer_reread_candidates
+                if page.page_id in provider.scan_pages
+                else self.misread_font_lines
+            )
+            for line in candidates(document, page):
                 limit = reread_token_limit(self.layer_line_text(document, line).strip())
                 groups.setdefault(limit, {}).setdefault(page.page_id, []).append(line)
 
@@ -459,6 +487,10 @@ class OcrBuilder(BaseBuilder):
                 for line, line_result in zip(
                     page_lines[page.page_id], page_result.text_lines, strict=True
                 ):
+                    # The layer of a scan page is garbage at the mark. Here the
+                    # rest of the line is right, so a poor reading is a loss.
+                    if page.misread_fonts and not accept_block_reading(line_result):
+                        continue
                     self.replace_layer_line(document, page, line, line_result, image)
 
     def layer_line_polygon(

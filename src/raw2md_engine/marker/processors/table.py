@@ -5,7 +5,11 @@ from typing import Annotated
 
 from PIL import Image
 
-from raw2md_engine.marker.builders.ocr import accept_formula_reading, has_formula_sign
+from raw2md_engine.marker.builders.ocr import (
+    accept_block_reading,
+    accept_formula_reading,
+    has_formula_sign,
+)
 from raw2md_engine.marker.logger import get_logger
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.schema import BlockTypes
@@ -157,6 +161,7 @@ class TableProcessor(BaseProcessor):
                         "common_letters": page.common_letters
                         if block.block_type == BlockTypes.Table
                         else None,
+                        "misread_fonts": page.misread_fonts,
                     }
                 )
 
@@ -178,7 +183,7 @@ class TableProcessor(BaseProcessor):
         )  # Handle tables where good text exists in the PDF
         self.snap_to_text_layer(tables, table_data)
         self.assign_text_to_cells(tables, table_data)
-        readings = self.reread_formula_cells(tables, table_data)
+        readings = self.reread_cells(tables, table_data)
 
         # Assign OCR lines if needed - we do this at a cell level
         self.assign_ocr_lines(tables, table_data)
@@ -587,38 +592,45 @@ class TableProcessor(BaseProcessor):
                 assert all("bbox" in t for t in text), "All text lines must have a bbox"
                 table_cells[k].text_lines = text
 
-    def reread_formula_cells(
+    def reread_cells(
         self, tables: list[TableResult], table_data: list
     ) -> list[tuple[SuryaTableCell, list[str]]]:
-        """Read again each cell of a scan table whose layer looks like a formula.
+        """Read again each cell whose layer text is likely wrong.
 
-        The table keeps the grid and the values of its layer. A reading
-        replaces its cell only when it holds a formula, as for a text block.
+        The table keeps the grid and the other values of its layer. In a scan
+        table the layer of a cell can look like a formula, and the reading must
+        hold one, as for a text block. In any table a cell can hold a font
+        whose letters are wrong, and it takes any clean reading.
         Returns the accepted readings with their cells.
         """
         if self.disable_ocr:
             return []
         table_cells = [
-            (data["table_image"], cells)
+            (data["table_image"], cells, accept)
             for table, data in zip(tables, table_data, strict=True)
-            if (cells := self.formula_cells(table, data))
+            # Only a scan table has formula cells, and no scan has misread fonts.
+            for cells, accept in (
+                (self.formula_cells(table, data), accept_formula_reading),
+                (self.misread_font_cells(table, data), accept_block_reading),
+            )
+            if cells
         ]
         if not table_cells:
             return []
 
         self.recognition_model.disable_tqdm = self.disable_tqdm
         results = self.get_ocr_results(
-            table_images=[image for image, _ in table_cells],
+            table_images=[image for image, _, _ in table_cells],
             ocr_polys=[
                 [self.cell_with_its_lines(cell, image) for cell in cells]
-                for image, cells in table_cells
+                for image, cells, _ in table_cells
             ],
         )
         return [
             (cell, [line["text"] for line in self.reading_lines(reading.text)])
-            for (_, cells), result in zip(table_cells, results, strict=True)
+            for (_, cells, accept), result in zip(table_cells, results, strict=True)
             for cell, reading in zip(cells, result.text_lines, strict=True)
-            if accept_formula_reading(reading)
+            if accept(reading)
         ]
 
     @staticmethod
@@ -631,6 +643,20 @@ class TableProcessor(BaseProcessor):
             for cell in table.cells
             if any(
                 has_formula_sign(line["text"], common) for line in cell.text_lines or []
+            )
+        ]
+
+    @staticmethod
+    def misread_font_cells(table: TableResult, data: dict) -> list[SuryaTableCell]:
+        if data["ocr_block"] or not data["misread_fonts"]:
+            return []
+        return [
+            cell
+            for cell in table.cells
+            if any(
+                char["font"] in data["misread_fonts"] and char["char"].strip()
+                for line in cell.text_lines or []
+                for char in line["chars"]
             )
         ]
 
@@ -686,6 +712,7 @@ class TableProcessor(BaseProcessor):
             {
                 "text": "".join(c["char"] for c in chars[s:e]),
                 "bbox": _union([c["bbox"] for c in chars[s:e]]),
+                "chars": chars[s:e],
             }
             for s, e, _ in pieces
         ]

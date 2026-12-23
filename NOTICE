@@ -545,6 +545,21 @@ of the repository holds each change with its diff.
   in the same call (2026-12-23). Added file, under
   src/raw2md_engine/: `marker/builders/layer_ink.py`. Changed file, under
   src/raw2md_engine/: `marker/builders/ocr.py`.
+- The line builder judges a font without a line of its own, such as a symbol
+  font, by its letters inside the lines of other fonts. The recognition model
+  reads up to five of these lines. The font is misread when the readings hold
+  less than half of its letters. A page header, a footer, a formula, a table,
+  and a picture give no such line, and an empty reading does not count. The
+  page carries the misread fonts and keeps its layer. The OCR builder reads
+  only its lines with a character of such a font, and the table processor
+  only the cells with one. The reading replaces the line or the cell on the
+  terms of a block that the layer leaves out. The table text keeps the font of
+  each character. The comparison of two texts takes the LaTeX name of a Greek
+  letter as this letter (2026-12-23). Changed files, under
+  src/raw2md_engine/: `marker/builders/layer_fonts.py`,
+  `marker/builders/line.py`, `marker/builders/ocr.py`,
+  `marker/processors/table.py`, `marker/schema/groups/page.py`, and
+  `pdftext/tables.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

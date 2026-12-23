@@ -115,6 +115,7 @@ def table_cell_text(
                 curr_box = None
                 curr_chars = []
                 for span in line["spans"]:
+                    font = span["font"]["name"] or "Unknown"
                     for char in span["chars"]:
                         bbox = Bbox(bbox=char["bbox"]).rescale(img_size, page).bbox
                         same_span = False
@@ -126,7 +127,9 @@ def table_cell_text(
                         if curr_span is None:
                             curr_span = char["char"]
                             curr_box = bbox
-                            curr_chars = [{"char": char["char"], "bbox": bbox}]
+                            curr_chars = [
+                                {"char": char["char"], "bbox": bbox, "font": font}
+                            ]
                         elif same_span:
                             curr_span += char["char"]
                             curr_box = [
@@ -135,7 +138,9 @@ def table_cell_text(
                                 max(curr_box[2], bbox[2]),
                                 max(curr_box[3], bbox[3]),
                             ]
-                            curr_chars.append({"char": char["char"], "bbox": bbox})
+                            curr_chars.append(
+                                {"char": char["char"], "bbox": bbox, "font": font}
+                            )
                         else:
                             if curr_span.strip():
                                 table_text.append(
@@ -147,7 +152,9 @@ def table_cell_text(
                                 )
                             curr_span = char["char"]
                             curr_box = bbox
-                            curr_chars = [{"char": char["char"], "bbox": bbox}]
+                            curr_chars = [
+                                {"char": char["char"], "bbox": bbox, "font": font}
+                            ]
                 if curr_span is not None and curr_span.strip():
                     table_text.append(
                         {"text": curr_span, "bbox": curr_box, "chars": curr_chars}

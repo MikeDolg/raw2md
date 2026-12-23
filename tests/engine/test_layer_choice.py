@@ -66,12 +66,12 @@ class _Document:
 
     def page(
         self,
-        *lines: tuple[str, str],
+        *lines: tuple[str, str] | list[tuple[str, str]],
         block: str = "Text",
         scan: bool = False,
         step: float = 30.0,
     ) -> None:
-        """Add a page; each line gives its layer text and its font."""
+        """Add a page; each line gives the layer text and the font of its spans."""
         page_id = len(self.pages)
         types = self.engine("marker.schema").BlockTypes
         registry = self.engine("marker.schema.registry")
@@ -109,9 +109,10 @@ class _Document:
                         maximum_position=len(layer),
                         formats=["plain"],
                     )
+                    for layer, font in (line if isinstance(line, list) else [line])
                 ],
             )
-            for index, (layer, font) in enumerate(lines)
+            for index, line in enumerate(lines)
             for box in [(40.0, 100.0 + step * index, 400.0, 118.0 + step * index)]
         ]
         if scan:
@@ -283,3 +284,71 @@ def test_each_reading_meets_its_own_line(engine: Loader) -> None:
     )
 
     assert builder.read_layer_lines(source, lines) == [line.text for line in lines]
+
+
+_SYMBOL = "Invented-Symbol"
+_MIXED = [("The invented pump lifts w", _SOUND), ("a", _SYMBOL)]
+
+
+def _misread(document: _Document) -> list[set[str]]:
+    return [page.misread_fonts for page in document.pages]
+
+
+def test_font_with_wrong_letters_leaves_its_page_on_the_layer(engine: Loader) -> None:
+    document = _Document(engine)
+    # The reading of each line holds an `x` nowhere.
+    document.page((_PRINTED, _SOUND), [("The invented pump", _SOUND), ("x", _SYMBOL)])
+    document.page((_PRINTED, _SOUND))
+
+    assert document.methods() == ["pdftext", "pdftext"]
+    assert _misread(document) == [{_SYMBOL}, {_SYMBOL}]
+
+
+def test_font_with_right_letters_has_no_mark(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND), _MIXED)
+
+    assert document.methods() == ["pdftext"]
+    assert _misread(document) == [set()]
+
+
+def test_judged_font_is_not_read_by_its_letters(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND), [("x", _SOUND), ("12", "Digits")])
+
+    document.methods()
+
+    assert len(document.reader.calls) == 1
+
+
+@pytest.mark.parametrize("block", ["PageHeader", "PageFooter"])
+def test_letters_of_a_header_or_a_footer_are_not_read(
+    engine: Loader, block: str
+) -> None:
+    document = _Document(engine)
+    document.page([("The invented pump", _SOUND), ("x", _SYMBOL)], block=block)
+
+    assert document.methods() == ["pdftext"]
+    assert document.reader.calls == []
+    assert _misread(document) == [set()]
+
+
+def test_letters_of_a_scan_page_and_of_a_page_for_ocr_need_no_verdict(
+    engine: Loader,
+) -> None:
+    mixed = [("The invented pump", _SOUND), ("x", _SYMBOL)]
+    document = _Document(engine)
+    document.page(mixed, scan=True)
+    document.page(*[mixed] * 4, step=2.0)
+
+    assert document.methods() == ["pdftext", "surya"]
+    assert document.reader.calls == []
+    assert _misread(document) == [set(), set()]
+
+
+def test_disabled_ocr_marks_no_font(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page([("The invented pump", _SOUND), ("x", _SYMBOL)])
+
+    assert document.methods(disable_ocr=True) == ["pdftext"]
+    assert document.reader.calls == []

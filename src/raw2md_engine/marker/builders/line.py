@@ -12,6 +12,9 @@ from raw2md_engine.marker.builders.layer_fonts import (
     LayerLine,
     broken_pages,
     fonts_in_tables,
+    fonts_of_output,
+    misread_fonts,
+    mixed_lines,
     score_fonts,
     usable_lines,
 )
@@ -140,8 +143,10 @@ class LineBuilder(BaseBuilder):
 
     def get_all_lines(self, document: Document, provider: PdfProvider):
         # Without OCR the layer stays whatever its fonts hold.
-        broken_layers = (
-            set() if self.disable_ocr else self.broken_layer_pages(document, provider)
+        broken_layers, judged_fonts = (
+            (set(), set())
+            if self.disable_ocr
+            else self.broken_layer_pages(document, provider)
         )
 
         boxes_to_ocr = {page.page_id: [] for page in document.pages}
@@ -168,6 +173,14 @@ class LineBuilder(BaseBuilder):
                 provider_lines_good = True
 
             layout_good.append(provider_lines_good)
+
+        if not self.disable_ocr:
+            self.mark_misread_fonts(
+                document,
+                provider,
+                judged_fonts,
+                [page for page, good in zip(document.pages, layout_good) if good],
+            )
 
         run_detection = [not good for good in layout_good]
         page_images = [
@@ -234,11 +247,14 @@ class LineBuilder(BaseBuilder):
 
         return page_lines, ocr_lines
 
-    def broken_layer_pages(self, document: Document, provider: PdfProvider) -> set[int]:
+    def broken_layer_pages(
+        self, document: Document, provider: PdfProvider
+    ) -> tuple[set[int], set[str]]:
         """The pages whose layer has a font with wrong characters.
 
         A scan page is not checked: its layer holds OCR errors, so a sound font
-        can score nearly as low as a broken one.
+        can score nearly as low as a broken one. The second value holds the
+        fonts that got a verdict.
         """
         lines: list[LayerLine] = []
         table_fonts: dict[int, set[str]] = {}
@@ -249,7 +265,40 @@ class LineBuilder(BaseBuilder):
             lines.extend(usable_lines(page, provider_lines))
             table_fonts[page.page_id] = fonts_in_tables(page, provider_lines)
         scores = score_fonts(lines, partial(self.read_layer_lines, document))
-        return broken_pages(lines, scores, table_fonts)
+        judged = {font for font, values in scores.items() if values}
+        return broken_pages(lines, scores, table_fonts), judged
+
+    def mark_misread_fonts(
+        self,
+        document: Document,
+        provider: PdfProvider,
+        judged: set[str],
+        layer_pages: list[PageGroup],
+    ):
+        """Name on each page the fonts whose letters the layer gives wrong.
+
+        Only a font that has no verdict yet and that the output takes from the
+        layer is judged. Its lines come from every page but a scan page. The
+        builders after this one read the lines and the cells of such a font.
+        """
+        checked = [
+            page for page in layer_pages if page.page_id not in provider.scan_pages
+        ]
+        fonts = set()
+        for page in checked:
+            fonts |= fonts_of_output(page, provider.page_lines.get(page.page_id, []))
+        fonts -= judged
+        lines = [
+            line
+            for page in document.pages
+            if page.page_id not in provider.scan_pages
+            for line in mixed_lines(
+                page, provider.page_lines.get(page.page_id, []), fonts
+            )
+        ]
+        misread = misread_fonts(lines, partial(self.read_layer_lines, document))
+        for page in checked:
+            page.misread_fonts = misread
 
     def read_layer_lines(self, document: Document, lines: list[LayerLine]) -> list[str]:
         """The raw readings of the layer lines, in their order."""

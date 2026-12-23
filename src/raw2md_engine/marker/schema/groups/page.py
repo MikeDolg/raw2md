@@ -41,6 +41,8 @@ class PageGroup(Group):
     # The letters that stand alone as words of the document. Only a scan page
     # that keeps its text layer has them: they tell its formulas from prose.
     common_letters: set[str] | None = Field(default=None, exclude=True)
+    # The fonts whose letters the text layer of the page gives wrong.
+    misread_fonts: set[str] = Field(default_factory=set, exclude=True)
 
     def incr_block_id(self):
         if self.block_id is None:

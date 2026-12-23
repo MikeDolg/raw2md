@@ -14,6 +14,8 @@ _PAGE = (600.0, 800.0)
 _BOX = (40.0, 100.0, 400.0, 118.0)
 _TEXT = "The invented pump lifts water to the upper tank"
 _FONT = "ABCDEF+Invented-Roman"
+_SYMBOL = "ABCDEF+Invented-Symbol"
+_ALPHA = chr(0x03B1)
 
 
 @pytest.fixture
@@ -75,6 +77,16 @@ class _Page:
         module = self.engine("marker.builders.layer_fonts")
         lines: list[Any] = module.usable_lines(self.page, self.lines)
         return lines
+
+    def mixed(self, *fonts: str) -> list[Any]:
+        module = self.engine("marker.builders.layer_fonts")
+        lines: list[Any] = module.mixed_lines(self.page, self.lines, set(fonts))
+        return lines
+
+    def in_output(self) -> set[str]:
+        module = self.engine("marker.builders.layer_fonts")
+        fonts: set[str] = module.fonts_of_output(self.page, self.lines)
+        return fonts
 
     def in_tables(self) -> set[str]:
         module = self.engine("marker.builders.layer_fonts")
@@ -213,6 +225,10 @@ def test_lookalikes_are_letters_of_two_scripts(fonts: types.ModuleType) -> None:
         ("angle of 30", r"angle \( \mathrm { o f } \) 30"),
         ("first second", "<fcel>first<fcel>second<nl>"),
         (chr(0x0441) + chr(0x043E) + "de", "code"),
+        ("angle " + _ALPHA, r"angle \(\alpha\)"),
+        ("shear " + chr(0x03BB), r"shear \(\lambda\)"),
+        ("strain " + chr(0x03B5), r"strain \(\varepsilon\)"),
+        ("step " + chr(0x0394) + "h", r"step \(\Delta h\)"),
     ],
 )
 def test_equal_text_in_other_markup(
@@ -316,3 +332,119 @@ def test_verdict_of_a_font(
     fonts: types.ModuleType, scores: list[float], broken: bool
 ) -> None:
     assert fonts.is_broken(scores) is broken
+
+
+def test_mixed_line_names_the_font_of_its_letters(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line(("The angle ", _FONT), ("a", _SYMBOL), (" = 4 ", "Digits"))
+
+    (line,) = page.mixed(_SYMBOL, "Digits", "Absent")
+
+    assert (line.page_id, line.font, line.bbox) == (7, _SYMBOL, _BOX)
+    assert line.text == "The angle a = 4"
+    assert line.letters == 1
+
+
+def test_mixed_line_of_two_fonts_stands_for_each(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line(("The angle ", _FONT), ("a", _SYMBOL))
+    assert [line.font for line in page.mixed(_SYMBOL, _FONT)] == [_FONT, _SYMBOL]
+
+
+@pytest.mark.parametrize(
+    ("name", "mixed", "output"),
+    [
+        ("Text", 1, True),
+        ("PageHeader", 0, False),
+        ("PageFooter", 0, False),
+        ("Equation", 0, False),
+        ("Picture", 0, False),
+        ("Figure", 0, False),
+        # A cell is too short to judge its font, but the output shows it.
+        ("Table", 0, True),
+        ("Form", 0, True),
+        ("TableOfContents", 0, True),
+    ],
+)
+def test_block_of_a_mixed_line(
+    engine: Loader, name: str, mixed: int, output: bool
+) -> None:
+    page = _Page(engine)
+    page.block(name, (0.0, 50.0, 600.0, 300.0))
+    page.line(("The angle", _FONT), ("a", _SYMBOL), ("4", "Digits"))
+    assert len(page.mixed(_SYMBOL)) == mixed
+    assert page.in_output() == ({_FONT, _SYMBOL} if output else set())
+
+
+def _mixed(
+    fonts: types.ModuleType,
+    page_id: int,
+    *spans: tuple[str, str],
+    font: str = _SYMBOL,
+    top: float = 100.0,
+) -> Any:
+    text = "".join(text for _, text in spans)
+    return fonts.MixedLine(page_id, font, text, (40.0, top, 400.0, top + 18), spans)
+
+
+def _reads(*readings: str) -> Any:
+    """Returns the readings in order, one for each line."""
+    given = iter(readings)
+    return lambda lines: [next(given) for _ in lines]
+
+
+def test_greek_letter_that_the_layer_gives_as_latin(fonts: types.ModuleType) -> None:
+    line = _mixed(fonts, 0, (_FONT, "The angle "), (_SYMBOL, "a"), (_FONT, " is small"))
+
+    for reading in (f"The angle {_ALPHA} is small", r"The angle \(\alpha\) is small"):
+        assert fonts.misread_fonts([line], _reads(reading)) == {_SYMBOL}
+
+
+def test_greek_letter_that_the_layer_gives_right(fonts: types.ModuleType) -> None:
+    line = _mixed(fonts, 0, (_FONT, "The angle "), (_SYMBOL, _ALPHA))
+    assert fonts.misread_fonts([line], _reads(r"The angle \(\alpha\)")) == set()
+
+
+def test_other_letters_of_the_line_do_not_count(fonts: types.ModuleType) -> None:
+    line = _mixed(fonts, 0, (_FONT, _shift("The angle")), (_SYMBOL, "m"))
+    assert fonts.misread_fonts([line], _reads("The angle m")) == set()
+
+
+def test_half_of_the_letters_is_enough(fonts: types.ModuleType) -> None:
+    lines = [_mixed(fonts, page, (_SYMBOL, "k")) for page in range(4)]
+    assert fonts.misread_fonts(lines, _reads("k", "k", "x", "x")) == set()
+    assert fonts.misread_fonts(lines, _reads("k", "x", "x", "x")) == {_SYMBOL}
+
+
+def test_empty_reading_of_a_mixed_line_does_not_count(fonts: types.ModuleType) -> None:
+    lines = [_mixed(fonts, page, (_SYMBOL, "k")) for page in range(3)]
+    assert fonts.misread_fonts(lines, _reads("k", "", " ")) == set()
+    assert fonts.misread_fonts(lines, _reads("", "", "")) == set()
+
+
+def test_font_without_a_mixed_line_is_not_read(fonts: types.ModuleType) -> None:
+    assert fonts.misread_fonts([], _reads()) == set()
+
+
+def test_lines_of_the_most_letters_are_read(fonts: types.ModuleType) -> None:
+    lines = [
+        _mixed(fonts, page, (_SYMBOL, "k" * count), top=100.0 + 20 * count)
+        for page in range(3)
+        for count in (1, 3, 2)
+    ]
+    read: list[tuple[int, int]] = []
+
+    def reader(batch: list[Any]) -> list[str]:
+        read.extend((line.page_id, line.letters) for line in batch)
+        return [line.text for line in batch]
+
+    fonts.misread_fonts(lines, reader)
+
+    assert read == [(1, 3), (0, 3), (2, 3), (1, 2), (0, 2)]
+
+
+def test_line_with_letters_of_two_fonts_is_read_once(fonts: types.ModuleType) -> None:
+    spans = ((_SYMBOL, "a"), ("Other", "k"))
+    lines = [_mixed(fonts, 0, *spans, font=font) for font in (_SYMBOL, "Other")]
+    # One reading serves both fonts: a second one would end the iterator.
+    assert fonts.misread_fonts(lines, _reads(_ALPHA + "k")) == {_SYMBOL}
