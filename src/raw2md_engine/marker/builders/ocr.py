@@ -16,6 +16,7 @@ from raw2md_engine.marker.schema.blocks import BlockId
 from raw2md_engine.marker.schema.blocks.base import Block
 from raw2md_engine.marker.schema.document import Document
 from raw2md_engine.marker.schema.groups import PageGroup
+from raw2md_engine.marker.schema.groups.page import PICTURE_BLOCK_TYPES
 from raw2md_engine.marker.schema.polygon import PolygonBox
 from raw2md_engine.marker.schema.registry import get_block_class
 from raw2md_engine.marker.schema.text.char import Char
@@ -438,16 +439,30 @@ class OcrBuilder(BaseBuilder):
     def layer_reread_candidates(
         self, document: Document, page: PageGroup
     ) -> list[Line]:
+        """The marked lines of a page whose text the output takes from the layer.
+
+        A picture frame can cover a text block, so a picture leaves out its own
+        lines only, not each line with its center in the frame.
+        """
+        blocks = page.structure_blocks(document)
         excluded = [
             block.polygon.bbox
-            for block in page.structure_blocks(document)
+            for block in blocks
             if block.block_type in REREAD_EXCLUDED_BLOCKS
+            and block.block_type not in PICTURE_BLOCK_TYPES
         ]
+        in_pictures = {
+            line.id
+            for block in blocks
+            if block.block_type in PICTURE_BLOCK_TYPES
+            for line in block.contained_blocks(document, [BlockTypes.Line])
+        }
         return [
             line
             for line in page.contained_blocks(document, [BlockTypes.Line])
             # A line of an accepted block may hold `^` inside its formula.
             if line.text_extraction_method != "surya"
+            and line.id not in in_pictures
             and has_layer_mark(self.layer_line_text(document, line))
             and not bbox_center_in_blocks(line.polygon.bbox, excluded)
         ]
@@ -523,6 +538,9 @@ class OcrBuilder(BaseBuilder):
                 for line, line_result in zip(
                     page_lines[page.page_id], page_result.text_lines, strict=True
                 ):
+                    # A cut reading would drop the end of the line.
+                    if line_result.cut:
+                        continue
                     # The layer of a scan page is garbage at the mark. Here the
                     # rest of the line is right, so a poor reading is a loss.
                     if page.misread_fonts and not accept_font_reading(

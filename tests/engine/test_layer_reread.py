@@ -404,6 +404,17 @@ def test_rejected_reading_keeps_the_layer(engine: Loader) -> None:
     assert line.text_extraction_method == "pdftext"
 
 
+def test_cut_reading_keeps_the_layer(engine: Loader) -> None:
+    builder = _Builder(engine)
+    page = builder.text_page({120: _MARKED})
+
+    builder.run({120: "Installation"}, {0}, cut=True)
+
+    line = _first_line(page, builder)
+    assert builder.text(line) == _MARKED
+    assert line.text_extraction_method == "pdftext"
+
+
 def test_reading_of_tags_alone_keeps_the_layer(engine: Loader) -> None:
     builder = _Builder(engine)
     page = builder.text_page({120: _MARKED})
@@ -458,6 +469,20 @@ def test_only_marked_lines_go_to_the_model(engine: Loader) -> None:
     assert [call["polygons"] for call in model.calls] == [[[line_polygon]]]
 
 
+@pytest.mark.parametrize("picture", ["Picture", "Figure"])
+def test_text_line_under_a_picture_frame_is_read(engine: Loader, picture: str) -> None:
+    builder = _Builder(engine)
+    builder.text_page({120: _MARKED})
+    page = builder.pages[0]
+    frame = builder.block(page, picture, (0.0, 50.0, 600.0, 300.0))
+    builder.line(page, frame, 200, _MARKED)
+
+    model = builder.run({120: "Installation Guide"}, {0})
+
+    line_polygon = [[40, 120], [560, 120], [560, 138], [40, 138]]
+    assert [call["polygons"] for call in model.calls] == [[[line_polygon]]]
+
+
 def test_page_off_the_scan_set_goes_nowhere(engine: Loader) -> None:
     builder = _Builder(engine)
     page = builder.text_page({120: _MARKED})
@@ -480,9 +505,19 @@ def test_page_read_by_the_model_goes_nowhere(engine: Loader) -> None:
     assert model.calls == []
 
 
-@pytest.mark.parametrize(
-    "name", ["Picture", "Figure", "Table", "Form", "TableOfContents"]
-)
+@pytest.mark.parametrize("name", ["Picture", "Figure"])
+def test_line_of_a_picture_goes_nowhere(engine: Loader, name: str) -> None:
+    builder = _Builder(engine)
+    page = builder.page()
+    picture = builder.block(page, name, (40.0, 100.0, 560.0, 200.0))
+    builder.line(page, picture, 120, _MARKED)
+
+    model = builder.run({}, {0})
+
+    assert model.calls == []
+
+
+@pytest.mark.parametrize("name", ["Table", "Form", "TableOfContents"])
 def test_line_in_an_excluded_block_goes_nowhere(engine: Loader, name: str) -> None:
     builder = _Builder(engine)
     page = builder.page()

@@ -520,6 +520,21 @@ def test_long_and_covered_lines_go_last(engine: Loader) -> None:
     assert page.of_scan() == [_TEXT, "Fig. 14", "covered", _LONG_TEXT, "covering"]
 
 
+@pytest.mark.parametrize("tall_first", [True, False])
+def test_copy_of_a_covered_line_has_no_vote(engine: Loader, tall_first: bool) -> None:
+    page = _Page(engine)
+    boxes = [(40.0, 100.0, 400.0, 136.0), (41.0, 101.0, 399.0, 119.0)]
+    for box in boxes if tall_first else reversed(boxes):
+        page.line((_TEXT, _FONT), box=box)
+    page.line(("covered", _FONT), box=(40.0, 109.0, 400.0, 127.0))
+
+    module = engine("marker.builders.layer_fonts")
+    lines = module.scan_page_lines(page.page, page.lines)
+
+    assert sorted(line.text for line in lines) == [_TEXT, "covered"]
+    assert [line.bbox for line in lines if line.text == _TEXT] == [boxes[1]]
+
+
 def test_vertical_long_line_judges_no_scan_page(engine: Loader) -> None:
     page = _Page(engine)
     page.line((_LONG_TEXT, _FONT), box=(40.0, 100.0, 58.0, 460.0))

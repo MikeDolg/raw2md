@@ -8,7 +8,6 @@ from PIL import Image
 
 from raw2md_engine.marker.builders import BaseBuilder
 from raw2md_engine.marker.builders.layer_fonts import (
-    READ_TOKENS,
     LayerLine,
     broken_pages,
     fonts_in_tables,
@@ -21,6 +20,7 @@ from raw2md_engine.marker.builders.layer_fonts import (
     score_lines,
     usable_lines,
 )
+from raw2md_engine.marker.builders.ocr import reread_token_limit
 from raw2md_engine.marker.providers import ProviderOutput, ProviderPageLines
 from raw2md_engine.marker.providers.pdf import PdfProvider
 from raw2md_engine.marker.schema import BlockTypes
@@ -330,7 +330,11 @@ class LineBuilder(BaseBuilder):
             page.misread_fonts = misread
 
     def read_layer_lines(self, document: Document, lines: list[LayerLine]) -> list[str]:
-        """The raw readings of the layer lines, in their order."""
+        """The raw readings of the layer lines, in their order.
+
+        A reading cut at the token limit is empty: it holds the start of its
+        line only, so it says nothing about the layer.
+        """
         by_page: dict[int, list[int]] = defaultdict(list)
         for index, line in enumerate(lines):
             by_page[line.page_id].append(index)
@@ -349,18 +353,19 @@ class LineBuilder(BaseBuilder):
                 ]
             )
 
+        longest = max((line.text for line in lines), key=len, default="")
         # A short check inside the layout phase: it shows no progress line.
         self.recognition_model.disable_tqdm = True
         results = self.recognition_model(
             images=images,
             polygons=polygons,
             recognition_batch_size=self.recognition_batch_size,
-            max_tokens=READ_TOKENS,
+            max_tokens=reread_token_limit(longest),
         )
         readings = [""] * len(lines)
         for indexes, result in zip(by_page.values(), results, strict=True):
             for index, reading in zip(indexes, result.text_lines, strict=True):
-                readings[index] = reading.text
+                readings[index] = "" if reading.cut else reading.text
         return readings
 
     def check_line_overlaps(

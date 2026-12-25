@@ -53,9 +53,6 @@ MISRECOGNIZED_BELOW = 0.8
 # The letters and digits of a line that can judge a scan page when the page
 # has no longer line, such as a title page or a drawing with a caption.
 MIN_CHARACTERS = 4
-# Enough for the reading of one line: a caption of 122 characters with formulas
-# took 77 tokens.
-READ_TOKENS = 128
 # Blocks whose lines no reading judges, but whose text the output shows.
 TABLE_BLOCKS = (BlockTypes.Table, BlockTypes.Form, BlockTypes.TableOfContents)
 # A font without a usable line is judged by the letters of this many lines.
@@ -169,7 +166,7 @@ def scan_page_lines(
             continue
         line = LayerLine(page.page_id, "", text, tuple(provider_line.line.polygon.bbox))
         if not is_clear:
-            spare.append(line)
+            _add_spare(spare, line)
         elif _has_words(text):
             wordy.append(line)
         else:
@@ -223,6 +220,26 @@ def _boxes_of(
 
 def _line_text(provider_line: ProviderOutput) -> str:
     return "".join(span.text for span in provider_line.spans).strip()
+
+
+def _add_spare(spare: list[LayerLine], line: LayerLine) -> None:
+    """Add a line, unless the list holds a copy of it: one visible line has one vote.
+
+    Of two copies the smaller box stays: the larger one takes in other print.
+    """
+    for index, other in enumerate(spare):
+        if normalize(line.text) == normalize(other.text) and (
+            bbox_center_in_blocks(line.bbox, [list(other.bbox)])
+            or bbox_center_in_blocks(other.bbox, [list(line.bbox)])
+        ):
+            if _area(line.bbox) < _area(other.bbox):
+                spare[index] = line
+            return
+    spare.append(line)
+
+
+def _area(bbox: tuple[float, float, float, float]) -> float:
+    return (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
 
 
 def _has_words(text: str) -> bool:

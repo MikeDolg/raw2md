@@ -579,6 +579,13 @@ of the repository holds each change with its diff.
   holds for the lines of the text layer and of the detector. A page header
   or a footer takes a line by overlap as before (2026-12-25). Changed file,
   under src/raw2md_engine/: `marker/schema/groups/page.py`.
+- A reading of a layer line that stops at the token limit gives no score and
+  replaces no line. The limit of a check follows the length of its longest
+  line. Of two covered lines with one text at one place, the check of a scan
+  page reads the one with the smaller box. The re-read of the marked lines takes a line of a text block under the frame of
+  a picture (2026-12-25). Changed files, under src/raw2md_engine/:
+  `marker/builders/layer_fonts.py`, `marker/builders/line.py`, and
+  `marker/builders/ocr.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

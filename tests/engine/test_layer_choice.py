@@ -28,12 +28,15 @@ class _Reader:
 
     def __init__(self) -> None:
         self.disable_tqdm = False
+        self.cut = False
         self.calls: list[dict[str, Any]] = []
 
     def __call__(self, **kwargs: Any) -> list[Any]:
         self.calls.append({**kwargs, "disable_tqdm": self.disable_tqdm})
         return [
-            SimpleNamespace(text_lines=[SimpleNamespace(text=_PRINTED) for _ in page])
+            SimpleNamespace(
+                text_lines=[SimpleNamespace(text=_PRINTED, cut=self.cut) for _ in page]
+            )
             for page in kwargs["polygons"]
         ]
 
@@ -211,6 +214,25 @@ def test_covered_lines_alone_judge_a_scan_page(engine: Loader) -> None:
     assert document.methods() == ["pdftext", "surya"]
 
 
+def test_cut_reading_gives_no_score(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND), scan=True)
+    document.reader.cut = True
+
+    # A page without a score fails.
+    assert document.methods() == ["surya"]
+
+
+def test_token_budget_follows_the_longest_line(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((f"{_PRINTED} {_PRINTED} {_PRINTED}", _SOUND), scan=True)
+    document.page(("Fig. 14", _SOUND), scan=True)
+
+    document.methods()
+
+    assert document.reader.calls[0]["max_tokens"] == 512
+
+
 def test_scan_page_that_goes_to_ocr_anyway_is_not_read(engine: Loader) -> None:
     document = _Document(engine)
     document.page(*[(_PRINTED, _SOUND)] * 4, step=2.0, scan=True)
@@ -261,7 +283,7 @@ def test_call_of_the_recognition_model(engine: Loader) -> None:
     (call,) = document.reader.calls
     assert call["disable_tqdm"] is True
     assert call["recognition_batch_size"] == 3
-    assert call["max_tokens"] == 128
+    assert call["max_tokens"] == 256
     sizes = [image.size for image in call["images"]]
     assert sizes == [(1200, 1600), (1200, 1600)]
     first, second = ([page[0] for page in polygons] for polygons in call["polygons"])
@@ -280,7 +302,8 @@ class _ReaderByLine(_Reader):
             SimpleNamespace(
                 text_lines=[
                     SimpleNamespace(
-                        text=self.printed[image.getpixel((0, 0))[0], polygon[0][1]]
+                        text=self.printed[image.getpixel((0, 0))[0], polygon[0][1]],
+                        cut=False,
                     )
                     for polygon in page
                 ]
