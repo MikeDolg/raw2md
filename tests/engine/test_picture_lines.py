@@ -1,4 +1,5 @@
-"""A detector line goes to a picture only when it lies mostly inside its frame."""
+"""A line goes to a picture only when it lies mostly inside the picture frame
+and its center lies in no text block."""
 
 from __future__ import annotations
 
@@ -22,6 +23,13 @@ _LABEL_ON_EDGE: _Box = (360.0, 288.0, 410.0, 302.0)
 # A wide line whose center is the center of a small picture.
 _SMALL_PICTURE: _Box = (200.0, 200.0, 300.0, 300.0)
 _WIDE_LINE_SAME_CENTER: _Box = (100.0, 240.0, 400.0, 260.0)
+# A text block under the chart frame, and a line that sticks out of the block.
+_COVERED_TEXT: _Box = (150.0, 150.0, 300.0, 200.0)
+_LINE_OUT_OF_TEXT: _Box = (145.0, 160.0, 305.0, 175.0)
+# The same line shifted: its center leaves the block, a part stays inside.
+_LINE_CENTER_OUT: _Box = (270.0, 160.0, 390.0, 175.0)
+# A page header over the text block that takes in the whole line.
+_HEADER: _Box = (100.0, 155.0, 400.0, 180.0)
 
 
 def _box(engine: Loader, box: _Box) -> Any:
@@ -41,10 +49,13 @@ def _add(engine: Loader, page: Any, kind: str, box: _Box) -> Any:
     return block
 
 
-def _line(engine: Loader, box: _Box) -> Any:
+def _line(engine: Loader, box: _Box, method: str = "pdftext") -> Any:
     line_class = engine("marker.schema.text.line").Line
     return engine("marker.providers").ProviderOutput(
-        line=line_class(polygon=_box(engine, box), page_id=0), spans=[]
+        line=line_class(
+            polygon=_box(engine, box), page_id=0, text_extraction_method=method
+        ),
+        spans=[],
     )
 
 
@@ -104,3 +115,61 @@ def test_line_without_a_text_block_makes_a_new_one(engine: Loader) -> None:
     assert _lines_of(page, new_blocks[0]) == [_LINE_BESIDE]
     assert _lines_of(page, picture) == []
     assert tuple(picture.polygon.bbox) == _PICTURE
+
+
+@pytest.mark.parametrize("method", ["pdftext", "surya"])
+@pytest.mark.parametrize("picture_kind", ["Picture", "Figure"])
+@pytest.mark.parametrize("text_kind", ["Text", "Caption"])
+def test_line_with_its_center_in_a_text_block_stays_out_of_a_picture(
+    engine: Loader, method: str, picture_kind: str, text_kind: str
+) -> None:
+    page = _page(engine)
+    picture = _add(engine, page, picture_kind, _PICTURE)
+    text = _add(engine, page, text_kind, _COVERED_TEXT)
+
+    page.merge_blocks([_line(engine, _LINE_OUT_OF_TEXT, method)], method)
+
+    assert _lines_of(page, text) == [_LINE_OUT_OF_TEXT]
+    assert _lines_of(page, picture) == []
+
+
+@pytest.mark.parametrize("method", ["pdftext", "surya"])
+def test_line_with_its_center_out_of_the_text_blocks_goes_to_the_picture(
+    engine: Loader, method: str
+) -> None:
+    page = _page(engine)
+    picture = _add(engine, page, "Picture", _PICTURE)
+    text = _add(engine, page, "Text", _COVERED_TEXT)
+
+    page.merge_blocks([_line(engine, _LINE_CENTER_OUT, method)], method)
+
+    assert _lines_of(page, picture) == [_LINE_CENTER_OUT]
+    assert _lines_of(page, text) == []
+
+
+@pytest.mark.parametrize("method", ["pdftext", "surya"])
+@pytest.mark.parametrize("kind", ["PageHeader", "PageFooter"])
+def test_page_header_still_takes_a_line_from_a_text_block(
+    engine: Loader, method: str, kind: str
+) -> None:
+    page = _page(engine)
+    header = _add(engine, page, kind, _HEADER)
+    text = _add(engine, page, "Text", _COVERED_TEXT)
+
+    page.merge_blocks([_line(engine, _LINE_OUT_OF_TEXT, method)], method)
+
+    assert _lines_of(page, header) == [_LINE_OUT_OF_TEXT]
+    assert _lines_of(page, text) == []
+
+
+@pytest.mark.parametrize("kind", ["Table", "Equation"])
+def test_table_or_formula_block_does_not_count_as_text(
+    engine: Loader, kind: str
+) -> None:
+    page = _page(engine)
+    picture = _add(engine, page, "Picture", _PICTURE)
+    _add(engine, page, kind, _COVERED_TEXT)
+
+    page.merge_blocks([_line(engine, _LINE_OUT_OF_TEXT)], "pdftext")
+
+    assert _lines_of(page, picture) == [_LINE_OUT_OF_TEXT]

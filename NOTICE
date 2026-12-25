@@ -573,6 +573,12 @@ of the repository holds each change with its diff.
   and the lines that another line covers. They follow the other lines and are
   read only while the page has fewer than three scores (2026-12-25). Changed
   file, under src/raw2md_engine/: `marker/builders/layer_fonts.py`.
+- A line whose center lies in a text block does not go to a picture or a
+  figure, even when their frame covers more of the line. The text blocks are
+  text, a list item, a heading, a caption, a footnote, and code. The rule
+  holds for the lines of the text layer and of the detector. A page header
+  or a footer takes a line by overlap as before (2026-12-25). Changed file,
+  under src/raw2md_engine/: `marker/schema/groups/page.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

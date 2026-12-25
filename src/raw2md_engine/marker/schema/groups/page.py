@@ -21,6 +21,16 @@ LINE_MAPPING_TYPE = list[tuple[int, ProviderOutput]]
 # renders none of its lines, so a text line beside a chart goes to text.
 PICTURE_BLOCK_TYPES = (BlockTypes.Picture, BlockTypes.Figure)
 PICTURE_LINE_MIN_INSIDE = 0.5
+# A line whose center lies in one of these blocks never goes to a picture: a
+# picture frame can cover a text block, and the line can stick out of the text.
+TEXT_BLOCK_TYPES = (
+    BlockTypes.Text,
+    BlockTypes.ListItem,
+    BlockTypes.SectionHeader,
+    BlockTypes.Caption,
+    BlockTypes.Footnote,
+    BlockTypes.Code,
+)
 
 
 class PageGroup(Group):
@@ -159,11 +169,24 @@ class PageGroup(Group):
         line_areas = np.array(
             [provider_output.line.polygon.area for provider_output in provider_outputs]
         )
+        text_bboxes = [
+            block.polygon.bbox
+            for block in blocks
+            if block.block_type in TEXT_BLOCK_TYPES
+        ]
+        centered_in_text = np.array(
+            [
+                any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in text_bboxes)
+                for x, y in (output.line.polygon.center for output in provider_outputs)
+            ],
+            dtype=bool,
+        )
         for block_idx, block in enumerate(blocks):
             if block.block_type not in PICTURE_BLOCK_TYPES:
                 continue
             column = intersection_matrix[:, block_idx]
             column[column < line_areas * PICTURE_LINE_MIN_INSIDE] = 0
+            column[centered_in_text] = 0
 
         for line_idx, line in enumerate(provider_outputs):
             intersection_line = intersection_matrix[line_idx]
