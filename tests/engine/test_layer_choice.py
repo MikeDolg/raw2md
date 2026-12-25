@@ -203,6 +203,14 @@ def test_scan_page_without_a_line_to_judge_goes_to_ocr(engine: Loader) -> None:
     assert document.reader.calls == []
 
 
+def test_covered_lines_alone_judge_a_scan_page(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 2, step=2.0, scan=True)
+    document.page(*[(_shift(_PRINTED), _SOUND)] * 2, step=2.0, scan=True)
+
+    assert document.methods() == ["pdftext", "surya"]
+
+
 def test_scan_page_that_goes_to_ocr_anyway_is_not_read(engine: Loader) -> None:
     document = _Document(engine)
     document.page(*[(_PRINTED, _SOUND)] * 4, step=2.0, scan=True)

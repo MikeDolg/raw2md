@@ -13,6 +13,8 @@ from ._helpers import Loader
 _PAGE = (600.0, 800.0)
 _BOX = (40.0, 100.0, 400.0, 118.0)
 _TEXT = "The invented pump lifts water to the upper tank"
+# Longer than a line that the font check compares.
+_LONG_TEXT = " ".join([_TEXT] * 3)
 _FONT = "ABCDEF+Invented-Roman"
 _SYMBOL = "ABCDEF+Invented-Symbol"
 _ALPHA = chr(0x03B1)
@@ -490,6 +492,79 @@ def test_block_of_a_line_of_a_scan_page(engine: Loader, name: str, count: int) -
     page.block(name, (0.0, 50.0, 600.0, 300.0))
     page.line((_TEXT, _FONT))
     assert len(page.of_scan()) == count
+
+
+def test_page_of_one_long_line_has_a_line_to_judge(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line((_LONG_TEXT, _FONT))
+    assert page.of_scan() == [_LONG_TEXT]
+    assert page.usable() == []
+
+
+def test_page_of_covered_lines_has_lines_to_judge(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line(("Fig. 14", _FONT))
+    page.line((_TEXT, _FONT), box=(40.0, 109.0, 400.0, 127.0))
+    page.line(("7 .", _FONT), box=(40.0, 118.0, 400.0, 136.0))
+    assert page.of_scan() == [_TEXT, "Fig. 14"]
+    assert page.usable() == []
+
+
+def test_long_and_covered_lines_go_last(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line((_LONG_TEXT, _FONT), box=_row(0))
+    page.line(("Fig. 14", _FONT), box=_row(1))
+    page.line((_TEXT, _FONT), box=_row(2))
+    page.line(("covered", _FONT), box=_row(4))
+    page.line(("covering", _FONT), box=_row(4))
+    assert page.of_scan() == [_TEXT, "Fig. 14", "covered", _LONG_TEXT, "covering"]
+
+
+def test_vertical_long_line_judges_no_scan_page(engine: Loader) -> None:
+    page = _Page(engine)
+    page.line((_LONG_TEXT, _FONT), box=(40.0, 100.0, 58.0, 460.0))
+    assert page.of_scan() == []
+
+
+@pytest.mark.parametrize(
+    "name", ["Picture", "Figure", "Table", "Form", "TableOfContents", "Equation"]
+)
+def test_long_and_covered_lines_of_a_block_stay_out(engine: Loader, name: str) -> None:
+    page = _Page(engine)
+    page.block(name, (0.0, 50.0, 600.0, 300.0))
+    page.line((_LONG_TEXT, _FONT))
+    page.line((_TEXT, _FONT))
+    assert page.of_scan() == []
+
+
+@pytest.mark.parametrize(
+    ("usual", "blank", "read"),
+    [
+        (3, False, [3]),
+        (2, False, [3]),
+        (3, True, [3, 3, 1]),
+        (12, True, [3, 3, 3]),
+    ],
+)
+def test_long_lines_are_read_for_missing_scores_only(
+    engine: Loader, fonts: types.ModuleType, usual: int, blank: bool, read: list[int]
+) -> None:
+    page = _Page(engine)
+    for index in range(usual):
+        page.line((f"{_TEXT} {index}", _FONT), box=_row(index))
+    for index in range(4):
+        page.line((f"{_LONG_TEXT} {index}", _FONT), box=_row(usual + index))
+    calls: list[list[str]] = []
+
+    def reader(lines: list[Any]) -> list[str]:
+        calls.append([line.text for line in lines])
+        return ["" if blank else line.text for line in lines]
+
+    fonts.score_lines({7: fonts.scan_page_lines(page.page, page.lines)}, reader)
+
+    assert [len(call) for call in calls] == read
+    long = [text for call in calls for text in call if text.startswith(_LONG_TEXT)]
+    assert len(long) == max(0, sum(read) - usual)
 
 
 def test_each_page_has_its_own_scores(fonts: types.ModuleType) -> None:

@@ -569,7 +569,11 @@ of the repository holds each change with its diff.
   is below 0.8, or when no line gives a score. A document read without OCR
   is not checked (2026-12-23). Changed files, under src/raw2md_engine/:
   `marker/builders/layer_fonts.py` and `marker/builders/line.py`.
+- The check of a scan page also reads the lines of more than 110 characters
+  and the lines that another line covers. They follow the other lines and are
+  read only while the page has fewer than three scores (2026-12-25). Changed
+  file, under src/raw2md_engine/: `marker/builders/layer_fonts.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-23.
+Last change: 2026-12-25.

@@ -53,7 +53,8 @@ MISRECOGNIZED_BELOW = 0.8
 # The letters and digits of a line that can judge a scan page when the page
 # has no longer line, such as a title page or a drawing with a caption.
 MIN_CHARACTERS = 4
-# Enough for the reading of a line of the largest length.
+# Enough for the reading of one line: a caption of 122 characters with formulas
+# took 77 tokens.
 READ_TOKENS = 128
 # Blocks whose lines no reading judges, but whose text the output shows.
 TABLE_BLOCKS = (BlockTypes.Table, BlockTypes.Form, BlockTypes.TableOfContents)
@@ -154,21 +155,29 @@ def scan_page_lines(
     """The lines that judge the layer of a scan page, in the order of reading.
 
     The lines with enough letters in words go first, and the short lines stand
-    in for them. Each group is spread over the page. A line of a formula gives
-    no verdict: its reading in LaTeX does not follow the order of the layer.
+    in for them. The overlong and the covered lines go last: a page of drawings
+    can have no other line than a long caption. Each group is spread over the
+    page. A line of a formula gives no verdict: its reading in LaTeX does not
+    follow the order of the layer.
     """
-    long, short = [], []
-    for provider_line in _readable_lines(
+    wordy, short, spare = [], [], []
+    for provider_line, is_clear in _level_lines(
         page, provider_lines, (*REREAD_EXCLUDED_BLOCKS, BlockTypes.Equation)
     ):
         text = _line_text(provider_line)
+        if sum(char.isalnum() for char in text) < MIN_CHARACTERS:
+            continue
         line = LayerLine(page.page_id, "", text, tuple(provider_line.line.polygon.bbox))
-        if _has_words(text):
-            long.append(line)
-        elif sum(char.isalnum() for char in text) >= MIN_CHARACTERS:
+        if not is_clear:
+            spare.append(line)
+        elif _has_words(text):
+            wordy.append(line)
+        else:
             short.append(line)
     return [
-        lines[index] for lines in (long, short) for index in spread_order(len(lines))
+        lines[index]
+        for lines in (wordy, short, spare)
+        for index in spread_order(len(lines))
     ]
 
 
@@ -233,16 +242,36 @@ def _readable_lines(
     provider_lines: list[ProviderOutput],
     excluded_blocks: tuple[BlockTypes, ...],
 ) -> list[ProviderOutput]:
+    return [
+        provider_line
+        for provider_line, is_clear in _level_lines(
+            page, provider_lines, excluded_blocks
+        )
+        if is_clear
+    ]
+
+
+def _level_lines(
+    page: PageGroup,
+    provider_lines: list[ProviderOutput],
+    excluded_blocks: tuple[BlockTypes, ...],
+) -> list[tuple[ProviderOutput, bool]]:
+    """The horizontal lines outside the excluded blocks.
+
+    The flag tells a line of a usual length that no other line covers.
+    """
     excluded = _boxes_of(page, excluded_blocks)
     boxes = [provider_line.line.polygon.bbox for provider_line in provider_lines]
     return [
-        provider_line
+        (
+            provider_line,
+            len(_line_text(provider_line)) <= MAX_LENGTH
+            and not _is_covered(index, boxes),
+        )
         for index, provider_line in enumerate(provider_lines)
-        if len(_line_text(provider_line)) <= MAX_LENGTH
-        and provider_line.line.polygon.width
+        if provider_line.line.polygon.width
         > MIN_ASPECT * provider_line.line.polygon.height
         and not bbox_center_in_blocks(boxes[index], excluded)
-        and not _is_covered(index, boxes)
     ]
 
 
