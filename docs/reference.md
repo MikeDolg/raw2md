@@ -185,8 +185,10 @@ image. The tool compares the letters and digits of the reading with the layer:
 - **Fonts.** The model reads up to 3 lines of each font. If they differ too much,
   the pages with a line of plain text or a table in that font go to recognition.
 - **Scan.** The model reads 3 lines of each scan page that passes the other
-  checks. Lines in tables, figures, and formulas do not count. A page without
-  any other line goes to recognition.
+  checks. Lines in tables, figures, and formulas do not count. The model reads a
+  line of more than 110 characters, or a line that another line covers, only
+  when the other lines are not enough. A page with no line to compare goes to
+  recognition.
 
 On a page that keeps its text layer, the engine still reads these parts from the
 page image:
@@ -199,7 +201,9 @@ page image:
 | a text block or a table cell with the signs of a misread formula | scans | it holds a formula |
 | a line with `^` or U+FFFD, the marks of a character that the OCR program did not read | scans | it holds text, and no such mark outside its formulas |
 
-A reading that repeats the same text many times never replaces the layer.
+A reading that repeats the same text many times never replaces the layer. A
+reading that stops at the length limit of the model replaces the layer only for
+a display formula.
 
 The checks have limits, and these defects can reach the result:
 
@@ -209,6 +213,9 @@ The checks have limits, and these defects can reach the result:
   around it;
 - errors in a few words of a scan whose other lines are right;
 - a loss of italic or bold type in a line that the model reads again.
+
+The scan check can also send a page with a sound layer to recognition. This
+happens on a page with almost no text outside its tables, figures, and formulas.
 
 To recognize all page images instead, use LLM-OCR mode (`-e <model>`).
 
@@ -227,6 +234,15 @@ book.md           # result
 book/             # images
 book.debug/       # stage snapshots, only with -d
 ```
+
+In a `pdf` or a `djvu` that `raw2md-engine` converts, the text inside a picture
+stays in the image file only. The frame of a picture can also cover a paragraph
+or a caption, and those lines stay in the `md`. Two limits apply:
+
+- a label of a drawing reaches the `md` when the layout model marks it as text;
+- a line of a paragraph is lost when the frame of a page header or a page footer
+  covers more of it than the frame of the paragraph, because the `md` holds no
+  page headers and page footers.
 
 The image links are relative and use the `/` separator. Therefore you can move
 the result together with the image folder. In a link path, these characters
