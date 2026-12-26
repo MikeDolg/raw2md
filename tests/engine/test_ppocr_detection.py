@@ -41,9 +41,20 @@ def cache_clears(engine: Loader) -> Iterator[list[None]]:
 
 
 @dataclass
+class _Map:
+    """The probability map of the model, with the type of its values."""
+
+    dtype: str = "float16"
+
+    def float(self) -> _Map:
+        return _Map("float32")
+
+
+@dataclass
 class _Pixels:
     images: list[Image.Image]
     moved_to: tuple[Any, ...] = ()
+    last_hidden_state: _Map = field(default_factory=_Map)
 
     def to(self, *args: Any) -> _Pixels:
         self.moved_to = args
@@ -81,6 +92,7 @@ class _Processor:
     def post_process_object_detection(
         self, outputs: _Pixels, target_sizes: Any, **values: Any
     ) -> list[dict[str, _Boxes]]:
+        assert outputs.last_hidden_state.dtype == "float32"
         self.calls.append({"target_sizes": target_sizes.tolist(), **values})
         return [
             {"boxes": _Boxes(np.array(self.quads[image.width], np.int16))}
@@ -196,6 +208,18 @@ def test_predictor_takes_the_values_of_the_model_authors(
             "max_candidates": 3000,
         }
     ]
+
+
+def test_boxes_of_a_side_past_int16_come_back_in_image_pixels(
+    ppocr: types.ModuleType, cache_clears: list[None]
+) -> None:
+    processor = _Processor({1000: [_rect(10, 32000, 200, 32020)]})
+    image = Image.new("L", (1000, 2 * 32767))
+
+    (result,) = _predictor(ppocr, processor)([image])
+
+    assert processor.calls[0]["target_sizes"] == [[32767, 500]]
+    assert _bboxes(result) == [[20, 64000, 400, 64040]]
 
 
 def test_an_image_without_text_has_no_boxes(

@@ -33,6 +33,8 @@ POST_PROCESS = {
 }
 # `box_threshold` already chose the boxes, so no later threshold must cut one.
 CONFIDENCE = 1.0
+# The post-processor gives int16 coordinates, so a longer side would wrap.
+MAX_SIDE = 32767
 
 
 def line_result(quads: Any, size: tuple[int, int]) -> TextDetectionResult:
@@ -85,13 +87,19 @@ class PPOCRDetectionPredictor:
             outputs = self.model(
                 pixel_values=inputs["pixel_values"].to(self.device, self.dtype)
             )
+        # OpenCV reads no float16 map.
+        outputs.last_hidden_state = outputs.last_hidden_state.float()
+        # Rounded up, so a thin image keeps a side of one pixel at least.
+        longest = max(*image.size, MAX_SIDE)
+        width, height = (-(-side * MAX_SIDE // longest) for side in image.size)
         found = self.processor.post_process_object_detection(
             outputs,
-            target_sizes=torch.tensor([[image.height, image.width]]),
+            target_sizes=torch.tensor([[height, width]]),
             **POST_PROCESS,
         )[0]
         # An image without text gives an array without the corner axes.
-        quads = found["boxes"].cpu().numpy().reshape(-1, 4, 2)
+        quads = found["boxes"].cpu().numpy().reshape(-1, 4, 2).astype(float)
+        quads *= (image.width / width, image.height / height)
         return line_result(join_quads(quads) if join_rows else quads, image.size)
 
     def __call__(
