@@ -14,6 +14,7 @@ from PIL import Image
 
 from raw2md_engine.surya.common.polygon import PolygonBox
 from raw2md_engine.surya.common.util import clean_boxes
+from raw2md_engine.surya.detection.rows import join_quads
 from raw2md_engine.surya.detection.schema import TextDetectionResult
 
 # The checkpoint folder under the weights folder of the engine.
@@ -74,7 +75,7 @@ class PPOCRDetectionPredictor:
         processor = AutoImageProcessor.from_pretrained(path)
         return cls(model.to(device).eval(), processor, device, dtype)
 
-    def _detect(self, image: Image.Image) -> TextDetectionResult:
+    def _detect(self, image: Image.Image, join_rows: bool) -> TextDetectionResult:
         import torch
 
         inputs = self.processor(
@@ -91,21 +92,26 @@ class PPOCRDetectionPredictor:
         )[0]
         # An image without text gives an array without the corner axes.
         quads = found["boxes"].cpu().numpy().reshape(-1, 4, 2)
-        return line_result(quads, image.size)
+        return line_result(join_quads(quads) if join_rows else quads, image.size)
 
     def __call__(
-        self, images: list[Image.Image], batch_size: int | None = None
+        self,
+        images: list[Image.Image],
+        batch_size: int | None = None,
+        join_rows: bool = False,
     ) -> list[TextDetectionResult]:
         """Find the lines of each image, in order.
 
         `batch_size` has no effect: the images differ in size, and a batch
-        raises the memory peak for almost no time.
+        raises the memory peak for almost no time. `join_rows` puts the parts of
+        a row with an inline fraction into one box. It is for pages only: in a
+        table it would join the values of two rows.
         """
         import torch
         from tqdm import tqdm
 
         results = [
-            self._detect(image)
+            self._detect(image, join_rows)
             for image in tqdm(
                 images, desc="Detecting bboxes", disable=self.disable_tqdm
             )

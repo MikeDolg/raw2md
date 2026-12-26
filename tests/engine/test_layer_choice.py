@@ -42,15 +42,20 @@ class _Reader:
 
 
 class _Detector:
-    """Finds `boxes` on each page, and counts the pages that it gets."""
+    """Finds `boxes` on each page, and counts the pages that it gets.
+
+    `join_rows` holds the last request to join the parts of a row.
+    """
 
     def __init__(self) -> None:
         self.disable_tqdm = False
         self.pages = 0
         self.boxes: list[Any] = []
+        self.join_rows = False
 
-    def __call__(self, images: list[Any]) -> list[Any]:
+    def __call__(self, images: list[Any], join_rows: bool = False) -> list[Any]:
         self.pages += len(images)
+        self.join_rows = join_rows
         return [SimpleNamespace(bboxes=self.boxes) for _ in images]
 
 
@@ -179,6 +184,7 @@ def test_every_detected_box_becomes_a_line_of_an_ocr_page(engine: Loader) -> Non
 
     assert ocr_lines[0] == []
     assert [line.line.polygon.bbox for line in ocr_lines[1]] == frames
+    assert document.detector.join_rows
 
 
 @pytest.mark.parametrize("block", ["Table", "Form", "TableOfContents"])

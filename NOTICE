@@ -608,7 +608,15 @@ of the repository holds each change with its diff.
   `surya/detection/model/`, `surya/common/load.py`, `surya/common/predictor.py`,
   `surya/common/pretrained.py`, `surya/common/s3.py`,
   `surya/common/xla.py`, and `surya/logging.py`.
+- The line detector joins the boxes of one page row at an inline fraction:
+  the numerator, the denominator, and the text beside the bar. A small box
+  that stands off the middle of the line beside it, an index or an exponent,
+  joins this line. The line builder asks for the join. The table processor
+  does not, because the values of two rows look the same as a fraction
+  (2026-12-27). Added file, under src/raw2md_engine/:
+  `surya/detection/rows.py`. Changed files: `surya/detection/ppocr.py` and
+  `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-26.
+Last change: 2026-12-27.

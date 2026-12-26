@@ -162,6 +162,23 @@ def test_predictor_reads_one_image_at_a_time(
     assert len(cache_clears) == 1
 
 
+def test_predictor_joins_the_parts_of_a_row_on_request(
+    ppocr: types.ModuleType, cache_clears: list[None]
+) -> None:
+    lines = [_rect(10, y, 290, y + 20) for y in (150, 180, 210, 240)]
+    row = [_rect(10, 100, 90, 120), _rect(95, 88, 120, 108), _rect(95, 112, 120, 132)]
+    predictor = _predictor(ppocr, _Processor({300: [*row, *lines]}))
+    image = Image.new("RGB", (300, 300))
+
+    (apart,), (joined,) = predictor([image]), predictor([image], join_rows=True)
+
+    assert len(apart.bboxes) == 7
+    assert sorted(_bboxes(joined)) == [
+        [10, 88, 120, 132],
+        *([10, y, 290, y + 20] for y in (150, 180, 210, 240)),
+    ]
+
+
 def test_predictor_takes_the_values_of_the_model_authors(
     ppocr: types.ModuleType, cache_clears: list[None]
 ) -> None:

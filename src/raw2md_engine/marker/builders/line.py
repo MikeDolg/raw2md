@@ -110,7 +110,9 @@ class LineBuilder(BaseBuilder):
         self, page_images: list[Image.Image], run_detection: list[bool]
     ):
         self.detection_model.disable_tqdm = self.disable_tqdm
-        page_detection_results = self.detection_model(images=page_images)
+        page_detection_results = self.detection_model(
+            images=page_images, join_rows=True
+        )
 
         assert len(page_detection_results) == sum(run_detection)
         detection_results = []
