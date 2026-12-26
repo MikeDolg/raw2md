@@ -586,7 +586,14 @@ of the repository holds each change with its diff.
   takes a line of a text block under the frame of a picture (2026-12-25).
   Changed files, under src/raw2md_engine/: `marker/builders/layer_fonts.py`,
   `marker/builders/line.py`, and `marker/builders/ocr.py`.
+- A new module detects the text lines of page images and table crops with
+  PP-OCRv6 medium. It takes one image at a time in its own size, applies the
+  post-processing values of the model authors, and drops a box inside another
+  one. No other module calls it yet. The shared helpers import no torch, and
+  the padding of a batch, which nothing called, goes from them (2026-12-26).
+  Added file, under src/raw2md_engine/surya/: `detection/ppocr.py`. Changed
+  file, under src/raw2md_engine/surya/: `common/util.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-25.
+Last change: 2026-12-26.

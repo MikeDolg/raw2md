@@ -1,9 +1,6 @@
 import copy
 from functools import lru_cache
 
-import torch
-import torch.nn.functional as F
-
 from raw2md_engine.surya.common.polygon import PolygonBox
 
 
@@ -221,14 +218,3 @@ def get_top_scripts(text: str, max_scripts: int = 5):
         top_scripts.insert(0, "math")
 
     return top_scripts[:max_scripts]
-
-
-def pad_to_batch_size(tensor: torch.Tensor, batch_size: int):
-    current_batch_size = tensor.shape[0]
-    if current_batch_size >= batch_size:
-        return tensor
-
-    pad_size = batch_size - current_batch_size
-    padding = (0, 0) * (tensor.dim() - 1) + (0, pad_size)
-
-    return F.pad(tensor, padding, mode="constant", value=0)

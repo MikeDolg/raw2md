@@ -20,6 +20,7 @@ _TORCH_FREE = (
     "marker.processors.ignoretext",
     "marker.processors.list",
     "marker.processors.sectionheader",
+    "surya.detection.ppocr",
     "pdftext.extraction",
     "pdftext.tables",
     "pdftext.pdf.links",
