@@ -11,6 +11,7 @@ from ._helpers import Loader, engine_copy
 
 _TORCH_FREE = (
     "marker.settings",
+    "marker.builders.line",
     "marker.converters.pdf",
     "marker.renderers",
     "marker.renderers.markdown",
@@ -20,6 +21,7 @@ _TORCH_FREE = (
     "marker.processors.ignoretext",
     "marker.processors.list",
     "marker.processors.sectionheader",
+    "marker.processors.table",
     "surya.detection.ppocr",
     "pdftext.extraction",
     "pdftext.tables",
@@ -30,20 +32,6 @@ _TORCH_FREE = (
 @pytest.mark.parametrize("name", _TORCH_FREE)
 def test_module_imports_without_torch(engine: Loader, name: str) -> None:
     engine(name)
-
-
-def test_table_processor_imports_with_surya_stubs(engine: Loader) -> None:
-    table = engine("marker.processors.table")
-    detection = engine("surya.detection")
-    assert table.DetectionPredictor is detection.DetectionPredictor
-    with pytest.raises(AssertionError, match="runs a model"):
-        detection.DetectionPredictor()()
-
-
-def test_surya_stub_exposes_the_real_schema(engine: Loader) -> None:
-    recognition = engine("surya.recognition")
-    schema = engine("surya.recognition.schema")
-    assert recognition.TextLine is schema.TextLine
 
 
 def test_torch_is_hidden(engine: Loader) -> None:

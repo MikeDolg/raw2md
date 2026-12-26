@@ -43,9 +43,7 @@ def line_result(quads: Any, size: tuple[int, int]) -> TextDetectionResult:
     for box in boxes:
         box.fit_to_bounds(bounds)
     # A box inside another one would give its text twice.
-    return TextDetectionResult(
-        bboxes=clean_boxes(boxes), heatmap=None, affinity_map=None, image_bbox=bounds
-    )
+    return TextDetectionResult(bboxes=clean_boxes(boxes), image_bbox=bounds)
 
 
 class PPOCRDetectionPredictor:

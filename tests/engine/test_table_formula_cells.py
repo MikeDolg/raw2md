@@ -296,9 +296,7 @@ def test_the_rule_covers_the_tables_of_a_page_with_common_letters(
     module = engine("marker.processors.table")
     monkeypatch.setattr(module, "table_output", layer)
     model = _Model(engine, ["\\(S=VT\\)"], cut=False)
-    processor = module.TableProcessor(
-        model, _GridModel(engine), lambda images, batch_size: [], {}
-    )
+    processor = module.TableProcessor(model, _GridModel(engine), lambda images: [], {})
     # Without a table to read whole, the last call to the model holds no image.
     monkeypatch.setattr(processor, "assign_ocr_lines", lambda tables, blocks: None)
 

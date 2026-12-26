@@ -42,15 +42,16 @@ class _Reader:
 
 
 class _Detector:
-    """Finds no line, and counts the pages that it gets."""
+    """Finds `boxes` on each page, and counts the pages that it gets."""
 
     def __init__(self) -> None:
         self.disable_tqdm = False
         self.pages = 0
+        self.boxes: list[Any] = []
 
-    def __call__(self, images: list[Any], batch_size: int) -> list[Any]:
+    def __call__(self, images: list[Any]) -> list[Any]:
         self.pages += len(images)
-        return [SimpleNamespace(bboxes=[]) for _ in images]
+        return [SimpleNamespace(bboxes=self.boxes) for _ in images]
 
 
 class _Document:
@@ -123,10 +124,15 @@ class _Document:
 
     def methods(self, **config: Any) -> list[str]:
         """The source of the text of each page after the choice."""
+        self.all_lines(**config)
+        return [page.text_extraction_method for page in self.pages]
+
+    def all_lines(self, **config: Any) -> Any:
+        """The layer lines and the OCR lines of each page."""
         builder = self.engine("marker.builders.line").LineBuilder(
             detection_model=self.detector,
             recognition_model=self.reader,
-            config={"detection_batch_size": 4, **config},
+            config=config,
         )
         provider = SimpleNamespace(
             page_lines=self.page_lines,
@@ -136,8 +142,7 @@ class _Document:
         document = self.engine("marker.schema.document").Document(
             filepath="invented.pdf", pages=self.pages
         )
-        builder.get_all_lines(document, provider)
-        return [page.text_extraction_method for page in self.pages]
+        return builder.get_all_lines(document, provider)
 
 
 def test_sound_layer_stays(engine: Loader) -> None:
@@ -157,6 +162,23 @@ def test_pages_of_a_broken_font_go_to_ocr(engine: Loader) -> None:
 
     assert document.methods() == ["pdftext", "surya", "surya"]
     assert document.detector.pages == 2
+
+
+def test_every_detected_box_becomes_a_line_of_an_ocr_page(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND))
+    document.page((_shift(_PRINTED), _BROKEN))
+    box = engine("surya.common.polygon").PolygonBox
+    frames = [[40.0, 100.0, 400.0, 118.0], [40.0, 130.0, 400.0, 148.0]]
+    document.detector.boxes = [
+        box(polygon=frame, confidence=confidence)
+        for frame, confidence in zip(frames, (0.5, None), strict=True)
+    ]
+
+    _, ocr_lines = document.all_lines()
+
+    assert ocr_lines[0] == []
+    assert [line.line.polygon.bbox for line in ocr_lines[1]] == frames
 
 
 @pytest.mark.parametrize("block", ["Table", "Form", "TableOfContents"])

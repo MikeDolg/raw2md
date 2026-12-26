@@ -15,14 +15,14 @@ _PREDICTORS = (
     "V4LayoutPredictor",
     "XiaomiRecognitionPredictor",
     "TableTransformerPredictor",
-    "DetectionPredictor",
+    "PPOCRDetectionPredictor",
 )
 
 
 class _Predictor:
-    """Loads by its constructor or by `load`, as the real predictors do."""
+    """Loads by `load`, as the real predictors do."""
 
-    def __init__(self, device: Any = None, dtype: Any = None) -> None:
+    def __init__(self, device: Any, dtype: Any) -> None:
         self.device = device
         self.dtype = dtype
 

@@ -14,7 +14,7 @@ from pathlib import Path
 REPO_ID = "MikeDolg/raw2md-models"
 
 # The full commit hash: a branch name would let the files change under a release.
-REVISION = "a1fab9f5184f3f773de715d4be213c3e5988a052"
+REVISION = "b9c9a383684767635b8b63fc5b273a1ddaff9cb4"
 
 STAMP_NAME = "revision"
 
@@ -50,14 +50,15 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
         "model.safetensors",
         "preprocessor_config.json",
     ),
-    "text_detection/surya-2025_05_07": (
+    "text_detection/pp-ocrv6-medium-2026_06_12": (
         ".gitattributes",
+        "LICENSE",
         "README.md",
         "config.json",
+        "inference.yml",
         "manifest.json",
         "model.safetensors",
         "preprocessor_config.json",
-        "training_args.bin",
     ),
     # The checkpoint keeps the images and the evaluation records of its model
     # card, which the engine does not read.
@@ -79,10 +80,8 @@ _CHECKPOINTS: dict[str, tuple[str, ...]] = {
 # config.json, so the first download of each installation fetches it.
 COUNTER_FILE = "config.json"
 
-# The license travels with the weights it governs.
 FILES: tuple[str, ...] = (
     COUNTER_FILE,
-    "DATALAB_MODEL_LICENSE",
     *(f"{folder}/{name}" for folder, names in _CHECKPOINTS.items() for name in names),
 )
 

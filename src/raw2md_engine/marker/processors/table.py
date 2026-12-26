@@ -17,7 +17,6 @@ from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.blocks.tablecell import TableCell
 from raw2md_engine.marker.schema.document import Document
 from raw2md_engine.marker.schema.polygon import PolygonBox
-from raw2md_engine.marker.settings import settings
 from raw2md_engine.marker.util import (
     SOFT_HYPHEN,
     fix_text_keep_width,
@@ -26,7 +25,8 @@ from raw2md_engine.marker.util import (
 )
 from raw2md_engine.marker.utils.image import is_blank_cell
 from raw2md_engine.pdftext.extraction import table_output
-from raw2md_engine.surya.detection import DetectionPredictor, TextDetectionResult
+from raw2md_engine.surya.detection.ppocr import PPOCRDetectionPredictor
+from raw2md_engine.surya.detection.schema import TextDetectionResult
 from raw2md_engine.surya.recognition.schema import TextLine
 from raw2md_engine.surya.recognition.xiaomi import (
     TEXT_TASK,
@@ -88,11 +88,6 @@ class TableProcessor(BaseProcessor):
         "The batch size to use for the table recognition model.",
         "Default is None, which will use the default batch size for the model.",
     ] = None
-    detection_batch_size: Annotated[
-        int,
-        "The batch size to use for the table detection model.",
-        "Default is None, which will use the default batch size for the model.",
-    ] = None
     recognition_batch_size: Annotated[
         int,
         "The number of cell crops that the recognition model reads at once.",
@@ -126,7 +121,7 @@ class TableProcessor(BaseProcessor):
         self,
         recognition_model: XiaomiRecognitionPredictor,
         table_rec_model: TableTransformerPredictor,
-        detection_model: DetectionPredictor,
+        detection_model: PPOCRDetectionPredictor,
         config=None,
     ):
         super().__init__(config)
@@ -850,7 +845,6 @@ class TableProcessor(BaseProcessor):
 
         detection_results: list[TextDetectionResult] = self.detection_model(
             images=[table_blocks[i]["table_image"] for i in ocr_idxs],
-            batch_size=self.get_detection_batch_size(),
         )
         assert len(detection_results) == len(ocr_idxs), (
             "Every OCRed table requires a text detection result"
@@ -963,10 +957,3 @@ class TableProcessor(BaseProcessor):
         if _ABSOLUTE_VALUE.match(text):
             return text
         return _EDGE_RULES.sub("", text)
-
-    def get_detection_batch_size(self):
-        if self.detection_batch_size is not None:
-            return self.detection_batch_size
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 10
-        return 4

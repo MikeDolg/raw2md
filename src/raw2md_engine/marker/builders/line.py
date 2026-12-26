@@ -29,10 +29,9 @@ from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.marker.schema.polygon import PolygonBox
 from raw2md_engine.marker.schema.registry import get_block_class
 from raw2md_engine.marker.schema.text.line import Line
-from raw2md_engine.marker.settings import settings
 from raw2md_engine.marker.util import matrix_intersection_area, sort_text_lines
 from raw2md_engine.marker.utils.image import is_blank_image
-from raw2md_engine.surya.detection import DetectionPredictor
+from raw2md_engine.surya.detection.ppocr import PPOCRDetectionPredictor
 from raw2md_engine.surya.recognition.xiaomi import XiaomiRecognitionPredictor
 
 
@@ -41,11 +40,6 @@ class LineBuilder(BaseBuilder):
     A builder for detecting text lines. Merges the detected lines with the lines from the provider
     """
 
-    detection_batch_size: Annotated[
-        int,
-        "The batch size to use for the detection model.",
-        "Default is None, which will use the default batch size for the model.",
-    ] = None
     recognition_batch_size: Annotated[
         int,
         "The number of layer lines that the recognition model reads at once.",
@@ -94,13 +88,10 @@ class LineBuilder(BaseBuilder):
         "Disable OCR for the document. This will only use the lines from the provider.",
     ] = False
     keep_chars: Annotated[bool, "Keep individual characters."] = False
-    detection_line_min_confidence: Annotated[
-        float, "Minimum confidence for a detected line to be included"
-    ] = 0.8
 
     def __init__(
         self,
-        detection_model: DetectionPredictor,
+        detection_model: PPOCRDetectionPredictor,
         recognition_model: XiaomiRecognitionPredictor,
         config=None,
     ):
@@ -115,20 +106,11 @@ class LineBuilder(BaseBuilder):
         provider_lines, ocr_lines = self.get_all_lines(document, provider)
         self.merge_blocks(document, provider_lines, ocr_lines)
 
-    def get_detection_batch_size(self):
-        if self.detection_batch_size is not None:
-            return self.detection_batch_size
-        if settings.TORCH_DEVICE_MODEL == "cuda":
-            return 10
-        return 4
-
     def get_detection_results(
         self, page_images: list[Image.Image], run_detection: list[bool]
     ):
         self.detection_model.disable_tqdm = self.disable_tqdm
-        page_detection_results = self.detection_model(
-            images=page_images, batch_size=self.get_detection_batch_size()
-        )
+        page_detection_results = self.detection_model(images=page_images)
 
         assert len(page_detection_results) == sum(run_detection)
         detection_results = []
@@ -217,9 +199,7 @@ class LineBuilder(BaseBuilder):
             detection_boxes = []
             if detection_result:
                 detection_boxes = [
-                    PolygonBox(polygon=box.polygon)
-                    for box in detection_result.bboxes
-                    if box.confidence > self.detection_line_min_confidence
+                    PolygonBox(polygon=box.polygon) for box in detection_result.bboxes
                 ]
 
             detection_boxes = sort_text_lines(detection_boxes)

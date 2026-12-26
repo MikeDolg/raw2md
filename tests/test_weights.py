@@ -16,7 +16,7 @@ from raw2md import paths
 from raw2md.engines import weights
 
 _SURYA = Path(__file__).resolve().parent.parent / "src" / "raw2md_engine" / "surya"
-_SURYA_SETTINGS = _SURYA / "settings.py"
+_DETECTION_PREDICTOR = _SURYA / "detection" / "ppocr.py"
 _LAYOUT_PREDICTOR = _SURYA / "layout" / "v4.py"
 _RECOGNITION_PREDICTOR = _SURYA / "recognition" / "xiaomi.py"
 _TABLE_PREDICTOR = _SURYA / "table_rec" / "table_transformer.py"
@@ -82,22 +82,6 @@ def test_the_folder_is_under_the_service_directory(home: Path) -> None:
     assert paths.models_dir() == home / ".raw2md" / "models"
 
 
-def test_every_engine_checkpoint_has_its_files() -> None:
-    tree = ast.parse(_SURYA_SETTINGS.read_text(encoding="utf-8"))
-    checkpoints = {
-        node.value.removeprefix("s3://")
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value.startswith("s3://")
-    }
-    assert checkpoints
-    for checkpoint in checkpoints:
-        task, date = checkpoint.split("/")
-        for name in ("manifest.json", "config.json", "model.safetensors"):
-            assert f"{task}/surya-{date}/{name}" in weights.FILES
-
-
 def test_every_checkpoint_folder_belongs_to_a_model() -> None:
     tasks = {name.split("/")[0] for name in weights.FILES if "/" in name}
     assert tasks == {
@@ -143,6 +127,19 @@ def _checkpoint(predictor: Path) -> str:
     ]
     assert len(checkpoints) == 1
     return checkpoints[0]
+
+
+def test_the_detection_checkpoint_has_its_files() -> None:
+    checkpoint = _checkpoint(_DETECTION_PREDICTOR)
+    names = (
+        "LICENSE",
+        "manifest.json",
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+    )
+    for name in names:
+        assert f"{checkpoint}/{name}" in weights.FILES
 
 
 def test_the_recognition_checkpoint_has_its_files() -> None:

@@ -4,7 +4,7 @@ os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = (
     "1"  # Transformers uses .isin for an op, which is not supported on MPS
 )
 
-from raw2md_engine.surya.detection import DetectionPredictor
+from raw2md_engine.surya.detection.ppocr import PPOCRDetectionPredictor
 from raw2md_engine.surya.layout.v4 import V4LayoutPredictor
 from raw2md_engine.surya.recognition.xiaomi import XiaomiRecognitionPredictor
 from raw2md_engine.surya.settings import settings as surya_settings
@@ -24,5 +24,5 @@ def create_model_dict(
             device=device, dtype=dtype
         ),
         "table_rec_model": TableTransformerPredictor.load(device=device, dtype=dtype),
-        "detection_model": DetectionPredictor(device=device, dtype=dtype),
+        "detection_model": PPOCRDetectionPredictor.load(device=device, dtype=dtype),
     }

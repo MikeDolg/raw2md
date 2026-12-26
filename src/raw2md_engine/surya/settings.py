@@ -1,6 +1,3 @@
-import os
-from collections.abc import Callable
-
 import torch
 
 
@@ -8,12 +5,7 @@ class Settings:
     # Fixed values: the engine reads no environment variable and no settings
     # file. The caller passes the device and the batch size.
 
-    # General
-    IMAGE_DPI: int = 96  # Used for detection, layout, reading order
-    IN_STREAMLIT: bool = False  # Whether we're running in streamlit
-    DISABLE_TQDM: bool = False  # Disable tqdm progress bars
     MODEL_DIR: str | None = None  # Set by marker.models.create_model_dict
-    LOGLEVEL: str = "INFO"  # Logging level
 
     @property
     def TORCH_DEVICE_MODEL(self) -> str:
@@ -32,63 +24,6 @@ class Settings:
             pass
 
         return "cpu"
-
-    # Text detection
-    DETECTOR_BATCH_SIZE: int | None = None  # Defaults to 2 for CPU/MPS, 32 otherwise
-    DETECTOR_MODEL_CHECKPOINT: str = "s3://text_detection/2025_05_07"
-    DETECTOR_IMAGE_CHUNK_HEIGHT: int = (
-        1400  # Height at which to slice images vertically
-    )
-    DETECTOR_TEXT_THRESHOLD: float = (
-        0.6  # Threshold for text detection (above this is considered text)
-    )
-    DETECTOR_BLANK_THRESHOLD: float = (
-        0.35  # Threshold for blank space (below this is considered blank)
-    )
-    DETECTOR_POSTPROCESSING_CPU_WORKERS: int = min(
-        8, os.cpu_count()
-    )  # Number of workers for postprocessing
-    DETECTOR_MIN_PARALLEL_THRESH: int = (
-        3  # Minimum number of images before we parallelize
-    )
-    DETECTOR_BOX_Y_EXPAND_MARGIN: float = (
-        0.05  # Margin by which to expand detected boxes vertically
-    )
-    COMPILE_DETECTOR: bool = False
-
-    RECOGNITION_PAD_VALUE: int = 255  # Should be 0 or 255
-
-    COMPILE_ALL: bool = False
-
-    @property
-    def DETECTOR_STATIC_CACHE(self) -> bool:
-        return (
-            self.COMPILE_ALL
-            or self.COMPILE_DETECTOR
-            or self.TORCH_DEVICE_MODEL == "xla"
-        )  # We need to static cache and pad to batch size for XLA, since it will recompile otherwise
-
-    @property
-    def MODEL_DTYPE(self) -> torch.dtype:
-        if self.TORCH_DEVICE_MODEL == "cpu":
-            return torch.float32
-        if self.TORCH_DEVICE_MODEL == "xla":
-            return torch.bfloat16
-        return torch.float16
-
-    @property
-    def MODEL_DTYPE_BFLOAT(self) -> torch.dtype:
-        if self.TORCH_DEVICE_MODEL == "cpu":
-            return torch.float32
-        if self.TORCH_DEVICE_MODEL == "mps":
-            return torch.bfloat16
-        return torch.bfloat16
-
-    @property
-    def INFERENCE_MODE(self) -> Callable:
-        if self.TORCH_DEVICE_MODEL == "xla":
-            return torch.no_grad
-        return torch.inference_mode
 
 
 settings = Settings()

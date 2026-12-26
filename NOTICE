@@ -589,10 +589,25 @@ of the repository holds each change with its diff.
 - A new module detects the text lines of page images and table crops with
   PP-OCRv6 medium. It takes one image at a time in its own size, applies the
   post-processing values of the model authors, and drops a box inside another
-  one. No other module calls it yet. The shared helpers import no torch, and
-  the padding of a batch, which nothing called, goes from them (2026-12-26).
-  Added file, under src/raw2md_engine/surya/: `detection/ppocr.py`. Changed
-  file, under src/raw2md_engine/surya/: `common/util.py`.
+  one. The shared helpers import no torch, and the padding of a batch, which
+  nothing called, goes from them (2026-12-26). Added file, under
+  src/raw2md_engine/surya/: `detection/ppocr.py`. Changed file, under
+  src/raw2md_engine/surya/: `common/util.py`.
+- The model dictionary builds the new line detector. The line builder and the
+  table processor take every box that it returns and pass no batch size. The
+  detection result holds no heatmap and no affinity map. The detector of the
+  copy goes with its model code and settings. The base classes, the helpers,
+  and the logging that only this detector used go as well (2026-12-26).
+  Changed files, under src/raw2md_engine/: `marker/models.py`,
+  `marker/builders/line.py`, `marker/processors/table.py`,
+  `surya/detection/__init__.py`, `surya/detection/ppocr.py`,
+  `surya/detection/schema.py`, `surya/common/util.py`, and
+  `surya/settings.py`. Removed files: `surya/detection/heatmap.py`,
+  `surya/detection/loader.py`, `surya/detection/parallel.py`,
+  `surya/detection/processor.py`, `surya/detection/util.py`,
+  `surya/detection/model/`, `surya/common/load.py`, `surya/common/predictor.py`,
+  `surya/common/pretrained.py`, `surya/common/s3.py`,
+  `surya/common/xla.py`, and `surya/logging.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
