@@ -42,14 +42,20 @@ ROW_MIDDLE = 0.4
 def sort_rows(boxes: list[PolygonBox]) -> list[PolygonBox]:
     """The detector boxes row by row from the top, each row from the left.
 
-    The tops of the boxes of one row differ, so the tops give no row order.
+    The tops of the boxes of one row differ, so the tops give no row order. A
+    box below every box of a row starts a row of its own: small print stands
+    closer than the median box height tells.
     """
     if not boxes:
         return []
     near = ROW_MIDDLE * float(np.median([box.height for box in boxes]))
     rows: list[list[PolygonBox]] = []
     for box in sorted(boxes, key=lambda box: box.center[1]):
-        if rows and box.center[1] - np.mean([b.center[1] for b in rows[-1]]) < near:
+        if (
+            rows
+            and box.center[1] - np.mean([b.center[1] for b in rows[-1]]) < near
+            and box.y_start < max(b.y_end for b in rows[-1])
+        ):
             rows[-1].append(box)
         else:
             rows.append([box])

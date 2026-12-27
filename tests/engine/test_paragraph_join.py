@@ -371,6 +371,24 @@ def test_columns_in_two_languages_stay_apart(engine: Loader, line_end: float) ->
     assert "Pump Works for the valve." in _paragraphs(_join(engine, pages))
 
 
+def test_columns_of_unequal_width_in_two_languages_stay_apart(engine: Loader) -> None:
+    pages = _Pages(engine, 1)
+    for number, top in enumerate((60.0, 160.0, 260.0, 360.0)):
+        pages.text(0, [(f"Left paragraph {number}.", (50, top, 340, top + 18))])
+    pages.text(
+        0,
+        [
+            ("The valve opens when the pressure in the", (50, 700, 340, 718)),
+            (_OPEN_END, (50, 721, 339, 739)),
+        ],
+    )
+    pages.text(0, [("Pump Works for the valve.", (365, 60, 560, 78))])
+    for number, top in enumerate((160.0, 260.0, 360.0)):
+        pages.text(0, [(f"Right paragraph {number}.", (365, top, 540, top + 18))])
+
+    assert "Pump Works for the valve." in _paragraphs(_join(engine, pages))
+
+
 def test_page_break_after_columns_in_two_languages_keeps_two_paragraphs(
     engine: Loader,
 ) -> None:

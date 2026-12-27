@@ -625,8 +625,9 @@ of the repository holds each change with its diff.
   half breaks off its sentence. Without text evidence, no paragraph joins
   from or to a page whose two columns start at least three blocks, and 80 %
   of the blocks of the column with fewer, side by side: such a page prints
-  one text in two languages (2026-12-27). Changed file, under
-  src/raw2md_engine/: `marker/processors/text.py`.
+  one text in two languages. The two columns part at the gap between their
+  blocks, which can stand off the middle of the page (2026-12-27). Changed
+  file, under src/raw2md_engine/: `marker/processors/text.py`.
 - On a page that OCR reads, a detected line cuts the height of a table cell
   only from the row above or below. A line whose middle lies in the cell
   belongs to its row and leaves the cell whole. The parts of one row beside
@@ -637,13 +638,15 @@ of the repository holds each change with its diff.
 - On a page that OCR reads, a detected line on a column border of a table goes
   whole to the cell that holds its larger part, and the cell beside it gives
   that part up. A line wider than the cell, or with less than half of its
-  width in it, moves no border. A cell that gives up a line keeps its own
-  lines whole, and a cell left without a width is empty (2026-12-27). Changed
-  file, under src/raw2md_engine/: `marker/processors/table.py`.
+  width in it, moves no border, and neither does a line whose height went to
+  another cell. A cell that gives up a line keeps its own lines whole, and a
+  cell left without a width is empty (2026-12-27). Changed file, under
+  src/raw2md_engine/: `marker/processors/table.py`.
 - The line builder orders the detector boxes of a page by rows. Boxes whose
   middles differ by less than 0.4 of the median box height form one row, and
-  a row runs from left to right. The order by the top of each box read a box
-  that stands a little higher before the box to its left (2026-12-27).
+  a row runs from left to right. A box below every box of a row starts a new
+  row. The order by the top of each box read a box that stands a little higher
+  before the box to its left (2026-12-27).
   Changed file, under src/raw2md_engine/: `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.

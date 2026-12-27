@@ -101,12 +101,16 @@ def _row_frames(lines: np.ndarray, areas: np.ndarray) -> np.ndarray:
     return rows
 
 
-def _fit_widths(cells: list, lines: np.ndarray, middles: np.ndarray) -> None:
+def _fit_widths(
+    cells: list, lines: np.ndarray, middles: np.ndarray, row_owners: list
+) -> None:
     """Put each line on a column border whole into the cell with its larger part.
 
     A line wider than that cell, or with less than half of its width in it,
-    runs over columns and moves no border. A cell that gives up a line keeps
-    its own lines whole. A cell left without a width is empty.
+    runs over columns and moves no border. Nor does a line whose height went to
+    another cell: the crop of the wider part can miss a piece of it. A cell
+    that gives up a line keeps its own lines whole. A cell left without a
+    width is empty.
     """
     if not cells:
         return
@@ -118,6 +122,7 @@ def _fit_widths(cells: list, lines: np.ndarray, middles: np.ndarray) -> None:
     widths = lines[:, 2] - lines[:, 0]
     whole = (widths <= (right - left)[owners]) & (2 * shown.max(axis=1) >= widths)
     whole &= shown.any(axis=1)
+    whole &= [cells[o] is h for o, h in zip(owners, row_owners, strict=True)]
 
     x0, x1 = left.copy(), right.copy()
     for i in np.flatnonzero(whole):
@@ -862,7 +867,8 @@ class TableProcessor(BaseProcessor):
                 cell.text_lines = []
 
         read = [cell for cell in cells if cell.text_lines is None]
-        _fit_widths(read, lines, middles)
+        row_owners = [None if o is None else cells[o] for o in owners]
+        _fit_widths(read, lines, middles, row_owners)
 
     def needs_ocr(self, tables: list[TableResult], table_blocks: list[dict]):
         ocr_tables = []

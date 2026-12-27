@@ -50,6 +50,9 @@ _STACK_OVERLAP = 0.5
 _PARALLEL_SHARE = 0.8
 _PARALLEL_MIN_ROWS = 3
 _PARALLEL_OFFSET = 0.5
+# The gap of two columns stands this far off the page middle at most, in page
+# widths.
+_GUTTER_REACH = 0.2
 
 
 class TextProcessor(BaseProcessor):
@@ -238,9 +241,21 @@ class TextProcessor(BaseProcessor):
         ]
         if not heights:
             return False
+        frames = [block.polygon for block in blocks]
+        # Columns of unequal width put the gap off the middle of the page.
         middle = page.polygon.center[0]
-        left = sorted(b.polygon.y_start for b in blocks if b.polygon.x_end <= middle)
-        right = sorted(b.polygon.y_start for b in blocks if b.polygon.x_start >= middle)
+        reach = page.polygon.width * _GUTTER_REACH
+        edges = [middle]
+        edges += [f.x_end for f in frames if abs(f.x_end - middle) <= reach]
+        gutter = min(
+            edges,
+            key=lambda x: (
+                sum(f.x_start < x < f.x_end for f in frames),
+                abs(x - middle),
+            ),
+        )
+        left = sorted(f.y_start for f in frames if f.x_end <= gutter)
+        right = sorted(f.y_start for f in frames if f.x_start >= gutter)
         offset = _PARALLEL_OFFSET * statistics.median(heights)
         # Any two columns share a top, so the first block of each does not count.
         fewer, more = sorted((left[1:], right[1:]), key=len)

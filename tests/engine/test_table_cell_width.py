@@ -147,6 +147,19 @@ def test_a_cell_covered_by_the_value_of_its_neighbour_is_not_read(
     assert covered.bbox == narrow
 
 
+def test_a_value_whose_height_went_to_another_cell_moves_no_border(
+    engine: Loader,
+) -> None:
+    short = [0.0, 0.0, 100.0, 40.0]
+    # The merged cell holds less of the width and more of the area.
+    merged = [100.0, 0.0, 200.0, 80.0]
+    value = [70.0, 25.0, 120.0, 53.0]
+
+    cells = _aligned(engine, [short, merged], [value])
+
+    assert _widths(cells) == [[0, 100], [100, 200]]
+
+
 def test_the_width_fit_keeps_the_fitted_height(engine: Loader) -> None:
     number = [80.0, 34.0, 150.0, 70.0]
 

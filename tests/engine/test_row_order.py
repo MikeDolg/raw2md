@@ -52,5 +52,13 @@ def test_script_inside_a_line_box_follows_the_line(engine: Loader) -> None:
     assert _order(engine, script, line) == [line, script]
 
 
+def test_small_print_below_large_text_keeps_its_lines(engine: Loader) -> None:
+    body = [[40.0, top, 400.0, top + 30.0] for top in (100.0, 140.0, 180.0)]
+    upper = [60.0, 300.0, 400.0, 307.0]
+    lower = [40.0, 308.0, 200.0, 315.0]
+
+    assert _order(engine, *body, lower, upper) == [*body, upper, lower]
+
+
 def test_page_without_boxes_has_no_rows(engine: Loader) -> None:
     assert _order(engine) == []
