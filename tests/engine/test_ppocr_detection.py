@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from ._helpers import Loader
 
@@ -189,6 +189,23 @@ def test_predictor_joins_the_parts_of_a_row_on_request(
         [10, 88, 120, 132],
         *([10, y, 290, y + 20] for y in (150, 180, 210, 240)),
     ]
+
+
+def test_predictor_takes_the_sign_beside_a_line_of_a_page_only(
+    ppocr: types.ModuleType, cache_clears: list[None]
+) -> None:
+    lines = [_rect(40, y, 290, y + 20) for y in (100, 150, 200)]
+    predictor = _predictor(ppocr, _Processor({300: lines}))
+    image = Image.new("RGB", (300, 300), "white")
+    ImageDraw.Draw(image).line([(37, 99), (33, 102), (33, 117), (29, 120)], "black", 2)
+
+    (table,), (page,) = predictor([image]), predictor([image], join_rows=True)
+
+    assert _bboxes(table) == [[40, y, 290, y + 20] for y in (100, 150, 200)]
+    moved, *others = _bboxes(page)
+    assert 24 <= moved[0] <= 29
+    assert moved[1:] == [100, 290, 120]
+    assert others == _bboxes(table)[1:]
 
 
 def test_predictor_takes_the_values_of_the_model_authors(

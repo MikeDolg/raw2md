@@ -10,12 +10,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image
 
 from raw2md_engine.surya.common.polygon import PolygonBox
 from raw2md_engine.surya.common.util import clean_boxes
 from raw2md_engine.surya.detection.rows import join_quads
 from raw2md_engine.surya.detection.schema import TextDetectionResult
+from raw2md_engine.surya.detection.signs import take_signs
 
 # The checkpoint folder under the weights folder of the engine.
 CHECKPOINT = "text_detection/pp-ocrv6-medium-2026_06_12"
@@ -100,7 +102,9 @@ class PPOCRDetectionPredictor:
         # An image without text gives an array without the corner axes.
         quads = found["boxes"].cpu().numpy().reshape(-1, 4, 2).astype(float)
         quads *= (image.width / width, image.height / height)
-        return line_result(join_quads(quads) if join_rows else quads, image.size)
+        if join_rows:
+            quads = take_signs(np.asarray(image.convert("L")), join_quads(quads))
+        return line_result(quads, image.size)
 
     def __call__(
         self,
@@ -112,8 +116,9 @@ class PPOCRDetectionPredictor:
 
         `batch_size` has no effect: the images differ in size, and a batch
         raises the memory peak for almost no time. `join_rows` puts the parts of
-        a row with an inline fraction into one box. It is for pages only: in a
-        table it would join the values of two rows.
+        a row with an inline fraction into one box, and the sign to the left of
+        a box into it. It is for pages only: in a table it would join the values
+        of two rows and take in the grid.
         """
         import torch
         from tqdm import tqdm

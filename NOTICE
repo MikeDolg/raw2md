@@ -648,6 +648,13 @@ of the repository holds each change with its diff.
   row. The order by the top of each box read a box that stands a little higher
   before the box to its left (2026-12-27). Changed file, under
   src/raw2md_engine/: `marker/builders/line.py`.
+- A line box of a page takes the printed sign to its left that no box covers,
+  such as an integral, a root, or a bracket. The detector can start the box to
+  the right of a tall sign. A sign takes at least half of the height of the
+  box and stands within a quarter of it. A printed rule, a line number in the
+  margin, and a table crop stay as they are (2026-12-27). Added file, under
+  src/raw2md_engine/: `surya/detection/signs.py`. Changed file:
+  `surya/detection/ppocr.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
