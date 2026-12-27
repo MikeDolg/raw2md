@@ -627,6 +627,13 @@ of the repository holds each change with its diff.
   of the blocks of the column with fewer, side by side: such a page prints
   one text in two languages (2026-12-27). Changed file, under
   src/raw2md_engine/: `marker/processors/text.py`.
+- On a page that OCR reads, a detected line cuts the height of a table cell
+  only from the row above or below. A line whose middle lies in the cell
+  belongs to its row and leaves the cell whole. The parts of one row beside
+  each other in a cell go to one cell. A cell that shows only the edges of
+  the lines of other rows is empty, and the recognition model does not read
+  it (2026-12-27). Changed file, under src/raw2md_engine/:
+  `marker/processors/table.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

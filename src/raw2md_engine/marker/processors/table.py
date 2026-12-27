@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Annotated
 
+import numpy as np
 from PIL import Image
 
 from raw2md_engine.marker.builders.ocr import (
@@ -45,6 +46,10 @@ _EDGE_RULES = re.compile(f"^[\\s{RULE_GLYPHS}]+|[\\s{RULE_GLYPHS}]+$")
 # tags the recognition step already dropped, not two rules.
 _ABSOLUTE_VALUE = re.compile(r"^\|(?=\S)[^|]*[^\W\d_][^|]*(?<=\S)\|$")
 
+# Two lines stand in one row when their middles differ by less than this share
+# of the lower line height.
+_ROW_SHIFT = 0.4
+
 
 def _words(chars: list) -> list:
     """The (start, end) indices of each run of characters without a space."""
@@ -75,6 +80,25 @@ def _union(boxes: list) -> list:
         max(b[2] for b in boxes),
         max(b[3] for b in boxes),
     ]
+
+
+def _row_frames(lines: np.ndarray, areas: np.ndarray) -> np.ndarray:
+    """The lines with the common height of the lines beside them in one cell.
+
+    Two parts of one row can lie on both sides of a cell boundary by a pixel.
+    With one height they go to one cell, and no part cuts the other.
+    """
+    heights = lines[:, 3] - lines[:, 1]
+    middles = (lines[:, 1] + lines[:, 3]) / 2
+    beside = np.abs(middles[:, None] - middles) < _ROW_SHIFT * np.minimum(
+        heights[:, None], heights
+    )
+    beside &= areas @ areas.T > 0
+    np.fill_diagonal(beside, True)
+    rows = lines.copy()
+    rows[:, 1] = np.where(beside, lines[:, 1], np.inf).min(axis=1)
+    rows[:, 3] = np.where(beside, lines[:, 3], -np.inf).max(axis=1)
+    return rows
 
 
 class TableProcessor(BaseProcessor):
@@ -758,73 +782,47 @@ class TableProcessor(BaseProcessor):
     def align_table_cells(
         self, table: TableResult, table_detection_result: TextDetectionResult
     ):
-        table_cells = table.cells
-        table_text_lines = table_detection_result.bboxes
+        """Fit the height of each cell to the detected lines before its read.
 
-        text_line_bboxes = [t.bbox for t in table_text_lines]
-        table_cell_bboxes = [c.bbox for c in table_cells]
+        A cell grows over the lines that lie mostly in it and gives up the
+        lines of the rows above and below. A line of its own row, whose middle
+        lies in the height of the cell, never cuts it: the line of a wide value
+        reaches into the next cell. A cell that shows only the edges of the
+        lines of other rows is empty.
+        """
+        if not table_detection_result.bboxes:
+            return
+        cells = table.cells
+        cell_bboxes = [cell.bbox for cell in cells]
+        lines = np.array([line.bbox for line in table_detection_result.bboxes], float)
+        areas = matrix_intersection_area(lines, cell_bboxes)
+        rows = _row_frames(lines, areas)
+        middles = (rows[:, 1] + rows[:, 3]) / 2
+        row_areas = matrix_intersection_area(rows, cell_bboxes)
+        owners = [
+            int(row_area.argmax()) if area.any() else None
+            for area, row_area in zip(areas, row_areas, strict=True)
+        ]
 
-        intersection_matrix = matrix_intersection_area(
-            text_line_bboxes, table_cell_bboxes
-        )
-
-        # Map cells -> list of assigned text lines
-        cell_text = defaultdict(list)
-        for text_line_idx, table_text_line in enumerate(table_text_lines):
-            intersections = intersection_matrix[text_line_idx]
-            if intersections.sum() == 0:
+        for cell_idx, cell in enumerate(cells):
+            own = [i for i, owner in enumerate(owners) if owner == cell_idx]
+            others = [i for i in np.flatnonzero(areas[:, cell_idx]) if i not in own]
+            if not own and not others:
                 continue
-            max_intersection = intersections.argmax()
-            cell_text[max_intersection].append(table_text_line)
+            x0, top, x1, bottom = cell.bbox
 
-        # Adjust cell polygons in place
-        for cell_idx, cell in enumerate(table_cells):
-            # all intersecting lines
-            intersecting_line_indices = [
-                i for i, area in enumerate(intersection_matrix[:, cell_idx]) if area > 0
-            ]
-            if not intersecting_line_indices:
-                continue
+            full_y0 = min([top, *(lines[i][1] for i in own)])
+            full_y1 = max([bottom, *(lines[i][3] for i in own)])
+            y0 = max([full_y0, *(lines[i][3] for i in others if middles[i] <= top)])
+            y1 = min([full_y1, *(lines[i][1] for i in others if middles[i] >= bottom)])
+            if y0 >= y1:
+                y0, y1 = full_y0, full_y1
 
-            assigned_lines = cell_text.get(cell_idx, [])
-            # Expand to fit assigned lines - **Only in the y direction**
-            for assigned_line in assigned_lines:
-                x1 = cell.bbox[0]
-                x2 = cell.bbox[2]
-                y1 = min(cell.bbox[1], assigned_line.bbox[1])
-                y2 = max(cell.bbox[3], assigned_line.bbox[3])
-                cell.polygon = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
-
-            # Clear out non-assigned lines
-            non_assigned_lines = [
-                table_text_lines[i]
-                for i in intersecting_line_indices
-                if table_text_lines[i] not in cell_text.get(cell_idx, [])
-            ]
-            if non_assigned_lines:
-                # Find top-most and bottom-most non-assigned boxes
-                top_box = min(
-                    non_assigned_lines, key=lambda line: line.bbox[1]
-                )  # smallest y0
-                bottom_box = max(
-                    non_assigned_lines, key=lambda line: line.bbox[3]
-                )  # largest y1
-
-                # Current cell bbox (from polygon)
-                x0, y0, x1, y1 = cell.bbox
-
-                # Adjust y-limits based on non-assigned boxes
-                new_y0 = max(y0, top_box.bbox[3])  # top moves down
-                new_y1 = min(y1, bottom_box.bbox[1])  # bottom moves up
-
-                if new_y0 < new_y1:
-                    # Replace polygon with a new shrunken rectangle
-                    cell.polygon = [
-                        [x0, new_y0],
-                        [x1, new_y0],
-                        [x1, new_y1],
-                        [x0, new_y1],
-                    ]
+            if any(y0 <= middles[i] <= y1 for i in [*own, *others]):
+                y0, y1 = float(y0), float(y1)
+                cell.polygon = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            else:
+                cell.text_lines = []
 
     def needs_ocr(self, tables: list[TableResult], table_blocks: list[dict]):
         ocr_tables = []
