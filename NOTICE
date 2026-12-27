@@ -646,8 +646,8 @@ of the repository holds each change with its diff.
   middles differ by less than 0.4 of the median box height form one row, and
   a row runs from left to right. A box below every box of a row starts a new
   row. The order by the top of each box read a box that stands a little higher
-  before the box to its left (2026-12-27).
-  Changed file, under src/raw2md_engine/: `marker/builders/line.py`.
+  before the box to its left (2026-12-27). Changed file, under
+  src/raw2md_engine/: `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

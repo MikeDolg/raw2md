@@ -89,7 +89,9 @@ raw2md downloads them into `~/.raw2md/models` from the Hugging Face repository
 <https://huggingface.co/MikeDolg/raw2md-models>. The repository holds
 unchanged copies of the checkpoints from several sources, and each source has
 its own license. The GPL-3.0-or-later license of raw2md does not apply to
-the weights.
+the weights. The repository also keeps the `surya` checkpoints of Datalab for
+raw2md 0.5.x and earlier, under a license of their own. This version does not
+download them.
 
 ### Layout, text detection, and text recognition models
 

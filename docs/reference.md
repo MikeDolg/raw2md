@@ -694,6 +694,11 @@ download goes on. If the download fails, the file gets no result. The tool
 writes the `revision` file only after all the files arrived, so the next run
 continues an interrupted download.
 
+The tool never deletes weights. When a new release uses other models, the
+folders of the old ones stay on disk. The
+[Update](../README.md#update) section of the README names the folders that you
+can delete.
+
 ## Exit codes
 
 | Code | When |

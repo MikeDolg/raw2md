@@ -161,8 +161,9 @@ them by hand:
 
 The code is under the GPL-3.0-or-later license. `src/raw2md_engine/` keeps
 the licenses of its original packages, which `NOTICE` lists. The two layout
-models and the text recognition model Xiaomi-OCR-0 are under the Apache-2.0
-license, the table structure model Table Transformer 1.1 is under the MIT
-license, and the text detection model is under the Datalab model license.
-`THIRD_PARTY_NOTICES.md` describes all three licenses. The results in `examples/` have their own licenses, which
-`examples/README.md` lists. Do not copy these results into code or tests.
+models, the text detection model PP-OCRv6 medium, and the text recognition
+model Xiaomi-OCR-0 are under the Apache-2.0 license. The table structure model
+Table Transformer 1.1 is under the MIT license. `THIRD_PARTY_NOTICES.md`
+describes the models and their licenses. The results in `examples/` have their
+own licenses, which `examples/README.md` lists. Do not copy these results into
+code or tests.
