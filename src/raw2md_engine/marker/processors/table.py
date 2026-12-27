@@ -101,6 +101,42 @@ def _row_frames(lines: np.ndarray, areas: np.ndarray) -> np.ndarray:
     return rows
 
 
+def _fit_widths(cells: list, lines: np.ndarray, middles: np.ndarray) -> None:
+    """Put each line on a column border whole into the cell with its larger part.
+
+    A line wider than that cell, or with less than half of its width in it,
+    runs over columns and moves no border. A cell that gives up a line keeps
+    its own lines whole. A cell left without a width is empty.
+    """
+    if not cells:
+        return
+    left, top, right, bottom = np.array([cell.bbox for cell in cells], float).T
+    shown = np.minimum(lines[:, 2:3], right) - np.maximum(lines[:, 0:1], left)
+    beside = (top <= middles[:, None]) & (middles[:, None] <= bottom)
+    shown = np.where(beside, shown.clip(0), 0)
+    owners = shown.argmax(axis=1)
+    widths = lines[:, 2] - lines[:, 0]
+    whole = (widths <= (right - left)[owners]) & (2 * shown.max(axis=1) >= widths)
+    whole &= shown.any(axis=1)
+
+    x0, x1 = left.copy(), right.copy()
+    for i in np.flatnonzero(whole):
+        before = (shown[i] > 0) & (right <= left[owners[i]])
+        after = (shown[i] > 0) & (left >= right[owners[i]])
+        x1[before] = np.minimum(x1[before], lines[i, 0])
+        x0[after] = np.maximum(x0[after], lines[i, 2])
+    for i in np.flatnonzero(whole):
+        x0[owners[i]] = min(x0[owners[i]], lines[i, 0])
+        x1[owners[i]] = max(x1[owners[i]], lines[i, 2])
+
+    for cell, a, b in zip(cells, x0.tolist(), x1.tolist(), strict=True):
+        if a < b:
+            _, y0, _, y1 = cell.bbox
+            cell.polygon = [[a, y0], [b, y0], [b, y1], [a, y1]]
+        else:
+            cell.text_lines = []
+
+
 class TableProcessor(BaseProcessor):
     """
     A processor for recognizing tables in the document.
@@ -782,13 +818,14 @@ class TableProcessor(BaseProcessor):
     def align_table_cells(
         self, table: TableResult, table_detection_result: TextDetectionResult
     ):
-        """Fit the height of each cell to the detected lines before its read.
+        """Fit the frame of each cell to the detected lines before its read.
 
         A cell grows over the lines that lie mostly in it and gives up the
         lines of the rows above and below. A line of its own row, whose middle
         lies in the height of the cell, never cuts it: the line of a wide value
         reaches into the next cell. A cell that shows only the edges of the
-        lines of other rows is empty.
+        lines of other rows is empty. Then a value on a column border goes
+        whole to one cell.
         """
         if not table_detection_result.bboxes:
             return
@@ -823,6 +860,9 @@ class TableProcessor(BaseProcessor):
                 cell.polygon = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
             else:
                 cell.text_lines = []
+
+        read = [cell for cell in cells if cell.text_lines is None]
+        _fit_widths(read, lines, middles)
 
     def needs_ocr(self, tables: list[TableResult], table_blocks: list[dict]):
         ocr_tables = []

@@ -634,6 +634,12 @@ of the repository holds each change with its diff.
   the lines of other rows is empty, and the recognition model does not read
   it (2026-12-27). Changed file, under src/raw2md_engine/:
   `marker/processors/table.py`.
+- On a page that OCR reads, a detected line on a column border of a table goes
+  whole to the cell that holds its larger part, and the cell beside it gives
+  that part up. A line wider than the cell, or with less than half of its
+  width in it, moves no border. A cell that gives up a line keeps its own
+  lines whole, and a cell left without a width is empty (2026-12-27). Changed
+  file, under src/raw2md_engine/: `marker/processors/table.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
