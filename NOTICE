@@ -616,6 +616,10 @@ of the repository holds each change with its diff.
   (2026-12-27). Added file, under src/raw2md_engine/:
   `surya/detection/rows.py`. Changed files: `surya/detection/ppocr.py` and
   `marker/builders/line.py`.
+- A heading stands at most one level below its parent in the output order.
+  The line height decides which heading is the parent, so the children of one
+  parent keep one level. A hidden header is no parent (2026-12-27). Changed
+  file, under src/raw2md_engine/: `marker/processors/sectionheader.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

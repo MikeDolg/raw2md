@@ -69,6 +69,23 @@ class SectionHeaderProcessor(BaseProcessor):
                 if block.heading_level is None:
                     block.heading_level = self.default_level
 
+        self.nest_levels(document)
+
+    def nest_levels(self, document: Document):
+        """Keep each heading at most one level below its parent, in output order."""
+        # The height level decides the parent, so the children of one parent that
+        # share a height level stay on one level.
+        parents: list[tuple[int, int]] = []  # (height level, new level)
+        for block in document.contained_blocks(self.block_types):
+            if block.ignore_for_output:
+                continue
+            height_level = block.heading_level
+            while parents and parents[-1][0] >= height_level:
+                parents.pop()
+            if parents:
+                block.heading_level = min(height_level, parents[-1][1] + 1)
+            parents.append((height_level, block.heading_level))
+
     def bucket_headings(self, line_heights: list[float], num_levels=4):
         # A header without lines has height 0 and would take a cluster of its own.
         line_heights = [height for height in line_heights if height > 0]
