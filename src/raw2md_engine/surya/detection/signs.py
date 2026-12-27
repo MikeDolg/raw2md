@@ -34,6 +34,12 @@ MAX_LINES = 4
 RULE_WIDTH = 0.12
 # Pixels at 96 DPI that the pale edge of a sign takes beside its ink.
 MARGIN = 2
+# The steepest edge of a box that the left side follows. A nearly square box can
+# come turned at any angle.
+MAX_SLOPE = 0.2
+# A usual box this many times higher than wide is a line of a turned page. On a
+# page of lone symbols the two are near equal.
+TURNED = 2
 
 
 def free_signs(gray: Any, boxes: Any) -> Any:
@@ -57,6 +63,25 @@ def free_signs(gray: Any, boxes: Any) -> Any:
     return np.stack([*lows, *highs], 1).astype(float)
 
 
+def extend_left(quad: Any, x: float) -> Any:
+    """The quad with its left corners at `x`, along its top and bottom edges.
+
+    A slanted box keeps all that it covered, so its crop loses no stroke.
+    """
+    quad = quad.copy()
+    order = np.argsort(quad[:, 0], kind="stable")
+    left, right = (
+        side[np.argsort(quad[side, 1], kind="stable")]
+        for side in (order[:2], order[2:])
+    )
+    for a, b, outer in zip(left, right, (min, max), strict=True):
+        run = quad[b, 0] - quad[a, 0]
+        slope = (quad[b, 1] - quad[a, 1]) / run if run > 0 else 0.0
+        slope = np.clip(slope, -MAX_SLOPE, MAX_SLOPE)
+        quad[a] = x, outer(quad[a, 1], quad[a, 1] - slope * (quad[a, 0] - x))
+    return quad
+
+
 def take_signs(gray: Any, quads: Any) -> Any:
     """The quads of the lines, each with the signs to its left.
 
@@ -68,10 +93,16 @@ def take_signs(gray: Any, quads: Any) -> Any:
     quads = np.array(quads, float)
     boxes = np.concatenate([quads.min(1), quads.max(1)], 1)
     height = boxes[:, 3] - boxes[:, 1]
+    # A turned line has no sign at its left side.
+    if np.median(height) > TURNED * np.median(boxes[:, 2] - boxes[:, 0]):
+        return quads
     signs = free_signs(gray, boxes)
     width, tall = signs[:, 2] - signs[:, 0], signs[:, 3] - signs[:, 1]
+    # A speck of a noisy scan is too low for any box.
     signs = signs[
-        (tall <= MAX_LINES * np.median(height)) & (width >= RULE_WIDTH * tall)
+        (tall >= SIGN_SHARE * height.min())
+        & (tall <= MAX_LINES * np.median(height))
+        & (width >= RULE_WIDTH * tall)
     ]
     # From the right, so a sign finds the box that already took the sign before.
     for x0, y0, x1, y1 in signs[np.argsort(-signs[:, 2])]:
@@ -88,8 +119,6 @@ def take_signs(gray: Any, quads: Any) -> Any:
         if fits.any():
             line = int(np.argmax(np.where(fits, shared, 0)))
             boxes[line, 0] = min(boxes[line, 0], max(0.0, x0 - MARGIN))
-    moved = boxes[:, 0] < quads[:, :, 0].min(1)
-    for line in np.flatnonzero(moved):
-        left = np.argsort(quads[line, :, 0], kind="stable")[:2]
-        quads[line, left, 0] = boxes[line, 0]
+    for line in np.flatnonzero(boxes[:, 0] < quads[:, :, 0].min(1)):
+        quads[line] = extend_left(quads[line], boxes[line, 0])
     return quads

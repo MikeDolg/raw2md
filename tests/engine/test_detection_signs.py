@@ -153,6 +153,36 @@ def test_light_print_on_a_dark_page_counts(signs: types.ModuleType) -> None:
     assert 84 <= moved[0, 0, 0] <= 88
 
 
+def test_a_turned_page_moves_nothing(signs: types.ModuleType) -> None:
+    image = Image.new("L", (600, 400), 255)
+    _integral(ImageDraw.Draw(image), 88, 20, 150)
+    quads = np.array(
+        [[[x, 10], [x + 20, 10], [x + 20, 210], [x, 210]] for x in (100, 140, 180)],
+        float,
+    )
+
+    assert (signs.take_signs(np.asarray(image), quads) == quads).all()
+
+
+@pytest.mark.parametrize("fall", [8, -8])
+def test_a_slanted_box_covers_all_that_it_covered(
+    signs: types.ModuleType, fall: int
+) -> None:
+    image = Image.new("L", (600, 400), 255)
+    _integral(ImageDraw.Draw(image), 88, 99)
+    quad = [[100, 100], [200, 100 + fall], [200, 124 + fall], [100, 124]]
+
+    ((top_left, _, _, bottom_left),) = signs.take_signs(
+        np.asarray(image), np.array([quad], float)
+    ).tolist()
+
+    reach = 100 - top_left[0]
+    assert reach > 0
+    # The corner moves along its edge, or stays higher or lower than that.
+    assert top_left[1] == min(100, 100 - fall / 100 * reach)
+    assert bottom_left[1] == max(124, 124 - fall / 100 * reach)
+
+
 def test_a_slanted_box_keeps_its_right_side(signs: types.ModuleType) -> None:
     image = Image.new("L", (600, 400), 255)
     _integral(ImageDraw.Draw(image), 88, 99)
@@ -164,7 +194,8 @@ def test_a_slanted_box_keeps_its_right_side(signs: types.ModuleType) -> None:
 
     assert [top_right, bottom_right] == quad[1:3]
     assert top_left[0] == bottom_left[0] <= 88
-    assert [top_left[1], bottom_left[1]] == [102, 126]
+    assert top_left[1] == 102
+    assert bottom_left[1] == pytest.approx(126 + 4 / 198 * (102 - bottom_left[0]))
 
 
 def test_a_page_without_boxes_has_none(signs: types.ModuleType) -> None:
