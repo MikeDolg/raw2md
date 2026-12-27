@@ -272,27 +272,125 @@ def test_indent_of_a_few_percent_of_the_width_stays_apart(engine: Loader) -> Non
     assert len(_paragraphs(_join(engine, pages))) == 2
 
 
-@pytest.mark.parametrize(("offset", "count"), [(0.0, 1), (0.75, 2)])
-def test_any_offset_without_text_evidence_is_an_indent(
-    engine: Loader, offset: float, count: int
-) -> None:
+_OPEN_END = "chamber exceeds the force that is set by"
+_CLOSED_END = "chamber exceeds the force of the spring."
+
+
+def _capital_second_half(
+    engine: Loader, last_line: str, line_end: float = 550, offset: float = 0
+) -> _Pages:
+    """A page cut before a capital letter; each line is 18 units high."""
     pages = _Pages(engine, 2)
     pages.text(
         0,
         [
             ("The valve opens when the pressure in the", (50, 680, 550, 698)),
-            ("chamber exceeds the force of the spring", (50, 701, 550, 719)),
+            (last_line, (50, 701, line_end, 719)),
         ],
     )
     pages.text(
         1,
         [
-            ("Then the pump stops, and the valve", (50.25 + offset, 60, 550, 78)),
+            ("Pump Works for the valve, and the valve", (50.25 + offset, 60, 550, 78)),
             ("closes again.", (50.25, 81, 200, 99)),
         ],
     )
+    return pages
+
+
+@pytest.mark.parametrize(
+    ("last_line", "offset", "count"),
+    [
+        (_OPEN_END, 0.0, 1),
+        (_OPEN_END, 3.5, 1),
+        (_OPEN_END, 3.75, 2),
+        (_OPEN_END, 20.0, 2),
+        (_CLOSED_END, 0.0, 1),
+        (_CLOSED_END, 0.75, 2),
+    ],
+)
+def test_start_offset_before_a_capital_is_an_indent_beyond_the_scatter(
+    engine: Loader, last_line: str, offset: float, count: int
+) -> None:
+    pages = _capital_second_half(engine, last_line, offset=offset)
 
     assert len(_paragraphs(_join(engine, pages))) == count
+
+
+@pytest.mark.parametrize(
+    ("last_line", "line_end", "count"),
+    [
+        (_OPEN_END, 546.5, 1),
+        (_OPEN_END, 546.0, 2),
+        (_CLOSED_END, 549.0, 2),
+    ],
+)
+def test_last_line_a_little_short_joins_when_the_sentence_runs_on(
+    engine: Loader, last_line: str, line_end: float, count: int
+) -> None:
+    pages = _capital_second_half(engine, last_line, line_end=line_end)
+
+    assert len(_paragraphs(_join(engine, pages))) == count
+
+
+def _two_columns(
+    engine: Loader, right_tops: list[float], line_end: float = 289, count: int = 1
+) -> _Pages:
+    """Left column cut at its foot; the right one opens with a capital."""
+    pages = _Pages(engine, count)
+    for number, top in enumerate((60.0, 160.0, 260.0, 360.0)):
+        pages.text(0, [(f"Left paragraph {number}.", (50, top, 200, top + 18))])
+    pages.text(
+        0,
+        [
+            ("The valve opens when the pressure in the", (50, 700, 290, 718)),
+            (_OPEN_END, (50, 721, line_end, 739)),
+        ],
+    )
+    pages.text(0, [("Pump Works for the valve.", (310, 60, 500, 78))])
+    for number, top in enumerate(right_tops):
+        pages.text(0, [(f"Right paragraph {number}.", (310, top, 480, top + 18))])
+    return pages
+
+
+def test_paragraph_cut_by_a_column_joins_with_a_short_last_line(
+    engine: Loader,
+) -> None:
+    pages = _two_columns(engine, [130, 230, 330])
+
+    assert any(
+        paragraph.endswith(f"{_OPEN_END} Pump Works for the valve.")
+        for paragraph in _paragraphs(_join(engine, pages))
+    )
+
+
+@pytest.mark.parametrize("line_end", [289, 290])
+def test_columns_in_two_languages_stay_apart(engine: Loader, line_end: float) -> None:
+    pages = _two_columns(engine, [161, 259, 360, 700], line_end)
+
+    assert "Pump Works for the valve." in _paragraphs(_join(engine, pages))
+
+
+def test_page_break_after_columns_in_two_languages_keeps_two_paragraphs(
+    engine: Loader,
+) -> None:
+    pages = _two_columns(engine, [160, 260, 360], count=2)
+    pages.text(
+        0,
+        [
+            ("The spring closes the valve when the", (310, 700, 550, 718)),
+            (_OPEN_END, (310, 721, 550, 739)),
+        ],
+    )
+    pages.text(1, [("Tank data of the plant.", (50, 60, 290, 78))])
+
+    assert "Tank data of the plant." in _paragraphs(_join(engine, pages))
+
+
+def test_two_aligned_blocks_do_not_make_parallel_columns(engine: Loader) -> None:
+    pages = _two_columns(engine, [160, 260])
+
+    assert "Pump Works for the valve." not in _paragraphs(_join(engine, pages))
 
 
 _STACK_FIRST: list[tuple[str, Box]] = [

@@ -620,6 +620,13 @@ of the repository holds each change with its diff.
   The line height decides which heading is the parent, so the children of one
   parent keep one level. A hidden header is no parent (2026-12-27). Changed
   file, under src/raw2md_engine/: `marker/processors/sectionheader.py`.
+- The text processor allows 0.2 of the line height at the end of the last
+  line of a first half and at the start of the second half, when the first
+  half breaks off its sentence. Without text evidence, no paragraph joins
+  from or to a page whose two columns start at least three blocks, and 80 %
+  of the blocks of the column with fewer, side by side: such a page prints
+  one text in two languages (2026-12-27). Changed file, under
+  src/raw2md_engine/: `marker/processors/text.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

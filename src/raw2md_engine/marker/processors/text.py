@@ -34,12 +34,22 @@ _INDENT_FLOOR = 1.5
 _INDENT_SHARE = 0.02
 # Without text evidence any offset is an indent, beyond float noise.
 _INDENT_NOISE = 0.01
+# After a first half that breaks off a sentence, the line frames can end short
+# or start late by this share of the line height; detector frames of a full
+# line scatter by 0.02 to 0.14.
+_FRAME_SCATTER = 0.2
 # Two blocks of one paragraph stand closer than half a line height and share
 # most of their width; a caption, a pull quote, or a new paragraph stands
 # farther off. A gap below minus half a line is an overlay, not a stack.
 _STACK_GAP_MIN = -0.5
 _STACK_GAP_MAX = 0.5
 _STACK_OVERLAP = 0.5
+# Two columns that carry one text in two languages start their blocks side by
+# side: nearly every such page aligns 0.8 of them or more, and a page with one
+# text mostly aligns less than a third. Two aligned blocks alone meet by chance.
+_PARALLEL_SHARE = 0.8
+_PARALLEL_MIN_ROWS = 3
+_PARALLEL_OFFSET = 0.5
 
 
 class TextProcessor(BaseProcessor):
@@ -59,6 +69,8 @@ class TextProcessor(BaseProcessor):
         BlockTypes.Caption,
         BlockTypes.Footnote,
     )
+    # Blocks whose tops show whether two columns run side by side.
+    column_block_types = (*block_types, BlockTypes.SectionHeader, BlockTypes.ListGroup)
     column_gap_ratio: Annotated[
         float,
         "The minimum ratio of the page width to the column gap to consider a column break.",
@@ -187,7 +199,9 @@ class TextProcessor(BaseProcessor):
         if not text_evidence and (page_break or column_break):
             text_evidence = continues_without_case(first_text, second_text)
 
-        if self.starts_indented(document, next_block, text_evidence):
+        # Without a broken-off sentence, the tolerance joins whole paragraphs.
+        scatter = _FRAME_SCATTER if first_half_runs_on(first_text) else 0.0
+        if self.starts_indented(document, next_block, text_evidence, scatter):
             return False
 
         if text_evidence:
@@ -200,21 +214,52 @@ class TextProcessor(BaseProcessor):
         last_line_is_full_width = False
         if lines:
             max_x = math.floor(max(line.x_end for line in lines))
-            last_line_is_full_width = lines[-1].x_end >= max_x
+            slack = scatter * statistics.median(line.height for line in lines)
+            last_line_is_full_width = lines[-1].x_end >= max_x - slack
         last_line_is_broken = bool(_LINE_BREAK_MARK.search(first_text))
-        return (last_line_is_full_width or last_line_is_broken) and (
-            (next_block_in_first_quadrant and page_break) or column_break
+        return (
+            (last_line_is_full_width or last_line_is_broken)
+            and ((next_block_in_first_quadrant and page_break) or column_break)
+            and not any(
+                self.columns_run_parallel(document, page_id)
+                for page_id in {block.page_id, next_block.page_id}
+            )
         )
 
+    def columns_run_parallel(self, document: Document, page_id: int) -> bool:
+        page = document.get_page(page_id)
+        blocks = [
+            block
+            for block in page.contained_blocks(document, self.column_block_types)
+            if not block.ignore_for_output
+        ]
+        heights = [
+            line.height for block in blocks for line in block.line_polygons(document)
+        ]
+        if not heights:
+            return False
+        middle = page.polygon.center[0]
+        left = sorted(b.polygon.y_start for b in blocks if b.polygon.x_end <= middle)
+        right = sorted(b.polygon.y_start for b in blocks if b.polygon.x_start >= middle)
+        offset = _PARALLEL_OFFSET * statistics.median(heights)
+        # Any two columns share a top, so the first block of each does not count.
+        fewer, more = sorted((left[1:], right[1:]), key=len)
+        rows = sum(any(abs(top - other) < offset for other in more) for top in fewer)
+        return rows >= max(_PARALLEL_MIN_ROWS, _PARALLEL_SHARE * len(fewer))
+
     @staticmethod
-    def starts_indented(document: Document, block: Block, text_evidence: bool) -> bool:
+    def starts_indented(
+        document: Document, block: Block, text_evidence: bool, scatter: float = 0.0
+    ) -> bool:
         lines = block.line_polygons(document)
         if not lines:
             return True
         offset = lines[0].x_start - min(line.x_start for line in lines)
-        tolerance = _INDENT_NOISE
         if text_evidence:
             tolerance = max(_INDENT_FLOOR, _INDENT_SHARE * block.polygon.width)
+        else:
+            line_height = statistics.median(line.height for line in lines)
+            tolerance = max(_INDENT_NOISE, scatter * line_height)
         return offset > tolerance
 
     @staticmethod
