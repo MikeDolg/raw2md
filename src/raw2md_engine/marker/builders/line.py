@@ -29,10 +29,31 @@ from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.marker.schema.polygon import PolygonBox
 from raw2md_engine.marker.schema.registry import get_block_class
 from raw2md_engine.marker.schema.text.line import Line
-from raw2md_engine.marker.util import matrix_intersection_area, sort_text_lines
+from raw2md_engine.marker.util import matrix_intersection_area
 from raw2md_engine.marker.utils.image import is_blank_image
 from raw2md_engine.surya.detection.ppocr import PPOCRDetectionPredictor
 from raw2md_engine.surya.recognition.xiaomi import XiaomiRecognitionPredictor
+
+# Boxes are in one row when their middles differ by less than this share of
+# the median box height.
+ROW_MIDDLE = 0.4
+
+
+def sort_rows(boxes: list[PolygonBox]) -> list[PolygonBox]:
+    """The detector boxes row by row from the top, each row from the left.
+
+    The tops of the boxes of one row differ, so the tops give no row order.
+    """
+    if not boxes:
+        return []
+    near = ROW_MIDDLE * float(np.median([box.height for box in boxes]))
+    rows: list[list[PolygonBox]] = []
+    for box in sorted(boxes, key=lambda box: box.center[1]):
+        if rows and box.center[1] - np.mean([b.center[1] for b in rows[-1]]) < near:
+            rows[-1].append(box)
+        else:
+            rows.append([box])
+    return [box for row in rows for box in sorted(row, key=lambda box: box.x_start)]
 
 
 class LineBuilder(BaseBuilder):
@@ -204,7 +225,7 @@ class LineBuilder(BaseBuilder):
                     PolygonBox(polygon=box.polygon) for box in detection_result.bboxes
                 ]
 
-            detection_boxes = sort_text_lines(detection_boxes)
+            detection_boxes = sort_rows(detection_boxes)
 
             if provider_lines_good:
                 document_page.text_extraction_method = "pdftext"

@@ -187,6 +187,18 @@ def test_every_detected_box_becomes_a_line_of_an_ocr_page(engine: Loader) -> Non
     assert document.detector.join_rows
 
 
+def test_boxes_of_an_ocr_page_become_lines_row_by_row(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_shift(_PRINTED), _BROKEN))
+    box = engine("surya.common.polygon").PolygonBox
+    number, formula = [40.0, 106.0, 90.0, 122.0], [120.0, 98.0, 400.0, 128.0]
+    document.detector.boxes = [box(polygon=frame) for frame in (formula, number)]
+
+    _, ocr_lines = document.all_lines()
+
+    assert [line.line.polygon.bbox for line in ocr_lines[0]] == [number, formula]
+
+
 @pytest.mark.parametrize("block", ["Table", "Form", "TableOfContents"])
 def test_page_with_a_broken_font_in_a_table_alone_goes_to_ocr(
     engine: Loader, block: str
