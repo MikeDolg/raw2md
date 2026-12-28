@@ -2654,6 +2654,101 @@ def test_a_contents_naming_two_ranks_keeps_the_chapter_under_its_part() -> None:
     )
 
 
+# ---- a contents number broken by a space ------------------------------------
+
+
+def _numbered_contents(*rows: str, body: str = "") -> SourceOutline:
+    """The witness of a contents whose first chapter fixes the scale of the ranks."""
+    scale = (
+        "| 1 Introduction | 3 |",
+        "| 1.1 Basic terms | 4 |",
+        "| 1.1.1 Terms | 4 |",
+    )
+    text = _contents_zone((*scale, *rows))
+    return printed_outline(segments(text + body), KEYWORDS)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        ("| 4. 2.1 Seal rings | 9 |",),
+        ("| 4. | 2.1 Seal rings | 9 |",),
+        ("| 4.2. 1 Seal rings | 9 |", "| 4.2. 2 Drive pair | 10 |"),
+        (
+            "| 4. 2. | 1 Seal rings | 9 |",
+            "| 4. 2. | 2 Drive pair | 10 |",
+            "| 4. 3 Feed rate | 11 |",
+        ),
+    ],
+)
+def test_a_space_inside_a_contents_number_does_not_cut_it(
+    rows: tuple[str, ...],
+) -> None:
+    outline = _numbered_contents("| 4 Joints | 8 |", *rows)
+
+    assert outline.level_for("4 Joints") == 1
+    assert outline.level_for("4.2.1 Seal rings") == 3
+
+
+def test_a_single_number_past_a_space_joins_when_another_entry_goes_on() -> None:
+    outline = _numbered_contents("| 5. 1 Belt tension | 8 |", "| 5. | 2 Stress | 9 |")
+
+    assert outline.level_for("5.1 Belt tension") == 2
+    assert outline.level_for("5.2 Stress") == 2
+
+
+def test_a_single_number_past_a_space_joins_when_the_body_prints_it_whole() -> None:
+    row = "| 5. 5.6. 3 Static load | 9 |"
+    body = "\n## 5.5.6.3 Static load\n"
+
+    assert _numbered_contents(row, body=body).level_for("5.5.6.3 Static load") == 4
+
+
+def test_a_count_that_opens_a_title_is_no_part_of_the_contents_number() -> None:
+    # Neither the section under the chapter nor its translation is a second
+    # entry of the same broken beginning.
+    outline = _numbered_contents(
+        "| 4. 3 types of seals | 8 |",
+        "| 4. 2.1 Seal rings | 9 |",
+        "| 4. 3 Dichtungsarten | 12 |",
+        body="\n## 4. 3 types of seals\n",
+    )
+
+    assert outline.level_for("4. 3 types of seals") == 1
+    assert outline.level_for("4.2.1 Seal rings") == 3
+
+
+def test_a_word_that_starts_with_a_digit_is_no_part_of_the_contents_number() -> None:
+    outline = _numbered_contents(
+        "| 4. 3D printing | 8 |", "| 4. 2D drawing | 9 |", "| 4.1 Joints | 10 |"
+    )
+
+    assert outline.level_for("4. 3D printing") == 1
+    assert outline.level_for("4. 2D drawing") == 1
+
+
+def test_two_numbers_crushed_onto_one_contents_row_are_not_joined() -> None:
+    outline = _numbered_contents("| 4.2.1. 4.2.2 Seal rings | 9 |", "| 4.1.1 Oil | 9 |")
+
+    assert outline.level_for("4.2.1. 4.2.2 Seal rings") == 3
+
+
+def test_a_contents_number_broken_by_a_space_levels_the_body_heading() -> None:
+    text = _contents_zone(
+        (
+            "| 4 Joints | 8 |",
+            "| 4.1 Belt tension | 8 |",
+            "| 4. 1.1 Seal rings | 9 |",
+        ),
+    )
+    body = "\n# 4 Joints\n\n## 4.1 Belt tension\n\n### 4.1.1 Seal rings\n"
+    cleaned = clean(text + body)
+
+    assert "4. 1.1 Seal rings" in cleaned
+    assert cleaned.endswith(body)
+    assert clean(cleaned) == cleaned
+
+
 # ---- the furniture of a printed contents page ------------------------------
 
 _RUNNING_HEAD = "## Operating manual"

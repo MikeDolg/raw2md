@@ -17,7 +17,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
 
@@ -240,6 +241,14 @@ _CONTENTS_ENTRY_MAX_LENGTH = 200
 # The number ahead of a contents title. A dotted number states its rank; a
 # single-level one is judged over the zone (`_record_rank`).
 _CONTENTS_ENTRY_NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?(?=\s)")
+
+# The next piece of a contents number that recognition broke after a dot
+# (`4. 2.1`). A letter after the digits makes them a word of the title (`3D`).
+_CONTENTS_NUMBER_GAP_RE = re.compile(r"\.\s+(\d+(?:\.\d+)*)(?=\.?\s)")
+
+# Distinct single numbers after one beginning (`5. 1`, `5. 2`) that prove the
+# beginning is no whole number: two entries cannot both be chapter 5.
+_NUMBER_GAP_MIN_CONTINUATIONS = 2
 
 # A cell holding only a rank word (`Chapter`, `Cap.`); the page split it from
 # its number in the next cell.
@@ -852,12 +861,16 @@ def printed_outline(seg_list: list[Segment], keywords: Keywords) -> SourceOutlin
     the body has no contents heading or no readable table under it.
     """
     page_labels = word_pattern(keywords.contents_page_label)
+    body_numbers = _dotted_heading_numbers(seg_list)
     entries: list[tuple[int, str]] = []
     for start, end in contents_zones(seg_list, keywords, through_running_heads=True):
-        blocks = [
-            _contents_records(seg_list, block_start, block_end, page_labels)
-            for block_start, block_end in _table_blocks(seg_list, start, end)
-        ]
+        blocks = _close_number_gaps(
+            [
+                _contents_records(seg_list, block_start, block_end, page_labels)
+                for block_start, block_end in _table_blocks(seg_list, start, end)
+            ],
+            body_numbers,
+        )
         stems = _numbered_stems(blocks)
         named = _named_ranks(blocks)
         signed = _signed_sections(blocks)
@@ -877,6 +890,92 @@ def _contents_ladder(depths: list[int]) -> dict[int, int]:
         depth: min(rank + 1, _MAX_HEADING_LEVEL)
         for rank, depth in enumerate(sorted(set(depths)))
     }
+
+
+def _dotted_heading_numbers(
+    seg_list: list[Segment],
+) -> dict[tuple[str, ...], tuple[int, ...]]:
+    """The dotted number of each body heading, by the tokens of its whole title."""
+    return {
+        tuple(tokenize(_heading_text(seg_list[heading.idx][0]))): heading.number
+        for heading in _numbered_headings(seg_list)
+        if len(heading.number) > 1
+    }
+
+
+def _close_number_gaps(
+    blocks: list[list[_ContentsRecord]],
+    body_numbers: Mapping[tuple[str, ...], tuple[int, ...]],
+) -> list[list[_ContentsRecord]]:
+    """The zone's records with each number read across the spaces inside it.
+
+    Runs over the whole zone before any rank is taken: a closed number opens
+    chapters for `_numbered_stems`, and one record proves the gap of another.
+    A body heading with the same tokens and a longer whole number overrules the
+    reading. The titles keep their spaces.
+    """
+    continuations: dict[tuple[int, ...], set[int]] = {}
+    for block in blocks:
+        for record in block:
+            opening: tuple[int, ...] = ()
+            for piece in _number_pieces(record.title):
+                if opening and len(piece) == 1:
+                    continuations.setdefault(opening, set()).add(piece[0])
+                opening += piece
+    proven = frozenset(
+        opening
+        for opening, numbers in continuations.items()
+        if len(numbers) >= _NUMBER_GAP_MIN_CONTINUATIONS
+    )
+    return [
+        [_with_closed_number(record, proven, body_numbers) for record in block]
+        for block in blocks
+    ]
+
+
+def _with_closed_number(
+    record: _ContentsRecord,
+    proven: frozenset[tuple[int, ...]],
+    body_numbers: Mapping[tuple[str, ...], tuple[int, ...]],
+) -> _ContentsRecord:
+    """`record` with the pieces of its broken number joined, where they are one."""
+    pieces = _number_pieces(record.title)
+    if len(pieces) < 2:
+        return record
+    number = _joined_number(pieces, proven)
+    stated = body_numbers.get(tuple(tokenize(record.title)), ())
+    return replace(record, number=max(number, stated, key=len))
+
+
+def _number_pieces(title: str) -> list[tuple[int, ...]]:
+    """The leading number of a contents title, cut at the spaces after its dots."""
+    piece = _CONTENTS_ENTRY_NUMBER_RE.match(title)
+    pieces: list[tuple[int, ...]] = []
+    while piece is not None:
+        pieces.append(_section_number(piece.group(1)))
+        piece = _CONTENTS_NUMBER_GAP_RE.match(title, piece.end(1))
+    return pieces
+
+
+def _joined_number(
+    pieces: list[tuple[int, ...]], proven: frozenset[tuple[int, ...]]
+) -> tuple[int, ...]:
+    """The number `pieces` spell, up to the first one that may open the title.
+
+    A dotted piece is a number by its form. A single one can be a count
+    (`4. 3 types of seals`), so it joins only a `proven` opening. A dotted
+    piece that names the same parent as the dotted number before it
+    (`5.3.1. 5.3.2`) is a second entry crushed onto the row.
+    """
+    number = pieces[0]
+    for piece in pieces[1:]:
+        if len(piece) == 1:
+            if number not in proven:
+                break
+        elif len(number) > 1 and piece[: len(number) - 1] == number[:-1]:
+            break
+        number += piece
+    return number
 
 
 def _numbered_stems(blocks: list[list[_ContentsRecord]]) -> frozenset[int]:
