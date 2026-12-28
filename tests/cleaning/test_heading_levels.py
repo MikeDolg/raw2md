@@ -2720,6 +2720,21 @@ def test_a_second_cleaning_keeps_the_choice_of_the_witness(printed: int) -> None
     assert clean(once) == once
 
 
+def test_a_heading_that_recovery_restores_counts_toward_the_bar() -> None:
+    contents = _contents_body(
+        "| 1 Drives |  | 3 |",
+        "| 1.1 Gears |  | 3 |",
+        "| 1.1.1 Cams |  | 5 |",
+    )
+    # The third title is a heading only after its parent is restored.
+    body = "\n## 1 Drives\n\n1.1 Gears\n\n1.1.1 Cams\n\nText.\n"
+    text = contents + "\n## 1.0 Note\n\n### 1.0.1 Remark\n" + body
+
+    assert contents_level_witness(segments(text), KEYWORDS).has_outline
+    once = clean(text)
+    assert clean(once) == once
+
+
 # ---- a contents number broken by a space ------------------------------------
 
 

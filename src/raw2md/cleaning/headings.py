@@ -895,9 +895,24 @@ def contents_level_witness(
     function only, so the cleaning and its checks read one witness.
     """
     contents = printed_outline(seg_list, keywords)
-    if _outline_ladder(_outline_matches(seg_list, contents), contents):
+    matches = _outline_matches(_with_lost_headings(seg_list), contents)
+    if _outline_ladder(matches, contents):
         return contents
     return SourceOutline.empty()
+
+
+def _with_lost_headings(seg_list: list[Segment]) -> list[Segment]:
+    """`seg_list` with every heading that numbering recovery will restore.
+
+    The bar counts them, else a second cleaning, which reads them as headings,
+    would trust a contents the first one turned down. A restored parent can
+    admit its child, so recovery runs until nothing changes.
+    """
+    while True:
+        restored, _ = normalize_heading_numbering(seg_list)
+        if restored == seg_list:
+            return seg_list
+        seg_list = restored
 
 
 def _contents_ladder(depths: list[int]) -> dict[int, int]:
