@@ -17,9 +17,9 @@ from types import MappingProxyType
 
 from raw2md.cleaning.headings import (
     apply_outline_levels,
+    contents_level_witness,
     heading_class,
     is_single_letter_roman,
-    printed_outline,
 )
 from raw2md.keywords import Keywords
 from raw2md.llm.base import Part, ProviderError, TextPart
@@ -298,8 +298,8 @@ def _series_key(title: str) -> tuple[tuple[str, str], str] | None:
 def _contents_ranks(
     outline: list[_Heading], seg_list: list[Segment], keywords: Keywords
 ) -> dict[int, int]:
-    """The rank the body's own printed contents states, by segment position."""
-    contents = printed_outline(seg_list, keywords)
+    """The rank a trusted printed contents states, by segment position."""
+    contents = contents_level_witness(seg_list, keywords)
     if not contents.has_outline:
         return {}
     levelled, stated = apply_outline_levels(seg_list, contents)

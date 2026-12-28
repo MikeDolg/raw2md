@@ -597,6 +597,35 @@ def test_the_printed_contents_confirms_a_move_of_its_own() -> None:
     assert heading_lines(result.body)[-1] == "## Torsion"
 
 
+def test_a_contents_the_body_hardly_prints_confirms_no_move() -> None:
+    # Two of six titles are met, so the levels do not rest on this contents.
+    body = join_blocks(
+        ["# Contents"],
+        [
+            "| Part | Title | Page |",
+            "|---|---|---|",
+            "| Preface |  | 3 |",
+            "|  | Basic terms | 3 |",
+            "|  | Rules | 5 |",
+            "| Loads |  | 9 |",
+            "|  | Bending | 9 |",
+            "|  | Torsion | 12 |",
+        ],
+        ["# Scope"],
+        ["## Basic terms"],
+        ["## Materials"],
+        ["# Results"],
+        ["## Welds"],
+        ["#### Torsion"],
+        ["Text."],
+    )
+    move = levels_reply((7, 2, "Torsion"))
+    op = make_op([move, move])
+    result = post_process(body, op)
+    assert (result.repaired_headings, result.vetoed_headings) == (0, 2)
+    assert result.body == body
+
+
 def test_a_catalog_of_letter_grades_states_no_rank() -> None:
     # Grade letters are valid roman numerals, so the class is a coincidence.
     body = join_blocks(

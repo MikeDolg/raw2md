@@ -29,6 +29,7 @@ from raw2md.cleaning import (
     close_unpaired_delimiters,
     collapse_blanks,
     collapse_unused_heading_levels,
+    contents_level_witness,
     decide_soft_hyphens,
     decompose_contents_table,
     defuse_false_math,
@@ -69,7 +70,6 @@ from raw2md.cleaning import (
     normalize_repeated_heading_levels,
     normalize_unnumbered_heading_levels,
     open_math_html_cells,
-    printed_outline,
     promote_dingbat_bullet,
     promote_paragraph_formula,
     reclose_runaway_display_spans,
@@ -333,13 +333,13 @@ def _settle_heading_structure(
 
 
 def _level_witness(seg_list: list[Segment], options: CleanOptions) -> SourceOutline:
-    """The source outline when it has one, else the printed contents.
+    """The source outline when it has one, else a trusted printed contents.
 
     The two are never merged: each numbers levels on its own scale.
     """
     if options.outline.has_outline:
         return options.outline
-    return printed_outline(seg_list, options.keywords)
+    return contents_level_witness(seg_list, options.keywords)
 
 
 def _settle_heading_levels(

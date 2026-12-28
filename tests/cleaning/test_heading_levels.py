@@ -13,7 +13,11 @@ from dataclasses import replace
 import pytest
 
 from raw2md.cleaner import CleanOptions, clean, clean_in_place
-from raw2md.cleaning import drop_contents_continuation_headings, printed_outline
+from raw2md.cleaning import (
+    contents_level_witness,
+    drop_contents_continuation_headings,
+    printed_outline,
+)
 from raw2md.cleaning.headings import (
     _contents_entry,
     _contents_series_copies,
@@ -1767,11 +1771,14 @@ def test_a_contents_record_that_kept_its_page_number_is_skipped() -> None:
         "|  | § 3. Belt tension | 12 |",
         "|  | § 4. Drive pair | 15 |",
         "|  | § 5. Lubrication | 18 |",
-        "|  | § 6. Backlash | 21 |",
-    ) + ("\n### Chapter 1 Introduction\n\n#### § 1. Basic terms\n\n### § 2. Rules\n")
+    ) + (
+        "\n### Chapter 1 Introduction\n\n#### § 1. Basic terms\n\n### § 2. Rules\n\n"
+        "### Chapter 2 Setup\n"
+    )
 
     assert clean_in_place(text).endswith(
-        "\n# Chapter 1 Introduction\n\n## § 1. Basic terms\n\n### § 2. Rules\n"
+        "\n# Chapter 1 Introduction\n\n## § 1. Basic terms\n\n### § 2. Rules\n\n"
+        "# Chapter 2 Setup\n"
     )
 
 
@@ -2652,6 +2659,65 @@ def test_a_contents_naming_two_ranks_keeps_the_chapter_under_its_part() -> None:
         "\n# Part I Basics\n\n## Chapter 1 Introduction\n\n"
         "## Chapter 2 Setup\n\n# Part II Appendices\n"
     )
+
+
+# ---- the matches a printed contents needs ------------------------------------
+
+_CONTENTS_TOPICS = ("Gears", "Cams", "Links", "Belts", "Screws", "Springs", "Seals")
+
+
+def _contents_of(entries: int) -> str:
+    """A contents of `entries` titles: one chapter over its sections."""
+    sections = [f"|  | {topic} | 5 |" for topic in _CONTENTS_TOPICS[: entries - 1]]
+    return _contents_body("| Drives |  | 3 |", *sections)
+
+
+@pytest.mark.parametrize(
+    ("entries", "printed", "trusted"),
+    [
+        (6, 3, True),
+        (7, 3, False),
+        (3, 3, True),
+        (3, 2, False),
+        (8, 1, False),
+    ],
+)
+def test_a_contents_sets_levels_on_half_its_titles_and_three(
+    entries: int, printed: int, trusted: bool
+) -> None:
+    body = "".join(
+        f"\n## {title}\n" for title in ("Drives", *_CONTENTS_TOPICS)[:printed]
+    )
+    seg_list = segments(_contents_of(entries) + body)
+
+    assert printed_outline(seg_list, KEYWORDS).title_count == entries
+    assert contents_level_witness(seg_list, KEYWORDS).has_outline is trusted
+
+
+def test_one_title_met_by_chance_does_not_move_the_document() -> None:
+    text = _contents_of(8) + (
+        "\n# Overview\n\n## Cams\n\n## Loads\n\n### Bending\n\n# Results\n"
+    )
+
+    assert clean_in_place(text) == text
+
+
+def test_a_title_repeated_in_the_body_counts_once() -> None:
+    text = _contents_of(3) + "\n## Drives\n\n### Gears\n\n### Gears\n"
+
+    assert not contents_level_witness(segments(text), KEYWORDS).has_outline
+
+
+@pytest.mark.parametrize("printed", [2, 3])
+def test_a_second_cleaning_keeps_the_choice_of_the_witness(printed: int) -> None:
+    titles = ("Drives", *_CONTENTS_TOPICS)[:printed]
+    body = "\n# Overview\n" + "".join(f"\n### {title}\n\nText.\n" for title in titles)
+    once = clean(_contents_of(6) + body)
+
+    assert contents_level_witness(segments(once), KEYWORDS).has_outline is (
+        printed == 3
+    )
+    assert clean(once) == once
 
 
 # ---- a contents number broken by a space ------------------------------------

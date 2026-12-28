@@ -884,6 +884,22 @@ def printed_outline(seg_list: list[Segment], keywords: Keywords) -> SourceOutlin
     return SourceOutline(entries)
 
 
+def contents_level_witness(
+    seg_list: list[Segment], keywords: Keywords
+) -> SourceOutline:
+    """The printed contents, where the body prints enough of it to set the levels.
+
+    The bar is the one that makes an outline the skeleton of the body. A
+    contents below it gives an empty witness: a few accidental matches would
+    move every other heading of the document. Levels are decided through this
+    function only, so the cleaning and its checks read one witness.
+    """
+    contents = printed_outline(seg_list, keywords)
+    if _outline_ladder(_outline_matches(seg_list, contents), contents):
+        return contents
+    return SourceOutline.empty()
+
+
 def _contents_ladder(depths: list[int]) -> dict[int, int]:
     """Depth to level over one zone; the shallowest depth is level 1."""
     return {

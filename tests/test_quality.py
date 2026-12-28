@@ -10,9 +10,11 @@ import pytest
 from PIL import Image
 
 from raw2md.cleaner import clean
-from raw2md.cleaning import Finding
+from raw2md.cleaning import Finding, contents_level_witness
 from raw2md.header import ResultStatus
+from raw2md.keywords import default_keywords
 from raw2md.mdtext.pages import lost_page_marker
+from raw2md.mdtext.zones import segments
 from raw2md.quality.evaluator import (
     _SCRIPT_NAME_PREFIXES,
     CheckId,
@@ -1108,6 +1110,48 @@ def test_a_ladder_flattened_where_the_printed_contents_states_depth_is_counted()
     assert ev.status is ResultStatus.BAD
 
 
+def test_a_contents_the_body_hardly_prints_states_no_depth() -> None:
+    # Two of five titles are met, so the cleaning leaves the levels flat, and
+    # the check must not hold them against the ranks of the contents.
+    body = (
+        "# Contents\n\n"
+        "| Part | Title | Page |\n"
+        "|---|---|---|\n"
+        "| Introduction |  | 3 |\n"
+        "|  | Key terms | 3 |\n"
+        "|  | Ground rules | 5 |\n"
+        "| Loads |  | 9 |\n"
+        "|  | Bending | 9 |\n\n"
+    ) + _levelled(
+        (1, "Introduction"),
+        (1, "Key terms"),
+        (1, "Motion"),
+        (1, "Paths"),
+    )
+    cleaned = clean(body)
+    assert all(f"# {title}\n" in cleaned for title in ("Key terms", "Motion"))
+    assert "## " not in cleaned
+    assert not _fired(evaluate(cleaned), CheckId.FLAT_LADDER)
+
+
+def test_the_numbering_states_depth_past_a_contents_the_body_hardly_prints() -> None:
+    body = (
+        "# Contents\n\n"
+        "| Part | Title | Page |\n"
+        "|---|---|---|\n"
+        "| Preface |  | 3 |\n"
+        "|  | Key terms | 3 |\n"
+        "|  | Ground rules | 5 |\n\n"
+    ) + _levelled(
+        (1, "1. Introduction"),
+        (1, "1.1. Scope"),
+        (1, "1.2. Motion"),
+        (1, "2. Loads"),
+        (1, "2.1. Bending"),
+    )
+    assert evaluate(body).metrics["flat_ladder_headings"] == 2
+
+
 def test_a_flat_ladder_the_body_states_no_depth_for_is_untouched() -> None:
     # Peer sections: flat is how the note was written.
     body = _levelled(
@@ -1278,6 +1322,17 @@ def test_a_chapter_the_contents_states_and_the_body_never_writes_is_counted() ->
     # No hint follows: no step writes a heading the body does not carry.
     assert not ev.repairable
     assert not ev.recognition_failure
+
+
+def test_lost_chapters_count_where_the_contents_cannot_set_the_levels() -> None:
+    # The lost chapters are the missing matches: three titles of thirteen.
+    body = _TWELVE_CHAPTERS + _levelled(
+        (1, "Chapter 1. General provisions"),
+        (1, "Chapter 2. General provisions"),
+        (2, "First section"),
+    )
+    assert not contents_level_witness(segments(body), default_keywords()).has_outline
+    assert evaluate(body).metrics["lost_chapters"] == 10
 
 
 def test_chapters_the_body_writes_are_untouched() -> None:

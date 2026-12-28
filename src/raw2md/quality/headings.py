@@ -13,7 +13,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
-from raw2md.cleaning import apply_outline_levels, printed_outline
+from raw2md.cleaning import (
+    apply_outline_levels,
+    contents_level_witness,
+    printed_outline,
+)
 from raw2md.keywords import Keywords
 from raw2md.mdtext.lines import is_setext_underline
 from raw2md.mdtext.zones import Segment
@@ -285,6 +289,9 @@ def lost_chapter_entries(
     top-rank record is written when some heading carries its title, compared
     by tokens (`_chapter_is_written`). Returns `(stated, unwritten)`, the
     unwritten entries as their tokens joined by spaces.
+
+    The contents is read below the bar of `contents_level_witness` too: a lost
+    chapter is itself a missing match, so the bar would hide what this counts.
     """
     contents = printed_outline(structural, keywords)
     if not contents.has_outline:
@@ -442,13 +449,13 @@ def _stated_ranks(
     """The rank the document states for a heading itself, by segment position.
 
     One witness, never a merge, since each has its own scale: the source
-    outline, else the printed contents, else the title's own dotted number.
+    outline, else a trusted printed contents, else the title's own dotted number.
     The choice matches the cleaner's. Ranks past markdown's six levels merge,
     as in the result.
     """
     if source_outline is not None and source_outline.has_outline:
         return _witness_ranks(headings, structural, source_outline)
-    contents = printed_outline(structural, keywords)
+    contents = contents_level_witness(structural, keywords)
     if contents.has_outline:
         return _witness_ranks(headings, structural, contents)
     return _numbering_ranks(headings)
