@@ -9,12 +9,14 @@ The witness holds no page numbers: it matches the body by title text only.
 Titles compare as token sequences (`source_text.tokenize`), so numbering
 punctuation, emphasis, and reflowed whitespace drop out while the words must
 match exactly. An empty witness states nothing, and a rule that consults it
-leaves the heading as it is.
+leaves the heading as it is. Bookmarks that only label the pages state no
+hierarchy, so they give an empty witness too.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -24,6 +26,13 @@ _logger = logging.getLogger("raw2md")
 
 # Only pdf carries an outline this tool can read.
 _PDF_EXTENSION = ".pdf"
+
+# Page labels: about an entry per page, nearly all numbered, and few names once
+# the digits are gone. The last bound keeps a deck with a bookmark per slide.
+_LABEL_MIN_ENTRIES_PER_PAGE = 0.9
+_LABEL_MAX_UNNUMBERED_SHARE = 0.1
+_LABEL_MAX_NAMES_SHARE = 0.1
+_DIGITS_RE = re.compile(r"\d+")
 
 # The title of an outline entry, reduced to what is compared.
 _Key = tuple[str, ...]
@@ -56,12 +65,20 @@ class SourceOutline:
 
         try:
             entries = pdfium.outline_entries(source)
+            pages = pdfium.count_pages(source) if entries else 0
         except (RuntimeError, OSError) as exc:
             # pdfium raises a RuntimeError subclass for a malformed or encrypted
             # document, OSError for a missing file; the file still converts.
             _logger.warning("source outline unavailable for %s: %s", source.name, exc)
             return cls.empty()
         if not entries:
+            return cls.empty()
+        if _labels_pages([title for _, title in entries], pages):
+            _logger.info(
+                "source outline in %s: %d entries only label the pages, ignored",
+                source.name,
+                len(entries),
+            )
             return cls.empty()
         witness = cls(entries)
         _logger.info(
@@ -114,6 +131,22 @@ class SourceOutline:
         return sum(
             1 for key, stated in self._levels.items() if stated == level and key in keys
         )
+
+
+def _labels_pages(titles: Sequence[str], pages: int) -> bool:
+    """True when `titles` only number the pages of a document of `pages` pages.
+
+    No word is looked up, so the answer does not depend on the language.
+    """
+    total = len(titles)
+    if total < pages * _LABEL_MIN_ENTRIES_PER_PAGE:
+        return False
+    unnumbered = sum(1 for title in titles if not _DIGITS_RE.search(title))
+    names = {_DIGITS_RE.sub("", title).strip().casefold() for title in titles}
+    return (
+        unnumbered <= total * _LABEL_MAX_UNNUMBERED_SHARE
+        and len(names) <= total * _LABEL_MAX_NAMES_SHARE
+    )
 
 
 def _index(entries: Sequence[tuple[int, str]]) -> dict[_Key, int]:

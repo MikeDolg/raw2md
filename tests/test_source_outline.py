@@ -38,6 +38,54 @@ def test_witness_is_empty_for_a_pdf_without_bookmarks(tmp_path: Path) -> None:
     assert witness.level_for("anything") is None
 
 
+def _one_per_page(path: Path, titles: list[str]) -> SourceOutline:
+    """The witness of a PDF that bookmarks page N with `titles[N - 1]`."""
+    toc = [(1, title, page) for page, title in enumerate(titles, start=1)]
+    _make_pdf(path, toc, pages=len(titles))
+    return SourceOutline.from_source(path)
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [
+        [f"PAG{page:04d}" for page in range(1, 21)],
+        ["Page 1 - cover", *(f"Page {page} - body" for page in range(2, 21))],
+        ["Cover", *(f"Sheet {page}" for page in range(2, 21))],
+    ],
+    ids=["code", "word", "unnumbered-cover"],
+)
+def test_bookmarks_that_only_label_the_pages_state_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, titles: list[str]
+) -> None:
+    with caplog.at_level(logging.INFO, logger="raw2md"):
+        witness = _one_per_page(tmp_path / "scan.pdf", titles)
+
+    assert witness.has_outline is False
+    assert "only label the pages" in caplog.text
+
+
+def test_numbered_chapters_of_a_book_are_not_page_labels(tmp_path: Path) -> None:
+    source = tmp_path / "book.pdf"
+    toc = [(1, f"Chapter {number}", number * 4) for number in range(1, 11)]
+    _make_pdf(source, toc, pages=40)
+
+    assert SourceOutline.from_source(source).title_count == 10
+
+
+def test_a_bookmark_per_slide_with_its_own_name_is_kept(tmp_path: Path) -> None:
+    names = ["Intro", "Goals", "Tides", "Moons", "Reefs", "Kelp"]
+    names += ["Gulls", "Dunes", "Coves", "Buoys", "Piers", "Summary"]
+    titles = [f"{number} {name}" for number, name in enumerate(names, start=1)]
+
+    assert _one_per_page(tmp_path / "deck.pdf", titles).title_count == len(names)
+
+
+def test_a_short_file_keeps_its_numbered_bookmarks(tmp_path: Path) -> None:
+    witness = _one_per_page(tmp_path / "note.pdf", ["Part 1", "Part 2"])
+
+    assert witness.title_count == 2
+
+
 @pytest.mark.parametrize("name", ["memo.docx", "book.djvu", "notes.md"])
 def test_witness_is_empty_for_a_source_without_an_outline_format(
     tmp_path: Path, name: str
