@@ -134,6 +134,12 @@ count it.
 | `flat_ladder` | more than two thirds of the headings (3 at least) sit at one level, but the document sets several ranks with the bookmarks of the source, a printed table of contents, or numbering such as `4.2.1` | `0 / 2` | `## 1 Pumps`, `## 1.1 Body`, `## 1.2 Seals`, `## 2 Valves` |
 | `lost_chapters` | a chapter from the table of contents printed in the text that is not among the headings | the first lost chapter does not count; then a quarter of the chapters in the table of contents, 1 at least | the table of contents names 4 chapters; the text has headings for only two: the score is 50 |
 
+In `flat_ladder`, the bookmarks and the table of contents count on the same
+conditions as in [cleaning](cleaning.md#1-headings). A table of contents with
+too few of its entries among the headings does not count, and the numbering
+sets the ranks. The `lost_chapters` check reads such a table of contents too,
+because each lost chapter lowers the number of matches.
+
 In `lost_chapters`, a chapter is an entry of the top level of the table of
 contents, as [cleaning reads it](cleaning.md#1-headings). A heading of a rank
 word and a number alone (`## CHAPTER IV.`) joins with the next heading or with

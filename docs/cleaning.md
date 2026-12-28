@@ -50,10 +50,26 @@ extra conditions:
 
 - **PDF bookmarks** set the levels of the whole document when the text holds at
   least half of the bookmarks, and 3 at least.
+- **Bookmarks that only label the pages** (`Page 1`, `Page 2`, and so on) do
+  not count, and the PDF is treated as one without bookmarks. Such bookmarks
+  meet three conditions. Their number is at least 90% of the number of pages.
+  At most 10% of them have no digit. Without the digits, the different titles
+  are at most 10% of the bookmarks. A presentation with a bookmark for each
+  slide (`1 Intro`, `2 Goals`) keeps its bookmarks.
 - **The table of contents in the text** counts only when the PDF has no
-  bookmarks. The lines of the table of contents stay in place. The level of an
+  bookmarks. At least half of its entries, and 3 at least, must also be
+  headings in the text. Otherwise the numbering and the nesting set the
+  levels. The lines of the table of contents stay in place. The level of an
   entry is its dotted number (`6.1.3`). An entry without one takes the level
   of the table column where it starts.
+- **A space inside the number of an entry** does not change the level: the
+  tool reads `4. 2.1 Seal rings` as section `4.2.1`. The text of the entry
+  stays as it is. A single number after the space can also be a part of the
+  title, as in `4. 3 types of seals`. The tool joins it only in two cases:
+  another entry continues the same number (`5. 1 Loads`, `5. 2 Stress`), or a
+  heading in the text has the same words and the whole number
+  (`## 5.1 Loads`). A digit before a letter is always a part of the title
+  (`4. 3D printing`).
 - **A column of page numbers before the titles** is not a level. The tool
   finds it by the page label of `keywords.yaml` in the header row
   (`| PAGE | CHAPTER VI. |`). Without the label, each cell of the column must
@@ -88,8 +104,12 @@ extra conditions:
 | 2 different numbers: a number form | `_NUMBER_FORM_MIN_NUMBERS` | `cleaning/headings.py` |
 | 3 numbers in sequence: a docx without styles | `_LADDER_MIN` | `cleaning/headings.py` |
 | 3 paragraphs in capital letters: a docx without styles | `_CAPS_SEED_MIN` | `cleaning/headings.py` |
-| half of the PDF bookmarks in the text | `_OUTLINE_SKELETON_MIN_SHARE` | `cleaning/headings.py` |
-| 3 PDF bookmarks in the text | `_OUTLINE_SKELETON_MIN_TITLES` | `cleaning/headings.py` |
+| half of the PDF bookmarks, or of the entries of the table of contents, among the headings | `_OUTLINE_SKELETON_MIN_SHARE` | `cleaning/headings.py` |
+| 3 PDF bookmarks, or 3 entries of the table of contents, among the headings | `_OUTLINE_SKELETON_MIN_TITLES` | `cleaning/headings.py` |
+| 2 different numbers after the same start: a space inside the number of an entry | `_NUMBER_GAP_MIN_CONTINUATIONS` | `cleaning/headings.py` |
+| 90% of the number of pages: bookmarks that label the pages | `_LABEL_MIN_ENTRIES_PER_PAGE` | `source_outline.py` |
+| 10% of the bookmarks without a digit: bookmarks that label the pages | `_LABEL_MAX_UNNUMBERED_SHARE` | `source_outline.py` |
+| 10% of the bookmarks with different titles: bookmarks that label the pages | `_LABEL_MAX_NAMES_SHARE` | `source_outline.py` |
 
 ### 2. Formulas
 

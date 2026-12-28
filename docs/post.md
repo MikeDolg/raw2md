@@ -123,7 +123,7 @@ number of filled cells equals the number of columns.
 | Only the level changes; the text of the heading stays the same | `## Notes` | `### Remarks` |
 | A heading underlined with `===` or `---` does not change | `Notes`, `---` | `### Notes` |
 | The level is from 1 to 6 | `###### Notes` | level 7 |
-| The level moves by two at most, unless the document itself sets the level with a numbered series of 4 headings or more, or with a table of contents in the text | `## Notes` | `##### Notes` |
+| The level moves by two at most, unless the document itself sets the level with a numbered series of 4 headings or more, or with a table of contents that [sets the levels in cleaning](cleaning.md#1-headings) | `## Notes` | `##### Notes` |
 | The number of skipped levels does not grow | `#`, `##`, `###` | `#`, `###`, `###` |
 | The number of identical headings at different levels does not grow | `## Summary`, `## Summary` | `## Summary`, `### Summary` |
 | No level becomes empty, and the fullest level does not grow | `#`, `##`, `##` | `#`, `#`, `#` |
