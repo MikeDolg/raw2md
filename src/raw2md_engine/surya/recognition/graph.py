@@ -108,6 +108,9 @@ class _Buffers:
     def is_recording_past(self, layer_idx: int) -> bool:
         return False
 
+    def increase_count(self, layer_idx: int, state_idx: int = 0) -> None:
+        """Count nothing: `position` holds the length of the read."""
+
 
 class GraphDecoder:
     """Decodes a greedy read of one crop by CUDA graph replays.
@@ -150,7 +153,7 @@ class GraphDecoder:
         graph = self._graphs.get(size)
         if graph is None:
             try:
-                graph = self._build(first.past_key_values, size)
+                graph = self._build(first.cache, size)
             except (GraphError, AttributeError, TypeError, RuntimeError) as error:
                 # A capture fails as a RuntimeError of CUDA; a changed cache
                 # API fails the warm-up steps as an attribute or type error.
@@ -237,7 +240,7 @@ class GraphDecoder:
             input_ids=self._token,
             position_ids=self._position,
             attention_mask={FULL_ATTENTION: mask, LINEAR_ATTENTION: None},
-            past_key_values=buffers,
+            cache=buffers,
             use_cache=True,
         )
         self._token.copy_(self.model.lm_head(out.last_hidden_state).argmax(-1))
@@ -250,7 +253,7 @@ class GraphDecoder:
         buffers = self._buffers
         if buffers is None:
             raise GraphError("no graph is built")
-        buffers.load(first.past_key_values, length)
+        buffers.load(first.cache, length)
         # The rotary position of the next token: its text position plus the
         # offset that the image tokens give.
         self._position.copy_((self.model.model.rope_deltas + length).reshape(1, 1, 1))

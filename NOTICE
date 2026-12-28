@@ -655,7 +655,11 @@ of the repository holds each change with its diff.
   margin, and a table crop stay as they are (2026-12-27). Added file, under
   src/raw2md_engine/: `surya/detection/signs.py`. Changed file:
   `surya/detection/ppocr.py`.
+- The CUDA graph of the recognition follows the cache API of transformers
+  5.27: the model takes the cache as `cache`, and the cache in buffers has
+  the method that counts the tokens of a layer (2026-12-28). Changed file,
+  under src/raw2md_engine/surya/: `recognition/graph.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-27.
+Last change: 2026-12-28.

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
+import importlib.util
 import logging
 import sys
 import types
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +20,13 @@ import pytest
 from ._helpers import Loader
 
 _STOP = 9
+# The model calls these on the cache only outside a decode step of the graph:
+# in the prefill and in `generate`.
+_OUTSIDE_THE_STEP = {
+    "get_recurrent_states_to_keep",
+    "get_seq_length",
+    "update_conv_state",
+}
 
 
 @pytest.fixture
@@ -65,7 +75,7 @@ class _Model:
         new = np.full((input_ids.shape[0], 1), self.first)
         sequences = np.concatenate([input_ids, new], axis=1)
         if options.get("return_dict_in_generate"):
-            return SimpleNamespace(sequences=sequences, past_key_values=_Cache())
+            return SimpleNamespace(sequences=sequences, cache=_Cache())
         return np.concatenate([sequences, np.full_like(new, _STOP)], axis=1)
 
 
@@ -106,6 +116,34 @@ def _graph_reads(predictor: Any, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
     monkeypatch.setattr(predictor.decoder, "_decode", decode)
     return sizes
+
+
+def _cache_api_of_the_model() -> set[str]:
+    """The attributes that the Qwen3.5 source reads from its `cache`.
+
+    The source is parsed, not imported: the model module needs torch.
+    """
+    spec = importlib.util.find_spec("transformers")
+    assert spec is not None
+    assert spec.origin is not None
+    source = Path(spec.origin).parent / "models" / "qwen3_5" / "modeling_qwen3_5.py"
+    return {
+        node.attr
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "cache"
+    }
+
+
+def test_the_buffers_have_the_cache_api_that_a_decode_step_calls(
+    graph: types.ModuleType,
+) -> None:
+    called = _cache_api_of_the_model()
+
+    # A renamed parameter would leave the set empty and the check blind.
+    assert called >= _OUTSIDE_THE_STEP | {"get_conv_state", "update"}
+    assert called - _OUTSIDE_THE_STEP - set(dir(graph._Buffers)) == set()
 
 
 @pytest.mark.parametrize(
