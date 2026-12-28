@@ -659,6 +659,12 @@ of the repository holds each change with its diff.
   5.27: the model takes the cache as `cache`, and the cache in buffers has
   the method that counts the tokens of a layer (2026-12-28). Changed file,
   under src/raw2md_engine/surya/: `recognition/graph.py`.
+- Every model loads with the compute kernels of the Hugging Face Hub off, so
+  a conversion downloads no code whatever the loading order of `transformers`.
+  The table model loads with the config of its checkpoint as it is:
+  `transformers` 5.27 takes its `null` dilation (2026-12-28). Changed files,
+  under src/raw2md_engine/surya/: `detection/ppocr.py`, `layout/v4.py`,
+  `recognition/xiaomi.py`, and `table_rec/table_transformer.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

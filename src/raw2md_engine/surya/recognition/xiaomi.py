@@ -544,7 +544,9 @@ class XiaomiRecognitionPredictor:
             dtype = getattr(torch, dtype_name(device, capability))
         processor = AutoProcessor.from_pretrained(path)
         processor.tokenizer.padding_side = "left"
-        model = AutoModelForImageTextToText.from_pretrained(path, dtype=dtype)
+        model = AutoModelForImageTextToText.from_pretrained(
+            path, dtype=dtype, use_kernels=False
+        )
         return cls(model.to(device).eval(), processor, device, graph)
 
     def __call__(

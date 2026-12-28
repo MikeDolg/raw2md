@@ -77,6 +77,10 @@ weak copyleft licenses MPL-2.0 and LGPL-3.0.
 available under Apache-2.0 or BSD-3-Clause. Its wheel contains the PDFium
 library and the permissive licenses of the PDFium components.
 
+`transformers` installs `kernels` (Apache-2.0), which installs `tomlkit`
+(MIT). `kernels` can download compiled compute kernels from the Hugging Face
+Hub. raw2md includes no kernel, and it loads every model with the kernels off.
+
 The CUDA libraries are under the licenses of NVIDIA. On Windows, they come
 inside the `torch` wheel. On Linux, the package manager installs them as
 dependencies of `torch`: the `nvidia-*` and `cuda-*` packages. raw2md does

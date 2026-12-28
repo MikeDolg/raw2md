@@ -798,7 +798,9 @@ class Detector:
         from transformers import AutoImageProcessor, AutoModelForObjectDetection
 
         processor = AutoImageProcessor.from_pretrained(path)
-        model = AutoModelForObjectDetection.from_pretrained(path, dtype=dtype)
+        model = AutoModelForObjectDetection.from_pretrained(
+            path, dtype=dtype, use_kernels=False
+        )
         return cls(model.to(device).eval(), processor)
 
     @property

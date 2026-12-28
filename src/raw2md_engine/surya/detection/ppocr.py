@@ -75,7 +75,9 @@ class PPOCRDetectionPredictor:
         path = Path(settings.MODEL_DIR) / CHECKPOINT
         device = device or settings.TORCH_DEVICE_MODEL
         dtype = dtype or torch.float32
-        model = AutoModelForObjectDetection.from_pretrained(path, dtype=dtype)
+        model = AutoModelForObjectDetection.from_pretrained(
+            path, dtype=dtype, use_kernels=False
+        )
         processor = AutoImageProcessor.from_pretrained(path)
         return cls(model.to(device).eval(), processor, device, dtype)
 

@@ -9,7 +9,6 @@ again.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -28,15 +27,6 @@ IMAGE_SIZE = {"shortest_edge": 800, "longest_edge": 800}
 # A batch pads its crops to one size, and the model then moves its boxes by
 # up to 20 px. One crop at a time reads faster on a 4 GB card as well.
 DEFAULT_BATCH_SIZE = 1
-
-
-def checkpoint_config(raw: dict[str, Any]) -> dict[str, Any]:
-    """The model config of the checkpoint in the form that transformers 5 takes.
-
-    transformers 5 refuses the `null` dilation of the checkpoint. The backbone
-    weights come with the checkpoint, so the model downloads no backbone.
-    """
-    return {**raw, "dilation": False, "use_pretrained_backbone": False}
 
 
 def _as_list(values: Any) -> list[Any]:
@@ -77,11 +67,7 @@ class TableTransformerPredictor:
         cls, device: str | None = None, dtype: Any = None
     ) -> TableTransformerPredictor:
         import torch
-        from transformers import (
-            AutoImageProcessor,
-            TableTransformerConfig,
-            TableTransformerForObjectDetection,
-        )
+        from transformers import AutoImageProcessor, TableTransformerForObjectDetection
 
         from raw2md_engine.surya.settings import settings
 
@@ -90,10 +76,8 @@ class TableTransformerPredictor:
         path = Path(settings.MODEL_DIR) / CHECKPOINT
         device = device or settings.TORCH_DEVICE_MODEL
         dtype = dtype or torch.float32
-        raw = json.loads((path / "config.json").read_text(encoding="utf-8"))
-        config = TableTransformerConfig.from_dict(checkpoint_config(raw))
         model = TableTransformerForObjectDetection.from_pretrained(
-            path, config=config, dtype=dtype
+            path, dtype=dtype, use_kernels=False
         )
         processor = AutoImageProcessor.from_pretrained(path, size=IMAGE_SIZE)
         return cls(model.to(device).eval(), processor, device, dtype)

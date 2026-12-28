@@ -167,18 +167,3 @@ def test_no_crops_read_nothing(
 
     assert predictor([]) == []
     assert processor.batches == []
-
-
-def test_checkpoint_config_loads_in_transformers_5(
-    table_transformer: types.ModuleType,
-) -> None:
-    raw = {"dilation": None, "use_pretrained_backbone": None, "d_model": 256}
-
-    config = table_transformer.checkpoint_config(raw)
-
-    assert config == {
-        "dilation": False,
-        "use_pretrained_backbone": False,
-        "d_model": 256,
-    }
-    assert raw["dilation"] is None
