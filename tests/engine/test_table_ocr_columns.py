@@ -126,6 +126,17 @@ def test_a_border_takes_the_point_that_cuts_the_fewest_words(engine: Loader) -> 
     assert _borders(_read(engine, page, _grid(engine, page))) == [220]
 
 
+def test_a_border_takes_a_point_that_only_two_soft_edges_leave_free(
+    engine: Loader,
+) -> None:
+    page = _Page(200)
+    # The words overlap by 2 px, so each of their two edges cuts the other word.
+    page.line(_TOPS[0], (64, 220))
+    page.line(_TOPS[2], (218, 342))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [219]
+
+
 def test_a_border_between_two_words_avoids_a_value_of_two_words(
     engine: Loader,
 ) -> None:

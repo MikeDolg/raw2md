@@ -95,7 +95,9 @@ def fit_borders(
             continue
         near_values = _between(_unspanned(table, values, k), lo, hi)
         ends = np.concatenate([near[:, [0, 2]], near_values[:, [0, 2]]]).ravel()
-        points = np.unique([border, *ends[(lo < ends) & (ends < hi)]])
+        ends = np.sort(ends[(lo < ends) & (ends < hi)])
+        # Two soft edges can overlap, and only a point between them is free.
+        points = np.unique([border, *ends, *(ends[1:] + ends[:-1]) / 2])
         order = np.lexsort(
             (np.abs(points - border), _cuts(near_values, points), _cuts(near, points))
         )
