@@ -166,7 +166,8 @@ def _restore_loose_series(seg_list: list[Segment]) -> list[Segment]:
             gap_end = probe
             while gap_end < count and _is_blank(out[gap_end]):
                 gap_end += 1
-            nxt = _numbered_bullet(out[gap_end]) if gap_end < count else None
+            free = gap_end < count and gap_end not in in_contents
+            nxt = _numbered_bullet(out[gap_end]) if free else None
             last_item, last_number, last_delim = series[-1][1]
             if (
                 nxt is None

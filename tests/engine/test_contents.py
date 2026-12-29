@@ -353,6 +353,8 @@ def test_line_of_two_blocks_stays_in_the_first(contents: _Contents) -> None:
         ("- Scope", "3", "- \\- Scope 3"),
         ("\N{BULLET} Scope", "3", "- Scope 3"),
         ("Load < 5 & more", "3", "- Load < 5 & more 3"),
+        ("> 100 kN", "3", "- \\> 100 kN 3"),
+        ("# 4 seals", "3", "- \\# 4 seals 3"),
     ],
 )
 def test_entry_text_opens_no_other_markup(

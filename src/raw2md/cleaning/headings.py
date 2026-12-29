@@ -1085,8 +1085,10 @@ def _ranked_list_records(
 
     The nesting states the rank, so a chapter under a part stays below it. A
     printed page that opens inside the tree moves down by the distance its
-    dotted numbers state, counted from the page that nests deepest. Where one
-    page states several distances, the nesting is lost, and the records rank as
+    dotted numbers state, counted from the page that nests deepest. A chapter
+    number at the margin of such a page opens a chapter of its own, so it moves
+    down only to the depth of the chapters. Where one page states several
+    distances, the nesting is lost, and the records rank as
     the rows of a table do.
     """
     distances: dict[int, set[int]] = {}
@@ -1103,10 +1105,14 @@ def _ranked_list_records(
         return []
     top = min([0, *(max(own) for own in distances.values())])
     shifts = {page: max(own) - top for page, own in distances.items() if max(own) > 0}
-    return [
-        ((record.column + shifts.get(record.page, 0)) * _DEPTH_PER_COLUMN, record.title)
-        for record in records
-    ]
+    ranked = []
+    for record in records:
+        shift = shifts.get(record.page, 0)
+        number = record.number
+        if shift and record.column == 0 and number is not None and len(number) == 1:
+            shift = -top
+        ranked.append(((record.column + shift) * _DEPTH_PER_COLUMN, record.title))
+    return ranked
 
 
 def _record_rank(

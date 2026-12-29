@@ -5,8 +5,9 @@ from pydantic import BaseModel
 from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.blocks.basetable import BaseTable
 
-# A mark that opens a list of its own at the start of a list item.
-LIST_MARK = re.compile(r"^(\d{1,9}(?=[.)])|(?=[-+]))(.)(?=\s|$)")
+# The place before a mark that opens a list, a heading, or a quote at the start
+# of a list item. The text is HTML, so `>` stands as its entity.
+BLOCK_MARK = re.compile(r"^(\d{1,9}(?=[.)](?:\s|$))|(?=(?:[-+]|#{1,6})(?:\s|$)|&gt;))")
 
 
 class ContentsEntry(BaseModel):
@@ -54,5 +55,5 @@ def nested_list(entries: list[ContentsEntry]) -> str:
                 html += "</ul></li>"
             open_depths.pop()
         open_depths.append(entry.depth)
-        html += "<li>" + LIST_MARK.sub(r"\1\\\2", entry.html)
+        html += "<li>" + BLOCK_MARK.sub(r"\1\\", entry.html)
     return html + "</li></ul>" * len(open_depths)
