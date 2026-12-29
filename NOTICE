@@ -670,7 +670,8 @@ of the repository holds each change with its diff.
   columns, or else to the point there that cuts the fewest words. The words
   come from the ink of the table crop, without its rules and its dot leaders.
   The words of a cell that spans the border do not count, and a border that
-  cuts no word stays (2026-12-29). Added file, under
+  cuts no word stays. Two columns join at a border without a rule that still
+  cuts more rows of the text than it parts (2026-12-29). Added file, under
   src/raw2md_engine/surya/: `table_rec/columns.py`. Changed files, under
   src/raw2md_engine/: `marker/processors/table.py`, `marker/utils/image.py`,
   and `surya/table_rec/grid.py`.

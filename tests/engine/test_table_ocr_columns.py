@@ -2,11 +2,13 @@
 
 The table model can put a border through a word, and each cell then reads its
 own part of it. The words come from the image: the box of a detected line runs
-over the gaps between them. A border that cuts no word stays in place.
+over the gaps between them. A border that cuts no word stays in place, and two
+columns join at a border that cuts more rows of the text than it parts.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
 
@@ -52,13 +54,15 @@ class _Page:
         ImageDraw.Draw(self.image).rectangle([x, top, x + 1, bottom], fill="black")
 
 
-def _grid(engine: Loader, page: _Page) -> Any:
+def _grid(
+    engine: Loader, page: _Page, borders: Sequence[float | None] | None = None
+) -> Any:
     schema = engine("surya.table_rec.schema")
     detections = [
         schema.TableDetection(label=label, score=0.9, bbox=bbox)
         for label, bbox in page.boxes
     ]
-    return engine("surya.table_rec.grid").build_grid(detections, _SIZE)
+    return engine("surya.table_rec.grid").build_grid(detections, _SIZE, borders=borders)
 
 
 def _read(engine: Loader, page: _Page, table: Any, ocr_block: bool = True) -> Any:
@@ -84,6 +88,10 @@ def _read(engine: Loader, page: _Page, table: Any, ocr_block: bool = True) -> An
 
 def _borders(table: Any) -> list[float]:
     return [col.bbox[2] for col in table.cols[:-1]]
+
+
+def _spans(table: Any) -> list[tuple[int, int, int, int]]:
+    return [(c.row_id, c.col_id, c.rowspan, c.colspan) for c in table.cells]
 
 
 def test_a_border_moves_to_the_near_edge_of_the_word_that_it_cuts(
@@ -112,6 +120,8 @@ def test_a_border_takes_the_point_that_cuts_the_fewest_words(engine: Loader) -> 
     page.line(_TOPS[0], (64, 220))
     page.line(_TOPS[1], (64, 220))
     page.line(_TOPS[2], (188, 340))
+    # A row with a value on each side, so the columns do not join.
+    page.line(_TOPS[3], (104, 180), (240, 340))
 
     assert _borders(_read(engine, page, _grid(engine, page))) == [220]
 
@@ -220,3 +230,138 @@ def test_a_table_without_a_detected_line_stays(engine: Loader) -> None:
     table = _grid(engine, page)
 
     assert _read(engine, page, table) is table
+
+
+def test_columns_join_at_a_border_that_cuts_most_rows(engine: Loader) -> None:
+    page = _Page(200)
+    for top in _TOPS[:3]:
+        page.line(top, (60, 340))
+    page.line(_TOPS[3], (40, 160), (240, 360))
+
+    table = _read(engine, page, _grid(engine, page))
+
+    assert [col.bbox for col in table.cols] == [[0, 0, 400, 200]]
+    assert _spans(table) == [(0, 0, 1, 1), (1, 0, 1, 1)]
+
+
+def test_columns_stay_when_a_border_parts_as_many_rows_as_it_cuts(
+    engine: Loader,
+) -> None:
+    page = _Page(200)
+    for top in _TOPS[:2]:
+        page.line(top, (60, 340))
+    for top in _TOPS[2:]:
+        page.line(top, (40, 160), (240, 360))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [200]
+
+
+def test_two_words_of_one_row_count_as_one_cut_row(engine: Loader) -> None:
+    page = _Page(200)
+    # Two detected lines at one height, as over a skewed or a split line.
+    page.line(_TOPS[0], (60, 340))
+    page.line(_TOPS[0] + 2, (60, 340))
+    page.line(_TOPS[2], (40, 160), (240, 360))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [200]
+
+
+def test_two_false_borders_side_by_side_leave_one_column(engine: Loader) -> None:
+    page = _Page(140, 260)
+    for top in _TOPS:
+        page.line(top, (20, 380))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == []
+
+
+def test_a_join_shows_the_values_beside_the_next_border(engine: Loader) -> None:
+    page = _Page(140, 260)
+    # The first border cuts two rows. The second one cuts one row, and the
+    # column before it holds no value until the first two columns join.
+    page.line(_TOPS[0], (40, 220), (290, 380))
+    page.line(_TOPS[1], (40, 220), (290, 380))
+    page.line(_TOPS[2], (190, 340))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [260]
+
+
+def test_columns_do_not_join_at_a_printed_rule(engine: Loader) -> None:
+    page = _Page(200)
+    for top in _TOPS:
+        page.line(top, (60, 340))
+    page.rule(200, 0, 199)
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [
+        pytest.approx(200.5, abs=1)
+    ]
+
+
+def test_a_column_of_numbers_with_empty_cells_stays(engine: Loader) -> None:
+    page = _Page(300)
+    page.line(_TOPS[0], (40, 200), (340, 380))
+    page.line(_TOPS[1], (40, 200))
+    page.line(_TOPS[2], (40, 200), (340, 380))
+    # A note over the whole width.
+    page.line(_TOPS[3], (20, 380))
+
+    assert _borders(_read(engine, page, _grid(engine, page))) == [300]
+
+
+def test_a_table_of_one_column_stays(engine: Loader) -> None:
+    page = _Page()
+    for top in _TOPS:
+        page.line(top, (20, 380))
+    table = _grid(engine, page)
+
+    assert _read(engine, page, table) is table
+
+
+@pytest.mark.parametrize(
+    ("merged", "expected"),
+    [
+        # A cell of two rows beside the false border splits into its rows.
+        (
+            [[0.0, 0.0, 100.0, 200.0]],
+            [(r, c, 1, 1) for r in range(2) for c in range(3)],
+        ),
+        # A cell over both joined columns keeps its rows.
+        (
+            [[0.0, 0.0, 200.0, 200.0]],
+            [(0, 0, 2, 1), (0, 1, 1, 1), (0, 2, 1, 1), (1, 1, 1, 1), (1, 2, 1, 1)],
+        ),
+        # A cell over one joined column and the next column grows.
+        (
+            [[100.0, 0.0, 300.0, 100.0]],
+            [(0, 0, 1, 2), (0, 2, 1, 1), (1, 0, 1, 1), (1, 1, 1, 1), (1, 2, 1, 1)],
+        ),
+        # A cell away from the joined columns keeps its place.
+        (
+            [[200.0, 0.0, 400.0, 200.0]],
+            [(0, 0, 1, 1), (0, 1, 2, 2), (1, 0, 1, 1)],
+        ),
+    ],
+)
+def test_a_merged_cell_at_a_false_border(
+    engine: Loader,
+    merged: list[list[float]],
+    expected: list[tuple[int, int, int, int]],
+) -> None:
+    page = _Page(100, 200, 300)
+    page.boxes.extend(("table spanning cell", box) for box in merged)
+
+    assert _spans(_grid(engine, page, [None, 200, 300])) == expected
+
+
+def test_two_merged_cells_that_meet_in_a_joined_column_become_one(
+    engine: Loader,
+) -> None:
+    page = _Page(100, 200, 300)
+    page.boxes.append(("table spanning cell", [0.0, 0.0, 200.0, 100.0]))
+    page.boxes.append(("table spanning cell", [200.0, 0.0, 400.0, 100.0]))
+
+    assert _spans(_grid(engine, page, [100, None, 300])) == [
+        (0, 0, 1, 3),
+        (1, 0, 1, 1),
+        (1, 1, 1, 1),
+        (1, 2, 1, 1),
+    ]

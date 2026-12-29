@@ -209,7 +209,7 @@ def build_grid(
     value_lines: Sequence[Sequence[Box]] = (),
     text_lines: Sequence[Line] = (),
     wraps: Wraps | None = None,
-    columns: Sequence[Box] | None = None,
+    borders: Sequence[float | None] | None = None,
 ) -> TableResult:
     """The cells, rows, and columns of a table crop of `size` (width, height).
 
@@ -221,8 +221,9 @@ def build_grid(
     Each of `value_lines` holds the word boxes of a line of one value, which
     joins the cells of one row that its words fall in. A crop without a row or
     without a column box gets one that covers it, so the text of the crop
-    keeps a cell. `columns` gives the columns with moved borders, one for each
-    column of the model, and the spanning cells keep the columns that they had.
+    keeps a cell. `borders` gives the x of each border between two columns of
+    the model, or None where the two join; the spanning cells keep the columns
+    that they had.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -244,8 +245,8 @@ def build_grid(
     spans = _spans(
         rows, cols, by_label.get(SPANNING_CELL, []), [tiled[i] for i in origin]
     )
-    if columns is not None:
-        cols = [list(col) for _, col in zip(cols, columns, strict=True)]
+    if borders is not None:
+        cols, spans = _set_borders(cols, spans, borders)
     if wraps is not None:
         cuts = _row_cuts(rows, cols, spans, headers, text_lines, wraps)
         rows, spans, headers = _cut_rows(rows, spans, headers, cuts)
@@ -367,6 +368,44 @@ def _owners(
         for r in range(origin[0], origin[0] + rowspan)
         for c in range(origin[1], origin[1] + colspan)
     }
+
+
+def _set_borders(
+    cols: Sequence[Box], spans: dict[Cell, Cell], borders: Sequence[float | None]
+) -> tuple[list[Box], dict[Cell, Cell]]:
+    """The columns with their inner `borders`, and the spans by the new columns.
+
+    None joins the columns on its two sides. A spanning cell that held only a
+    part of a joined column grows over it. Such a cell of several rows first
+    splits into its rows, because the other part holds a value in each row. Two
+    cells of one row that then meet in a joined column become one.
+    """
+    out = [list(cols[0])]
+    first, last = [0], [0]
+    for c, (border, col) in enumerate(zip(borders, cols[1:], strict=True), 1):
+        if border is None:
+            out[-1][2] = col[2]
+            last[-1] = c
+        else:
+            out[-1][2] = border
+            out.append([border, col[1], col[2], col[3]])
+            first.append(c)
+            last.append(c)
+    column = [n for n, (a, b) in enumerate(zip(first, last)) for _ in range(a, b + 1)]
+    moved: dict[Cell, Cell] = {}
+    grown: dict[int, Cell] = {}
+    # From left to right, so a cell can meet only the one before it in its row.
+    for (r, c), (rowspan, colspan) in sorted(spans.items(), key=lambda s: s[0][1]):
+        start, end = column[c], column[c + colspan - 1]
+        if first[start] == c and last[end] == c + colspan - 1:
+            moved[(r, start)] = (rowspan, end - start + 1)
+            continue
+        for row in range(r, r + rowspan):
+            origin, before = grown.get(row, (start, -1))
+            origin = origin if before >= start else start
+            grown[row] = (origin, end)
+            moved[(row, origin)] = (1, end - origin + 1)
+    return out, {cell: span for cell, span in moved.items() if span != (1, 1)}
 
 
 def _text_rows(lines: Sequence[Line]) -> list[int | None]:

@@ -34,7 +34,7 @@ from raw2md_engine.surya.recognition.xiaomi import (
     XiaomiRecognitionPredictor,
     to_tag_stream,
 )
-from raw2md_engine.surya.table_rec.columns import move_borders
+from raw2md_engine.surya.table_rec.columns import fit_borders
 from raw2md_engine.surya.table_rec.grid import build_grid
 from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
@@ -877,18 +877,19 @@ class TableProcessor(BaseProcessor):
     ) -> TableResult:
         """The table with its column borders off the printed words.
 
-        A table whose borders cut no word stays the same object.
+        Two columns join at a border that stays on the words of most rows. A
+        table whose borders cut no word stays the same object.
         """
         if not detected.bboxes or len(table.cols) < 2:
             return table
-        columns = move_borders(
+        borders = fit_borders(
             table,
             stroke_mask(np.asarray(image)),
             [line.bbox for line in detected.bboxes],
         )
-        if columns is None:
+        if borders is None:
             return table
-        return build_grid(table.detections, image.size, columns=columns)
+        return build_grid(table.detections, image.size, borders=borders)
 
     def needs_ocr(self, tables: list[TableResult], table_blocks: list[dict]):
         ocr_idxs = []
