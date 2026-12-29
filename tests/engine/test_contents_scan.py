@@ -283,6 +283,21 @@ def test_short_read_stands_when_no_part_holds_more(paper: _Paper) -> None:
     assert paper.entries() == [["Pumps 5"]]
 
 
+def test_cut_read_stands_when_its_parts_lost_rows(paper: _Paper) -> None:
+    rows = _many(8)
+    paper.rows(*rows)
+    first = _titles(rows)[0]
+
+    def answer(band: list[str], text: str) -> tuple[str, bool]:
+        if len(band) == 8:
+            return text[:90], True
+        return ("Pumps 5" if band[0] == first else ""), False
+
+    paper.answer = answer
+
+    assert len(paper.entries()[0]) == 3
+
+
 def test_single_row_with_a_short_read_ends_the_halving(paper: _Paper) -> None:
     paper.rows(*[(0, "Pumps and rotors " * 5 + chr(65 + i), "5") for i in range(4)])
     paper.answer = lambda band, text: ("P", False)

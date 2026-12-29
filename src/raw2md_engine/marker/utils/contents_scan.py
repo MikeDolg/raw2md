@@ -162,7 +162,7 @@ def halve(band: ScanBand) -> list[ScanBand]:
 
 def is_short(band: ScanBand) -> bool:
     """True when the read holds much less text than the band prints."""
-    printed = sum(row.width / (row.bottom - row.top) for row in band.rows)
+    printed = _printed_width(band)
     if printed < MIN_JUDGED_INK:
         return False
     return text_units(band.text) < MIN_READ_DENSITY * printed
@@ -171,15 +171,19 @@ def is_short(band: ScanBand) -> bool:
 def settled(band: ScanBand) -> list[ScanBand]:
     """The bands whose reads give the text: the band itself, or its parts.
 
-    A short read stands when its parts hold no more text than it does.
+    A short read stands when its parts hold no more text than it does. A cut
+    read gives way to parts that are richer than it, or that are not short: a
+    loop makes a cut read long.
     """
     if not band.parts:
         return [band]
     parts = [leaf for part in band.parts for leaf in settled(part)]
     units = sum(text_units(part.text) for part in parts)
-    if units > (0 if band.cut else text_units(band.text)):
-        return parts
-    return [band]
+    own = text_units(band.text)
+    if band.cut:
+        sound = max(MIN_READ_DENSITY * _printed_width(band), 1)
+        return parts if units > own or units >= sound else [band]
+    return parts if units > own else [band]
 
 
 def text_units(text: str) -> int:
@@ -307,6 +311,11 @@ def join_entries(
         else:
             out.append(([text], left))
     return out
+
+
+def _printed_width(band: ScanBand) -> float:
+    """The width of the glyphs of the band, in row heights."""
+    return sum(row.width / (row.bottom - row.top) for row in band.rows)
 
 
 def _strokes(image: np.ndarray) -> np.ndarray:

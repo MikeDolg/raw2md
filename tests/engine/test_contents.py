@@ -190,6 +190,25 @@ def test_full_row_goes_on_below(contents: _Contents) -> None:
     ]
 
 
+def test_row_set_apart_below_a_full_row_is_an_entry(contents: _Contents) -> None:
+    part = "PART ONE: Pumps, rotors and hydraulic components"
+    lines = _lines(
+        (0, part, ""),
+        (0, "", ""),
+        (0, "", ""),
+        (0, "Chapter one: Cylinders", "5"),
+        (0, "Chapter two: Seals", "6"),
+        (0, "Chapter three: Gaskets", "7"),
+    )
+
+    assert contents.markdown([lines]) == [
+        f"- {part}",
+        "- Chapter one: Cylinders 5",
+        "- Chapter two: Seals 6",
+        "- Chapter three: Gaskets 7",
+    ]
+
+
 def test_short_row_without_a_page_is_an_entry(contents: _Contents) -> None:
     lines = _lines(
         (0, "Machines", ""),

@@ -165,6 +165,22 @@ def test_a_page_that_opens_inside_the_tree_takes_its_depth_from_the_numbers() ->
     assert outline.level_for("3.1.1 Samples") == 3
 
 
+def test_a_next_page_inside_the_tree_keeps_the_levels_above_it() -> None:
+    outline = _outline(
+        "- Part A 3\n  - Chapter Loads 3\n    - 1.1 Bending 4\n",
+        f"{page_mark(2)}\n- 1.2 Torsion 6\n- 1.3 Creep 8\n",
+    )
+    assert outline.level_for("Part A") == 1
+    assert outline.level_for("Chapter Loads") == 2
+    assert outline.level_for("1.1 Bending") == 3
+    assert outline.level_for("1.3 Creep") == 3
+
+
+def test_appendix_pages_close_the_entries() -> None:
+    text = "- Loads A-3\n- Tests A-8\n  - Creep A-9\n"
+    assert _read(text) == [[(0, "Loads", True), (0, "Tests", True), (1, "Creep", True)]]
+
+
 def test_a_contents_list_that_lost_its_nesting_ranks_by_the_numbers() -> None:
     outline = _outline("- 1 Loads 3\n- 1.1 Bending 4\n- 1.1.1 Beams 5\n- 2 Tests 9\n")
     assert outline.level_for("1 Loads") == 1
@@ -224,6 +240,12 @@ def test_the_headings_take_the_levels_of_a_contents_list() -> None:
 )
 def test_the_list_rules_leave_a_contents_list_as_it_stands(contents: str) -> None:
     assert clean_in_place(contents) == contents
+
+
+def test_the_list_above_a_contents_list_ends_where_it_starts() -> None:
+    contents = "- 1. Loads 3\n- 2. Tests 9\n- 3. Repair 12\n"
+    text = f"1. Notes\n{contents}"
+    assert clean_in_place(text).endswith(contents)
 
 
 def test_an_ordinary_list_is_still_repaired() -> None:

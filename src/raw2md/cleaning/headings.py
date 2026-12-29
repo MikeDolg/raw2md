@@ -1084,26 +1084,27 @@ def _ranked_list_records(
     """`(depth, title)` of one contents list's records, or empty when it is flat.
 
     The nesting states the rank, so a chapter under a part stays below it. A
-    list that opens inside the tree moves down by the distance its dotted
-    numbers state. Where they state several distances, the nesting is lost, and
-    the records rank as the rows of a table do.
+    printed page that opens inside the tree moves down by the distance its
+    dotted numbers state, counted from the page that nests deepest. Where one
+    page states several distances, the nesting is lost, and the records rank as
+    the rows of a table do.
     """
-    distances = {
-        len(record.number) - 1 - record.column
-        for record in records
-        if record.number is not None and len(record.number) > 1
-    }
-    distance = max(distances, default=0)
-    if distance > 0 and len(distances) > 1:
+    distances: dict[int, set[int]] = {}
+    for record in records:
+        if record.number is not None and len(record.number) > 1:
+            distance = len(record.number) - 1 - record.column
+            distances.setdefault(record.page, set()).add(distance)
+    if any(max(own) > 0 and len(own) > 1 for own in distances.values()):
         return _ranked_records(records, stems, frozenset(), signed=False)
     if len({record.column for record in records}) < _CONTENTS_MIN_DEPTHS and not all(
         _record_rank(record, stems, frozenset(), signed=False).stated
         for record in records
     ):
         return []
-    shift = max(distance, 0)
+    top = min([0, *(max(own) for own in distances.values())])
+    shifts = {page: max(own) - top for page, own in distances.items() if max(own) > 0}
     return [
-        ((record.column + shift) * _DEPTH_PER_COLUMN, record.title)
+        ((record.column + shifts.get(record.page, 0)) * _DEPTH_PER_COLUMN, record.title)
         for record in records
     ]
 
@@ -1338,7 +1339,12 @@ def _list_records(
     The caption of the page (`Contents Page`) can open the list as an entry.
     """
     records: list[_ContentsRecord] = []
+    page, last_idx = 0, None
     for entry in entries:
+        # Only a printed page break parts the lines of one contents list.
+        if last_idx is not None and entry.idx > last_idx + 1:
+            page += 1
+        last_idx = entry.idx
         if not entry.paged and _is_contents_caption(entry.title, contents, page_labels):
             continue
         if not _is_readable_title(entry.title):
@@ -1348,6 +1354,7 @@ def _list_records(
                 title=entry.title,
                 column=entry.depth,
                 number=_entry_number(entry.title),
+                page=page,
             )
         )
     return records
@@ -1488,7 +1495,8 @@ class _ContentsRecord:
 
     `column` is the column the title opens in: the first filled cell, or the
     next one past `number_cell`, a leading cell of section numbers alone. For
-    an entry of a list it is the nesting depth.
+    an entry of a list it is the nesting depth, and `page`
+    counts its printed page.
     `rank_word` is a leading cell's word that names `number` a rank (`Cap. I`).
     """
 
@@ -1497,6 +1505,7 @@ class _ContentsRecord:
     number: tuple[int, ...] | None
     rank_word: str | None = None
     number_cell: int | None = None
+    page: int = 0
 
     @property
     def first_column(self) -> int:

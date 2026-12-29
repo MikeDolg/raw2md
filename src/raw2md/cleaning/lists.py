@@ -94,7 +94,7 @@ def _walk_item_blocks(
             idx += 1
             continue
         block: list[_ListItem] = []
-        while idx < count and not seg_list[idx][1]:
+        while idx < count and not seg_list[idx][1] and idx not in in_contents:
             item = _parse_list_item(seg_list[idx][0])
             if item is None:
                 break

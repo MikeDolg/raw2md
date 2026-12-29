@@ -6,6 +6,7 @@ frame, and the characters with their frames. The module needs no model.
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 
@@ -47,6 +48,8 @@ class ContentsRow:
 
     text: str
     left: float
+    top: float
+    bottom: float
     # The right edge of the title, without the leader and the page.
     right: float
     first_word_width: float
@@ -93,6 +96,9 @@ def printed_entries(lines: list[dict]) -> tuple[list[PrintedEntry], float]:
     _fit_page_column(rows, height)
     rows = _join_lone_pages([row for row in rows if row.text])
 
+    gaps = [below.top - above.bottom for above, below in pairwise(rows)]
+    widest_gap = float(np.median(gaps)) + height if gaps else height
+
     entries = []
     for idx, row in enumerate(rows):
         if (
@@ -101,7 +107,7 @@ def printed_entries(lines: list[dict]) -> tuple[list[PrintedEntry], float]:
             and not row.opens
             and (
                 _is_hanging(rows, idx, tolerance)
-                or _wraps(rows, idx, entries[-1].left - tolerance)
+                or _wraps(rows, idx, entries[-1].left - tolerance, widest_gap)
             )
         ):
             entries[-1].rows.append(row.text)
@@ -194,7 +200,14 @@ def _read_row(lines: list[dict]) -> ContentsRow:
             # A ligature is one character with one frame and several letters.
             text += char["char"]
             boxes += [char["bbox"]] * len(char["char"])
-    row = ContentsRow(text="", left=0.0, right=0.0, first_word_width=0.0)
+    row = ContentsRow(
+        text="",
+        left=0.0,
+        top=min(line["bbox"][1] for line in lines),
+        bottom=max(line["bbox"][3] for line in lines),
+        right=0.0,
+        first_word_width=0.0,
+    )
 
     end = len(text)
     match = PAGE_END.search(text)
@@ -300,12 +313,14 @@ def _is_hanging(rows: list[ContentsRow], idx: int, tolerance: float) -> bool:
     )
 
 
-def _wraps(rows: list[ContentsRow], idx: int, left: float) -> bool:
+def _wraps(rows: list[ContentsRow], idx: int, left: float, widest_gap: float) -> bool:
     """True when the first word of the row had no room at the end of the last one.
 
-    A contents without pages wraps nowhere: its short rows are all entries.
+    A row set apart by more than `widest_gap` opens an entry. A contents without pages wraps nowhere: its short rows are all entries.
     """
     row, above = rows[idx], rows[idx - 1]
+    if row.top - above.bottom > widest_gap:
+        return False
     if row.left < left or 4 * sum(r.page is not None for r in rows) < len(rows):
         return False
     start = min(r.left for r in rows)

@@ -32,11 +32,12 @@ _ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000
 CONTENTS_LEADER_RE = re.compile(r"(?:[.·•…_][ \t]*){2,}")
 
 # The last word of an entry when it can be a page: a number, a chapter-page
-# pair (`2-16`), or a roman folio.
+# pair (`2-16`), an appendix page (`A-3`), or a roman folio.
 _LAST_WORD_RE = re.compile(r"^(?P<title>.*\S)\s+(?P<last>\S+)$")
 _ARABIC_PAGE_RE = re.compile(
     r"^(\d{1,4})(?:[-–](\d{1,4}))?$"  # noqa: RUF001 -- printed en dash
 )
+_APPENDIX_PAGE_RE = re.compile(r"^([A-Z]{1,2})-(\d{1,3})$")
 _ROMAN_PAGE_RE = re.compile(rf"^{ROMAN_NUMERAL}$")
 
 # The escaped mark of a number that opens an entry (`1\. Scope`): without the
@@ -50,9 +51,10 @@ _CONTENTS_LIST_MIN_PAGES = 3
 # of figures keeps 0.68; a bibliography that ends on back references has 0.53.
 _CONTENTS_LIST_MIN_RISING_SHARE = Fraction(2, 3)
 
-# A page as an ordered key: the front matter's roman folios come first.
+# A page as an ordered key: the roman folios of the front matter come first, and
+# the appendices last.
 _Page = tuple[int, ...]
-_ROMAN, _ARABIC = 0, 1
+_ROMAN, _ARABIC, _APPENDIX = 0, 1, 2
 
 
 @dataclass(frozen=True)
@@ -116,7 +118,7 @@ def roman_to_int(numeral: str) -> int:
 def _is_contents(items: list[_Item], paged: frozenset[int]) -> bool:
     """True when most of `items` end on a page and the list is no indented code.
 
-    One page at least is arabic: single letters (`Vitamin C`) read as folios.
+    One page at least is no roman folio: single letters (`Vitamin C`) read as folios.
     """
     pages = [(item.idx, item.page) for item in items if item.page is not None]
     return (
@@ -124,7 +126,7 @@ def _is_contents(items: list[_Item], paged: frozenset[int]) -> bool:
         and len(paged) >= _CONTENTS_LIST_MIN_PAGES
         and len(paged) * 2 > len(items)
         and len(paged) >= len(pages) * _CONTENTS_LIST_MIN_RISING_SHARE
-        and any(page[0] == _ARABIC for idx, page in pages if idx in paged)
+        and any(page[0] != _ROMAN for idx, page in pages if idx in paged)
     )
 
 
@@ -168,6 +170,10 @@ def _page(word: str) -> _Page | None:
     arabic = _ARABIC_PAGE_RE.match(word)
     if arabic is not None:
         return (_ARABIC, *(int(part) for part in arabic.groups() if part is not None))
+    appendix = _APPENDIX_PAGE_RE.match(word)
+    if appendix is not None:
+        letters, number = appendix.groups()
+        return (_APPENDIX, *(ord(letter) for letter in letters), int(number))
     if (word.islower() or word.isupper()) and _ROMAN_PAGE_RE.match(word.upper()):
         return (_ROMAN, roman_to_int(word.upper()))
     return None
