@@ -24,7 +24,7 @@ from raw2md_engine.marker.util import (
     matrix_intersection_area,
     unwrap_math,
 )
-from raw2md_engine.marker.utils.image import is_blank_cell
+from raw2md_engine.marker.utils.image import is_blank_cell, stroke_mask
 from raw2md_engine.pdftext.extraction import table_output
 from raw2md_engine.surya.detection.ppocr import PPOCRDetectionPredictor
 from raw2md_engine.surya.detection.schema import TextDetectionResult
@@ -34,6 +34,7 @@ from raw2md_engine.surya.recognition.xiaomi import (
     XiaomiRecognitionPredictor,
     to_tag_stream,
 )
+from raw2md_engine.surya.table_rec.columns import move_borders
 from raw2md_engine.surya.table_rec.grid import build_grid
 from raw2md_engine.surya.table_rec.schema import TableCell as SuryaTableCell
 from raw2md_engine.surya.table_rec.schema import TableResult
@@ -870,8 +871,26 @@ class TableProcessor(BaseProcessor):
         row_owners = [None if o is None else cells[o] for o in owners]
         _fit_widths(read, lines, middles, row_owners)
 
+    @staticmethod
+    def fit_columns(
+        table: TableResult, image: Image.Image, detected: TextDetectionResult
+    ) -> TableResult:
+        """The table with its column borders off the printed words.
+
+        A table whose borders cut no word stays the same object.
+        """
+        if not detected.bboxes or len(table.cols) < 2:
+            return table
+        columns = move_borders(
+            table,
+            stroke_mask(np.asarray(image)),
+            [line.bbox for line in detected.bboxes],
+        )
+        if columns is None:
+            return table
+        return build_grid(table.detections, image.size, columns=columns)
+
     def needs_ocr(self, tables: list[TableResult], table_blocks: list[dict]):
-        ocr_tables = []
         ocr_idxs = []
         for j, (table_result, table_block) in enumerate(zip(tables, table_blocks)):
             table_cells: list[SuryaTableCell] = table_result.cells
@@ -884,7 +903,6 @@ class TableProcessor(BaseProcessor):
                 logger.debug(
                     f"Table {j} needs OCR, info table block needs ocr: {table_block['ocr_block']}, text_lines {text_lines_need_ocr}"
                 )
-                ocr_tables.append(table_result)
                 ocr_idxs.append(j)
 
         detection_results: list[TextDetectionResult] = self.detection_model(
@@ -895,6 +913,9 @@ class TableProcessor(BaseProcessor):
         )
 
         for idx, table_detection_result in zip(ocr_idxs, detection_results):
+            tables[idx] = self.fit_columns(
+                tables[idx], table_blocks[idx]["table_image"], table_detection_result
+            )
             self.align_table_cells(tables[idx], table_detection_result)
 
         ocr_polys = []
@@ -902,7 +923,7 @@ class TableProcessor(BaseProcessor):
             table_cells = tables[ocr_idx].cells
             polys = [tc for tc in table_cells if tc.text_lines is None]
             ocr_polys.append(polys)
-        return ocr_tables, ocr_polys, ocr_idxs
+        return [tables[idx] for idx in ocr_idxs], ocr_polys, ocr_idxs
 
     def get_ocr_results(
         self, table_images: list[Image.Image], ocr_polys: list[list[SuryaTableCell]]

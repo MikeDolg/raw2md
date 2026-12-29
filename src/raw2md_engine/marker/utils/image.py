@@ -63,7 +63,7 @@ def is_blank_cell(image: Image.Image, polygon: list[list[int]] | None = None) ->
     if is_blank_image(image, polygon):
         return True
     pixels = np.asarray(image)
-    strokes = _strokes(pixels)
+    strokes = stroke_mask(pixels)
     height, width = strokes.shape
     # A zero border keeps a stroke that touches the edge from reading as longer.
     border = {"borderType": cv2.BORDER_CONSTANT, "borderValue": 0}
@@ -79,7 +79,7 @@ def is_blank_cell(image: Image.Image, polygon: list[list[int]] | None = None) ->
     return int(np.count_nonzero(ink)) < MIN_CELL_INK
 
 
-def _strokes(image: np.ndarray) -> np.ndarray:
+def stroke_mask(image: np.ndarray) -> np.ndarray:
     """Strokes as 255 on 0: pixels darker than the closing of the gray image."""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     square = np.ones((STROKE_SPAN, STROKE_SPAN), np.uint8)

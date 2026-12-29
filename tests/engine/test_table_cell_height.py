@@ -144,7 +144,7 @@ def test_an_empty_cell_gets_no_crop(engine: Loader) -> None:
     ]
 
     _, to_read, _ = processor.needs_ocr(
-        [SimpleNamespace(cells=cells)],
+        [SimpleNamespace(cells=cells, cols=[])],
         [{"ocr_block": True, "table_image": Image.new("RGB", (200, 120))}],
     )
 

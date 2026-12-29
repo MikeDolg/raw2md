@@ -209,6 +209,7 @@ def build_grid(
     value_lines: Sequence[Sequence[Box]] = (),
     text_lines: Sequence[Line] = (),
     wraps: Wraps | None = None,
+    columns: Sequence[Box] | None = None,
 ) -> TableResult:
     """The cells, rows, and columns of a table crop of `size` (width, height).
 
@@ -220,7 +221,8 @@ def build_grid(
     Each of `value_lines` holds the word boxes of a line of one value, which
     joins the cells of one row that its words fall in. A crop without a row or
     without a column box gets one that covers it, so the text of the crop
-    keeps a cell.
+    keeps a cell. `columns` gives the columns with moved borders, one for each
+    column of the model, and the spanning cells keep the columns that they had.
     The first row is a header, as the table processor expects;
     `TableRow.is_header` holds the model flag. The result keeps `detections`.
     """
@@ -242,6 +244,8 @@ def build_grid(
     spans = _spans(
         rows, cols, by_label.get(SPANNING_CELL, []), [tiled[i] for i in origin]
     )
+    if columns is not None:
+        cols = [list(col) for _, col in zip(cols, columns, strict=True)]
     if wraps is not None:
         cuts = _row_cuts(rows, cols, spans, headers, text_lines, wraps)
         rows, spans, headers = _cut_rows(rows, spans, headers, cuts)
