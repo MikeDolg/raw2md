@@ -1084,10 +1084,10 @@ def _ranked_list_records(
     """`(depth, title)` of one contents list's records, or empty when it is flat.
 
     The nesting states the rank, so a chapter under a part stays below it. A
-    printed page that opens inside the tree moves down by the distance its
-    dotted numbers state, counted from the page that nests deepest. A chapter
-    number at the margin of such a page opens a chapter of its own, so it moves
-    down only to the depth of the chapters. Where one page states several
+    part that opens inside the tree moves down by the distance its
+    dotted numbers state, counted from the part that nests deepest. A chapter
+    number at the margin of such a part opens a chapter of its own, so it moves
+    down only to the depth of the chapters. Where one part states several
     distances, the nesting is lost, and the records rank as
     the rows of a table do.
     """
@@ -1095,7 +1095,7 @@ def _ranked_list_records(
     for record in records:
         if record.number is not None and len(record.number) > 1:
             distance = len(record.number) - 1 - record.column
-            distances.setdefault(record.page, set()).add(distance)
+            distances.setdefault(record.part, set()).add(distance)
     if any(max(own) > 0 and len(own) > 1 for own in distances.values()):
         return _ranked_records(records, stems, frozenset(), signed=False)
     if len({record.column for record in records}) < _CONTENTS_MIN_DEPTHS and not all(
@@ -1104,10 +1104,10 @@ def _ranked_list_records(
     ):
         return []
     top = min([0, *(max(own) for own in distances.values())])
-    shifts = {page: max(own) - top for page, own in distances.items() if max(own) > 0}
+    shifts = {part: max(own) - top for part, own in distances.items() if max(own) > 0}
     ranked = []
     for record in records:
-        shift = shifts.get(record.page, 0)
+        shift = shifts.get(record.part, 0)
         number = record.number
         if shift and record.column == 0 and number is not None and len(number) == 1:
             shift = -top
@@ -1345,12 +1345,20 @@ def _list_records(
     The caption of the page (`Contents Page`) can open the list as an entry.
     """
     records: list[_ContentsRecord] = []
-    page, last_idx = 0, None
-    for entry in entries:
-        # Only a printed page break parts the lines of one contents list.
-        if last_idx is not None and entry.idx > last_idx + 1:
-            page += 1
-        last_idx = entry.idx
+    part = 0
+    for pos, entry in enumerate(entries):
+        # A part starts at a page break, the only gap inside a contents list,
+        # and at a top entry that opens a branch of its own without a dotted
+        # number.
+        number = _entry_number(entry.title)
+        opens_branch = (
+            entry.depth == 0
+            and (number is None or len(number) == 1)
+            and pos + 1 < len(entries)
+            and entries[pos + 1].depth > 0
+        )
+        if pos and (entry.idx > entries[pos - 1].idx + 1 or opens_branch):
+            part += 1
         if not entry.paged and _is_contents_caption(entry.title, contents, page_labels):
             continue
         if not _is_readable_title(entry.title):
@@ -1359,8 +1367,8 @@ def _list_records(
             _ContentsRecord(
                 title=entry.title,
                 column=entry.depth,
-                number=_entry_number(entry.title),
-                page=page,
+                number=number,
+                part=part,
             )
         )
     return records
@@ -1501,8 +1509,8 @@ class _ContentsRecord:
 
     `column` is the column the title opens in: the first filled cell, or the
     next one past `number_cell`, a leading cell of section numbers alone. For
-    an entry of a list it is the nesting depth, and `page`
-    counts its printed page.
+    an entry of a list it is the nesting depth, and `part`
+    numbers the stretch of the list that shares one shift.
     `rank_word` is a leading cell's word that names `number` a rank (`Cap. I`).
     """
 
@@ -1511,7 +1519,7 @@ class _ContentsRecord:
     number: tuple[int, ...] | None
     rank_word: str | None = None
     number_cell: int | None = None
-    page: int = 0
+    part: int = 0
 
     @property
     def first_column(self) -> int:

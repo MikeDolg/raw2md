@@ -283,6 +283,13 @@ def test_short_read_stands_when_no_part_holds_more(paper: _Paper) -> None:
     assert paper.entries() == [["Pumps 5"]]
 
 
+def test_comparison_sign_before_a_number_is_no_list_mark(engine: Loader) -> None:
+    clean_entry = engine("marker.utils.contents_scan").clean_entry
+
+    assert clean_entry("> 100 kN 3") == "> 100 kN 3"
+    assert clean_entry("> Loads 3") == "Loads 3"
+
+
 def test_cut_read_stands_when_its_parts_lost_rows(paper: _Paper) -> None:
     rows = _many(8)
     paper.rows(*rows)

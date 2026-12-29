@@ -185,6 +185,19 @@ def test_a_chapter_on_a_next_page_stands_above_its_sections() -> None:
     assert outline.level_for("2 Tests") == 2
 
 
+def test_a_new_part_below_a_continuation_keeps_its_nesting() -> None:
+    outline = _outline(
+        "- Part A 3\n  - Chapter Loads 3\n    - 1.1 Bending 4\n",
+        (
+            f"{page_mark(2)}\n- 1.2 Torsion 6\n- Part B 9\n"
+            "  - Chapter Tests 9\n    - 2.1 Creep 10\n"
+        ),
+    )
+    assert outline.level_for("1.2 Torsion") == 3
+    assert outline.level_for("Part B") == 1
+    assert outline.level_for("Chapter Tests") == 2
+
+
 def test_appendix_pages_close_the_entries() -> None:
     text = "- Loads A-3\n- Tests A-8\n  - Creep A-9\n"
     assert _read(text) == [[(0, "Loads", True), (0, "Tests", True), (1, "Creep", True)]]

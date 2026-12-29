@@ -403,6 +403,13 @@ def test_number_left_of_the_page_column_belongs_to_the_title(
     ]
 
 
+def test_leader_marks_a_page_left_of_the_page_column(contents: _Contents) -> None:
+    led = _line("Intro ..... 3", 0, 0)
+    rest = _lines((0, "", ""), (30, "Bending", "4"), (0, "Tests", "9"), (0, "End", "9"))
+
+    assert contents.markdown([[led, *rest]])[0] == "- Intro 3"
+
+
 def test_page_that_touches_its_title_is_a_page(contents: _Contents) -> None:
     title = "1.4 " + "Blades" * 12
     lines = _lines(

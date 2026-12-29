@@ -55,7 +55,8 @@ _ROW_MIN_WIDTH = 2
 
 # The first sign of the scripts whose characters are twice as wide.
 _WIDE = chr(0x2E80)
-_MARK = re.compile(r"^(?:(?:[•▪◦‣●○■□➢➤]|[-*>](?=\s))\s*)+")
+# `>` before a number is a sign of comparison.
+_MARK = re.compile(r"^(?:(?:[•▪◦‣●○■□➢➤]|[-*](?=\s)|>(?=\s+[^\d\s]))\s*)+")
 # The model shortens a leader to three dots.
 _READ_LEADER = re.compile(r"\s*(?:\.\s*){3,}|\s*(?:[·•…⋯_]\s*){2,}")
 # The leader and the tags of a read take no part in the width of its text.

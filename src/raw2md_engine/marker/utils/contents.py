@@ -55,6 +55,8 @@ class ContentsRow:
     first_word_width: float
     page: str | None = None
     page_right: float = 0.0
+    # A dot leader leads to the page.
+    led: bool = False
     # The row ends on a page or on a leader, so no title goes on below it.
     closed: bool = False
     # A section number or a bullet: the row starts an entry.
@@ -218,6 +220,7 @@ def _read_row(lines: list[dict]) -> ContentsRow:
         if gap.startswith(".") and not gap[1:].strip():
             end += 1
         row.page = match["page"]
+        row.led = _LEADER.match(gap) is not None
         row.page_right = max(
             box[2] for box in boxes[match.start("page") : match.end("page")]
         )
@@ -258,7 +261,8 @@ def _first_word_width(text: str, boxes: list, start: int) -> float:
 def _fit_page_column(rows: list[ContentsRow], height: float) -> None:
     """Take the pages from the page column, where the contents has one.
 
-    A number left of the column belongs to its title. A number in the column is
+    A number left of the column belongs to its title unless a leader leads to
+    it. A number in the column is
     a page even when the title runs into it without a space.
     """
     edges = [row.page_right for row in rows if row.page]
@@ -270,7 +274,8 @@ def _fit_page_column(rows: list[ContentsRow], height: float) -> None:
         return
     for row in rows:
         glued = None if row.closed else _GLUED_PAGE.match(row.text)
-        if row.page and row.page != row.text and row.page_right < left:
+        inner = row.page and row.page != row.text and not row.led
+        if inner and row.page_right < left:
             row.right = max(row.right, row.page_right)
             row.page = None
             row.closed = False
