@@ -675,6 +675,18 @@ of the repository holds each change with its diff.
   src/raw2md_engine/surya/: `table_rec/columns.py`. Changed files, under
   src/raw2md_engine/: `marker/processors/table.py`, `marker/utils/image.py`,
   and `surya/table_rec/grid.py`.
+- A new processor reads a table of contents on a page with a text layer as a
+  nested list, before the table processor. A printed row without a page goes on
+  in the row below, when the first word of that row did not fit or the row
+  stands at the indent of the continuations. The section number or the left
+  edge of an entry gives its depth, and the sections of the previous page count
+  on. The leader goes, the page number stays, and a number that opens an entry
+  is escaped. A line that two blocks cover stays in the first. The table
+  processor still reads a contents of a page that OCR reads, and one with a
+  misread font (2026-12-29). Added files, under src/raw2md_engine/:
+  `marker/processors/contents.py` and `marker/utils/contents.py`. Changed
+  files: `marker/converters/pdf.py`, `marker/processors/table.py`, and
+  `marker/schema/blocks/toc.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

@@ -22,3 +22,9 @@ def test_removed_processor_module_is_gone(module: str) -> None:
 def test_converter_does_not_name_a_removed_processor(name: str) -> None:
     source = (_MARKER / "converters" / "pdf.py").read_text(encoding="utf-8")
     assert name not in source
+
+
+def test_contents_blocks_are_read_before_the_tables() -> None:
+    source = (_MARKER / "converters" / "pdf.py").read_text(encoding="utf-8")
+    listed = source[source.index("default_processors") :]
+    assert listed.index("ContentsProcessor,") < listed.index("TableProcessor,")

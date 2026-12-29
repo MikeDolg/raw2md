@@ -20,6 +20,7 @@ from raw2md_engine.marker.converters import BaseConverter
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.processors.blockquote import BlockquoteProcessor
 from raw2md_engine.marker.processors.code import CodeProcessor
+from raw2md_engine.marker.processors.contents import ContentsProcessor
 from raw2md_engine.marker.processors.debug import DebugProcessor
 from raw2md_engine.marker.processors.document_toc import DocumentTOCProcessor
 from raw2md_engine.marker.processors.equation import EquationProcessor
@@ -67,6 +68,7 @@ class PdfConverter(BaseConverter):
         ListProcessor,
         PageHeaderProcessor,
         SectionHeaderProcessor,
+        ContentsProcessor,
         TableProcessor,
         TableMergeProcessor,
         TextProcessor,

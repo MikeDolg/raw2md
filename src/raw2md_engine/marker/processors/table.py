@@ -15,8 +15,11 @@ from raw2md_engine.marker.builders.ocr import (
 from raw2md_engine.marker.logger import get_logger
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.schema import BlockTypes
+from raw2md_engine.marker.schema.blocks.basetable import BaseTable
 from raw2md_engine.marker.schema.blocks.tablecell import TableCell
+from raw2md_engine.marker.schema.blocks.toc import TableOfContents
 from raw2md_engine.marker.schema.document import Document
+from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.marker.schema.polygon import PolygonBox
 from raw2md_engine.marker.util import (
     SOFT_HYPHEN,
@@ -201,7 +204,7 @@ class TableProcessor(BaseProcessor):
 
         table_data = []
         for page in document.pages:
-            for block in page.contained_blocks(document, self.block_types):
+            for block in self.table_blocks(document, page):
                 if block.block_type == BlockTypes.Table:
                     block.polygon = block.polygon.expand(0.01, 0.01)
                 image = block.get_image(document, highres=True)
@@ -257,7 +260,7 @@ class TableProcessor(BaseProcessor):
         # Assign table cells to the table
         table_idx = 0
         for page in document.pages:
-            for block in page.contained_blocks(document, self.block_types):
+            for block in self.table_blocks(document, page):
                 block.structure = []  # Remove any existing lines, spans, etc.
                 cells: list[SuryaTableCell] = tables[table_idx].cells
                 for cell in cells:
@@ -302,6 +305,14 @@ class TableProcessor(BaseProcessor):
                     intersection_pct = intersection / max(child.polygon.area, 1)
                     if intersection_pct > 0.95 and child.id in page.structure:
                         page.structure.remove(child.id)
+
+    def table_blocks(self, document: Document, page: PageGroup) -> list[BaseTable]:
+        """The blocks of the page to read as tables: no contents that is a list."""
+        return [
+            block
+            for block in page.contained_blocks(document, self.block_types)
+            if not (isinstance(block, TableOfContents) and block.entries is not None)
+        ]
 
     def finalize_cells(
         self,
