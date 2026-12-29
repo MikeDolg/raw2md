@@ -59,9 +59,24 @@ extra conditions:
 - **The table of contents in the text** counts only when the PDF has no
   bookmarks. At least half of its entries, and 3 at least, must also be
   headings in the text. Otherwise the numbering and the nesting set the
-  levels. The lines of the table of contents stay in place. The level of an
-  entry is its dotted number (`6.1.3`). An entry without one takes the level
-  of the table column where it starts.
+  levels. The lines of the table of contents stay in place. The table of
+  contents can be a table or a nested list.
+- **A table of contents written as a table.** The level of an entry is its
+  dotted number (`6.1.3`). An entry without one takes the level of the table
+  column where it starts.
+- **A table of contents written as a nested list** (`- 1.1 Seals 6` under
+  `- 1 Pumps 5`). The nesting gives the level of an entry. `raw2md-engine`
+  [writes this form](reference.md#table-of-contents). Cleaning recognizes it
+  by the page numbers at the ends of the entries:
+  - At least 3 entries, and more than half of the entries, end with a page
+    number, and these page numbers do not fall from one entry to the next.
+  - At least two thirds of all the numbers at the ends keep this order. A
+    number that breaks the order belongs to the title (`Chapter 7`).
+  - A list that continues on the next page counts as one list. When a page
+    starts inside a chapter, the dotted numbers of its entries put them at
+    the correct level.
+  - A list without nesting can set the levels only by the numbers of its
+    entries.
 - **A space inside the number of an entry** does not change the level: the
   tool reads `4. 2.1 Seal rings` as section `4.2.1`. The text of the entry
   stays as it is. A single number after the space can also be a part of the
@@ -172,6 +187,17 @@ are not a scheme, because `i`, `v`, and `x` are also letters: `i)` after `h)`
 stays nested. An item also stays nested when indented text after a blank line
 continues the last item of the list.
 
+A [table of contents written as a nested list](#1-headings) keeps its markers
+and its nesting, because the nesting gives the levels of the headings. The
+heading `Contents` is not necessary for this. Therefore a list of steps whose
+items end with rising numbers (`- 1. Set to 5`, `- 2. Raise to 10`,
+`- 3. Raise to 15`) also stays as it is.
+
+| Threshold | Constant | Module |
+|---|---|---|
+| 3 page numbers in order: a list is a table of contents | `_CONTENTS_LIST_MIN_PAGES` | `cleaning/contents_lists.py` |
+| two thirds of the numbers at the ends of the entries in order: a list is a table of contents | `_CONTENTS_LIST_MIN_RISING_SHARE` | `cleaning/contents_lists.py` |
+
 ### 4. Tables
 
 | Defect | Before | After |
@@ -200,8 +226,10 @@ The rules for a table of contents work only between the heading `Contents` and
 the next heading. A table of contents that runs over several pages counts as
 one part: cleaning deletes the repeated heading `Contents` first, so the rules
 reach the rows of every page. Another heading between the pages still ends the
-part. The table rules do not change the values in the cells, except for the
-dot leaders and the `$` signs.
+part. These rules do not apply to the nested list that `raw2md-engine`
+[writes for a table of contents](reference.md#table-of-contents). The table
+rules do not change the values in the cells, except for the dot leaders and the
+`$` signs.
 
 A dot leader is a run of one mark: `.`, `-`, `_`, or `…`. The run holds 4
 marks or more, or 2 or 3 marks with spaces between them. Two `…` are enough,

@@ -198,12 +198,14 @@ page image:
 | a display formula | all | it holds a formula |
 | a text block that the layer leaves out, such as a label drawn as curves or a paragraph pasted as an image | all | it holds a letter or a digit |
 | a line or a table cell with a font that gives wrong characters inside the lines of other fonts, such as a symbol font | all except scans | it holds a letter or a digit, or one symbol in place of one character |
+| a table of contents that holds such a font | all except scans | always, and the model reads all of it |
 | a text block or a table cell with the signs of a misread formula | scans | it holds a formula |
 | a line with `^` or U+FFFD, the marks of a character that the OCR program did not read | scans | it holds text, and no such mark outside its formulas |
 
 A reading that repeats the same text many times never replaces the layer. A
 reading that stops at the length limit of the model replaces the layer only for
-a display formula.
+a display formula. These two rules do not apply to a
+[table of contents](#table-of-contents).
 
 The checks have limits, and these defects can reach the result:
 
@@ -255,6 +257,43 @@ with the absolute path of the source folder, because no relative path leads to
 another drive. The `:` after the drive letter becomes `%3A`, so a viewer does
 not open such a link. The tool deletes the internal page links of the converter and
 keeps their visible text.
+
+### Table of contents
+
+`raw2md-engine` writes a printed table of contents as a nested list, with one
+item for each entry:
+
+```markdown
+- 1\. Pumps 5
+  - 1.1 Seals 6
+    - 1.1.1 Seal rings for hot water 7
+- 2\. Valves 9
+- Appendix 12
+```
+
+- The page number stays at the end of the entry, and the dot leader goes.
+- An entry printed on several lines becomes one item.
+- A dotted number (`1.1.1`) gives the level of its entry. The indent on the page
+  gives the level of an entry without one.
+- The sign `\` after a number such as `1` keeps the number as text. Without it,
+  Markdown starts a numbered list inside the item.
+
+The text comes from the text layer when the page keeps it. Otherwise the
+recognition model reads the table of contents in parts of up to 24 lines. When a
+reading stops at the length limit of the model, or holds much less text than the
+page shows, the model reads that part again in two halves.
+
+The layout model decides what is a table of contents. It can also mark an index,
+a list of symbols, or a book catalog, and that block becomes a nested list too.
+These limits apply:
+
+- a page that starts inside a chapter starts its list at the left margin;
+- a table of contents in two columns inside one block can get wrong levels, and
+  with a text layer, two entries on one line become one item;
+- an index or a book catalog can get uneven levels.
+
+[Cleaning](cleaning.md#1-headings) reads the levels of the headings from this
+list.
 
 ### Names
 
@@ -590,7 +629,7 @@ request several times with a growing pause.
 
 | Section | Field | What it sets | Default |
 |---|---|---|---|
-| `raw2md-engine` | `recognition_batch_size` | how many text blocks, formulas, or table cells the recognition model of the engine reads at once, an integer from 1; a smaller number uses less video memory; on a card with about 4 GB, set 1, because only a batch of 1 uses the faster CUDA graph decoder | `"default"`: 8 |
+| `raw2md-engine` | `recognition_batch_size` | how many text blocks, formulas, table cells, or parts of a table of contents the recognition model of the engine reads at once, an integer from 1; a smaller number uses less video memory; on a card with about 4 GB, set 1, because only a batch of 1 uses the faster CUDA graph decoder | `"default"`: 8 |
 | `raw2md-engine` | `max_threads` | the most [engine workers](#engine-workers) that `-t auto` starts, an integer from 1; use it to leave video memory to other work on the machine; `-t N` ignores it | `"auto"`: no limit, only the measurements |
 | `cleaning` | `witness_min` | how many times a spelling must occur in the document before cleaning repairs a damaged word with it; only when `raw2md-engine` converts a `pdf` or a `djvu`; 2 at least | 20 |
 | `quality` | `ok_score` | the total score that a result needs for `status: ok`, an integer from 0 to 100; a [veto](quality.md#how-the-evaluation-works) gives `bad` at any value | 50 |
