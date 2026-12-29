@@ -277,7 +277,7 @@ def test_the_rule_covers_the_tables_of_a_page_with_common_letters(
         highres_image=image,
         common_letters=_COMMON,
     )
-    for name, top in (("Table", 100.0), ("TableOfContents", 300.0)):
+    for name, top in (("Table", 100.0), ("Form", 300.0)):
         block_class = engine("marker.schema.registry").get_block_class(
             getattr(types, name)
         )

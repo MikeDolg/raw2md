@@ -15,7 +15,7 @@ _ROMAN = r"(?=[ivxl])(?:xl|l?x{0,3})(?:ix|iv|v?i{0,3})"
 _PAGE = r"(?:\d{1,4}(?:[-–]\d{1,4})?|[A-Z]{1,2}-\d{1,3}" rf"|{_ROMAN}|{_ROMAN.upper()})"
 # A space, a run of leader marks, or both stand before the page. One mark alone
 # is a part of the word (`v.2`, `3.1`).
-_PAGE_END = re.compile(
+PAGE_END = re.compile(
     r"(?P<gap>^|\s*(?:[-–—]\s*){3,}|\s[\s.·•…_]*|[.·•…_][\s.·•…_]+|…)"
     rf"(?P<page>{_PAGE})\s*$"
 )
@@ -33,11 +33,11 @@ _CHAPTER = re.compile(r"^(\d+)\.?(?=\s|$)")
 _LAYER_HYPHEN = "\x02"
 
 # Two left edges are one indent within this share of the line height.
-_INDENT_TOLERANCE = 0.4
+INDENT_TOLERANCE = 0.4
 # A row that wraps is at least this long, as a share of the contents width.
 _WRAP_MIN_WIDTH = 0.6
 # The right edges of the page numbers differ by less than this many heights.
-_PAGE_EDGE_TOLERANCE = 1.5
+PAGE_EDGE_TOLERANCE = 1.5
 _GLUED_EDGE_TOLERANCE = 0.2
 
 
@@ -88,7 +88,7 @@ def printed_entries(lines: list[dict]) -> tuple[list[PrintedEntry], float]:
     if not lines:
         return [], 0.0
     height = float(np.median([_height(line["bbox"]) for line in lines]))
-    tolerance = _INDENT_TOLERANCE * height
+    tolerance = INDENT_TOLERANCE * height
     rows = [_read_row(row) for row in group_rows(lines)]
     _fit_page_column(rows, height)
     rows = _join_lone_pages([row for row in rows if row.text])
@@ -197,7 +197,7 @@ def _read_row(lines: list[dict]) -> ContentsRow:
     row = ContentsRow(text="", left=0.0, right=0.0, first_word_width=0.0)
 
     end = len(text)
-    match = _PAGE_END.search(text)
+    match = PAGE_END.search(text)
     if match:
         end = match.start()
         gap = match["gap"]
@@ -252,7 +252,7 @@ def _fit_page_column(rows: list[ContentsRow], height: float) -> None:
     if len(edges) < 3:
         return
     column = float(np.median(edges))
-    left = column - _PAGE_EDGE_TOLERANCE * height
+    left = column - PAGE_EDGE_TOLERANCE * height
     if 2 * sum(edge >= left for edge in edges) <= len(edges):
         return
     for row in rows:

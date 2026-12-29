@@ -56,12 +56,7 @@ class _Contents:
         self.monkeypatch = monkeypatch
         self.types = engine("marker.schema").BlockTypes
 
-    def document(
-        self,
-        pages: dict[int, list[list[dict[str, Any]]]],
-        method: str = "pdftext",
-        misread: frozenset[str] = frozenset(),
-    ) -> Any:
+    def document(self, pages: dict[int, list[list[dict[str, Any]]]]) -> Any:
         blocks = self.engine("marker.schema.blocks")
         box = self.engine("marker.schema.polygon").PolygonBox.from_bbox
         built = []
@@ -70,8 +65,7 @@ class _Contents:
                 polygon=box([0, 0, 1000, 1000]),
                 page_id=page_id,
                 structure=[],
-                text_extraction_method=method,
-                misread_fonts=set(misread),
+                text_extraction_method="pdftext",
                 lowres_image=Image.new("RGB", (1000, 1000), "white"),
                 highres_image=Image.new("RGB", (1000, 1000), "white"),
             )
@@ -91,7 +85,7 @@ class _Contents:
         document = self.engine("marker.schema.document").Document(
             filepath="invented.pdf", pages=built
         )
-        self.module.ContentsProcessor({})(document)
+        self.module.ContentsProcessor(None, None, {"disable_ocr": True})(document)
         return document
 
     def markdown(self, *pages: list[list[dict[str, Any]]]) -> list[str]:
@@ -415,33 +409,7 @@ def test_page_alone_on_its_row_closes_the_entry(contents: _Contents) -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    ("method", "misread", "lines"),
-    [
-        ("surya", frozenset(), _lines((0, "1 Pumps", "5"))),
-        ("pdftext", frozenset({_FONT}), _lines((0, "1 Pumps", "5"))),
-        ("pdftext", frozenset(), []),
-    ],
-    ids=["ocr-page", "misread-font", "no-lines"],
-)
-def test_block_without_a_sound_layer_goes_to_the_table_processor(
-    contents: _Contents,
-    method: str,
-    misread: frozenset[str],
-    lines: list[dict[str, Any]],
-) -> None:
-    document = contents.document({0: [lines]}, method, misread)
+def test_table_processor_reads_no_contents(contents: _Contents) -> None:
+    table = contents.engine("marker.processors.table").TableProcessor
 
-    processor = contents.engine("marker.processors.table").TableProcessor(
-        None, None, None
-    )
-    assert len(processor.table_blocks(document, document.pages[0])) == 1
-
-
-def test_table_processor_leaves_a_read_contents(contents: _Contents) -> None:
-    document = contents.document({0: [_lines((0, "1 Pumps", "5"))]})
-
-    processor = contents.engine("marker.processors.table").TableProcessor(
-        None, None, None
-    )
-    assert processor.table_blocks(document, document.pages[0]) == []
+    assert contents.types.TableOfContents not in table.block_types

@@ -15,9 +15,8 @@ from raw2md_engine.marker.builders.ocr import (
 from raw2md_engine.marker.logger import get_logger
 from raw2md_engine.marker.processors import BaseProcessor
 from raw2md_engine.marker.schema import BlockTypes
-from raw2md_engine.marker.schema.blocks.basetable import BaseTable
+from raw2md_engine.marker.schema.blocks import Block
 from raw2md_engine.marker.schema.blocks.tablecell import TableCell
-from raw2md_engine.marker.schema.blocks.toc import TableOfContents
 from raw2md_engine.marker.schema.document import Document
 from raw2md_engine.marker.schema.groups.page import PageGroup
 from raw2md_engine.marker.schema.polygon import PolygonBox
@@ -146,12 +145,34 @@ def _fit_widths(
             cell.text_lines = []
 
 
+def remove_covered_blocks(
+    document: Document,
+    page: PageGroup,
+    blocks: list[Block],
+    block_types: tuple[BlockTypes, ...],
+) -> None:
+    """Take the blocks of the given types that lie in one of `blocks` off the page.
+
+    A stray text block can lie inside a table after the merge of the layout.
+    """
+    children = page.contained_blocks(document, block_types)
+    for block in blocks:
+        intersections = matrix_intersection_area(
+            [child.polygon.bbox for child in children], [block.polygon.bbox]
+        )
+        for child, intersection in zip(children, intersections):
+            # The share of the child block that the table holds.
+            intersection_pct = intersection / max(child.polygon.area, 1)
+            if intersection_pct > 0.95 and child.id in page.structure:
+                page.structure.remove(child.id)
+
+
 class TableProcessor(BaseProcessor):
     """
     A processor for recognizing tables in the document.
     """
 
-    block_types = (BlockTypes.Table, BlockTypes.TableOfContents, BlockTypes.Form)
+    block_types = (BlockTypes.Table, BlockTypes.Form)
     table_rec_batch_size: Annotated[
         int,
         "The batch size to use for the table recognition model.",
@@ -204,7 +225,7 @@ class TableProcessor(BaseProcessor):
 
         table_data = []
         for page in document.pages:
-            for block in self.table_blocks(document, page):
+            for block in page.contained_blocks(document, self.block_types):
                 if block.block_type == BlockTypes.Table:
                     block.polygon = block.polygon.expand(0.01, 0.01)
                 image = block.get_image(document, highres=True)
@@ -260,7 +281,7 @@ class TableProcessor(BaseProcessor):
         # Assign table cells to the table
         table_idx = 0
         for page in document.pages:
-            for block in self.table_blocks(document, page):
+            for block in page.contained_blocks(document, self.block_types):
                 block.structure = []  # Remove any existing lines, spans, etc.
                 cells: list[SuryaTableCell] = tables[table_idx].cells
                 for cell in cells:
@@ -289,30 +310,13 @@ class TableProcessor(BaseProcessor):
                     block.add_structure(cell_block)
                 table_idx += 1
 
-        # Clean out other blocks inside the table
-        # This can happen with stray text blocks inside the table post-merging
         for page in document.pages:
-            child_contained_blocks = page.contained_blocks(
-                document, self.contained_block_types
+            remove_covered_blocks(
+                document,
+                page,
+                page.contained_blocks(document, self.block_types),
+                self.contained_block_types,
             )
-            for block in page.contained_blocks(document, self.block_types):
-                intersections = matrix_intersection_area(
-                    [c.polygon.bbox for c in child_contained_blocks],
-                    [block.polygon.bbox],
-                )
-                for child, intersection in zip(child_contained_blocks, intersections):
-                    # Adjust this to percentage of the child block that is enclosed by the table
-                    intersection_pct = intersection / max(child.polygon.area, 1)
-                    if intersection_pct > 0.95 and child.id in page.structure:
-                        page.structure.remove(child.id)
-
-    def table_blocks(self, document: Document, page: PageGroup) -> list[BaseTable]:
-        """The blocks of the page to read as tables: no contents that is a list."""
-        return [
-            block
-            for block in page.contained_blocks(document, self.block_types)
-            if not (isinstance(block, TableOfContents) and block.entries is not None)
-        ]
 
     def finalize_cells(
         self,
