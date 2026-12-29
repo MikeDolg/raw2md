@@ -1324,6 +1324,18 @@ def test_a_chapter_the_contents_states_and_the_body_never_writes_is_counted() ->
     assert not ev.recognition_failure
 
 
+def test_a_lost_chapter_of_a_contents_list_is_counted() -> None:
+    entries = "".join(
+        f"- Chapter {number}. General provisions {number * 4}\n"
+        for number in range(1, 13)
+    )
+    body = f"# Contents\n\n{entries}  - First section 50\n\n" + _levelled(
+        *[(1, f"Chapter {number}. General provisions") for number in range(1, 9)],
+        (2, "First section"),
+    )
+    assert evaluate(body).metrics["lost_chapters"] == 4
+
+
 def test_lost_chapters_count_where_the_contents_cannot_set_the_levels() -> None:
     # The lost chapters are the missing matches: three titles of thirteen.
     body = _TWELVE_CHAPTERS + _levelled(

@@ -570,9 +570,9 @@ def test_a_series_too_scattered_to_agree_states_no_rank() -> None:
     assert result.body == body
 
 
-def test_the_printed_contents_confirms_a_move_of_its_own() -> None:
-    body = join_blocks(
-        ["# Contents"],
+@pytest.mark.parametrize(
+    "contents",
+    [
         [
             "| Part | Title | Page |",
             "|---|---|---|",
@@ -583,6 +583,21 @@ def test_the_printed_contents_confirms_a_move_of_its_own() -> None:
             "|  | Bending | 9 |",
             "|  | Torsion | 12 |",
         ],
+        [
+            "- Preface 3",
+            "  - Basic terms 3",
+            "  - Rules 5",
+            "- Loads 9",
+            "  - Bending 9",
+            "  - Torsion 12",
+        ],
+    ],
+    ids=["table", "list"],
+)
+def test_the_printed_contents_confirms_a_move_of_its_own(contents: list[str]) -> None:
+    body = join_blocks(
+        ["# Contents"],
+        contents,
         ["# Preface"],
         ["## Basic terms"],
         ["## Rules"],

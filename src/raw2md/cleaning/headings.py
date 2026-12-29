@@ -22,6 +22,13 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
 
+from raw2md.cleaning.contents_lists import (
+    CONTENTS_LEADER_RE,
+    ROMAN_NUMERAL,
+    ContentsListEntry,
+    contents_lists,
+    roman_to_int,
+)
 from raw2md.cleaning.segments import (
     CYRILLIC_LOWER,
     CYRILLIC_UPPER,
@@ -169,19 +176,13 @@ _CAPS_HEADING_LEVEL = 2
 # long multi-clause section titles, and a capitalized prose paragraph runs past.
 _CAPS_MAX_LENGTH = 150
 
-# A strictly formed upper-case roman numeral. An all-roman word (`MIX`) still
-# passes; the class bars below keep such a one-off out.
-_ROMAN_NUMERAL = (
-    r"(?=[IVXLCDM])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
-)
-
 # A heading opening with a word prefix and a bare serial number: the shape of a
 # document's own series (`LECTURE 6`, `Chapter II`). A bare number needs a space
 # before it and no letter or further digit group after it, which keeps out an
 # article code (`RSK6`, `Model 100A`) and a dotted number, whose depth the
 # numbering rule settles.
 _HEADING_CLASS_RE = re.compile(
-    rf"^([^\W\d_][^\d]*?)[ \t]+(\d+|{_ROMAN_NUMERAL})(?![^\W_]|[.,\s]\d)"
+    rf"^([^\W\d_][^\d]*?)[ \t]+(\d+|{ROMAN_NUMERAL})(?![^\W_]|[.,\s]\d)"
 )
 
 # The same class with the section sign as its whole name: `§ 12`.
@@ -229,11 +230,6 @@ _CONTENTS_PAGE_RE = re.compile(
 # marks a section number (`21.`), not a page.
 _CONTENTS_LEADING_PAGE_RE = re.compile(r"^[.,:;'·\s]*\d+$")
 
-# The dot leader a typesetter runs between an entry's title and its page. Two
-# leader characters at the least, so a single dot -- the one that closes a
-# section number, `1.1` -- is left where it stands.
-_CONTENTS_LEADER_RE = re.compile(r"(?:[.·•…_][ 	]*){2,}")
-
 # Longest contents entry, in characters; past it the converter crushed a column
 # of entries into one cell.
 _CONTENTS_ENTRY_MAX_LENGTH = 200
@@ -255,7 +251,7 @@ _NUMBER_GAP_MIN_CONTINUATIONS = 2
 _CONTENTS_RANK_WORD_RE = re.compile(r"^[^\W\d_][^\d]*$")
 
 # The number in the cell after a rank word, arabic or roman.
-_CONTENTS_RANK_NUMBER_RE = re.compile(rf"^(\d+|{_ROMAN_NUMERAL})\.?$")
+_CONTENTS_RANK_NUMBER_RE = re.compile(rf"^(\d+|{ROMAN_NUMERAL})\.?$")
 
 # A cell holding only section numbers ahead of the title (`§ 20.`, `21.`,
 # `§ 29. § 30.`). A section sign or a closing dot marks each one: a bare number
@@ -853,30 +849,38 @@ def _is_run_in_title_word(word: str, minor: re.Pattern[str]) -> bool:
 def printed_outline(seg_list: list[Segment], keywords: Keywords) -> SourceOutline:
     """The heading levels the body's own printed table of contents states.
 
-    A converter renders a printed contents page as a table whose columns keep
-    the entries' indentation; that staircase is read into the same witness as a
-    PDF outline. The rows are only read, never promoted. One depth-to-level map
-    covers the whole zone, so a page that lost its columns cannot put a chapter
-    on level 1, and a table that states no ranks is dropped alone. Empty when
-    the body has no contents heading or no readable table under it.
+    A converter renders a printed contents page as a nested list or as a table
+    whose columns keep the entries' indentation; either staircase is read into
+    the same witness as a PDF outline. The entries are only read, never
+    promoted. One depth-to-level map covers the whole zone, so a page that lost
+    its columns cannot put a chapter on level 1, and a block that states no
+    ranks is dropped alone. Empty when the body has no contents heading or no
+    readable contents under it.
     """
     page_labels = word_pattern(keywords.contents_page_label)
+    contents = word_pattern(keywords.contents_heading)
     body_numbers = _dotted_heading_numbers(seg_list)
+    lists = contents_lists(seg_list)
     entries: list[tuple[int, str]] = []
     for start, end in contents_zones(seg_list, keywords, through_running_heads=True):
-        blocks = _close_number_gaps(
-            [
-                _contents_records(seg_list, block_start, block_end, page_labels)
-                for block_start, block_end in _table_blocks(seg_list, start, end)
-            ],
-            body_numbers,
-        )
+        tables = [
+            _contents_records(seg_list, block_start, block_end, page_labels)
+            for block_start, block_end in _table_blocks(seg_list, start, end)
+        ]
+        nested = [
+            _list_records(entries_of_list, contents, page_labels)
+            for entries_of_list in lists
+            if start <= entries_of_list[0].idx < end
+        ]
+        blocks = _close_number_gaps([*tables, *nested], body_numbers)
         stems = _numbered_stems(blocks)
         named = _named_ranks(blocks)
         signed = _signed_sections(blocks)
         zone: list[tuple[int, str]] = []
-        for block in blocks:
+        for block in blocks[: len(tables)]:
             zone.extend(_ranked_records(block, stems, named, signed))
+        for block in blocks[len(tables) :]:
+            zone.extend(_ranked_list_records(block, stems))
         ladder = _contents_ladder([depth for depth, _ in zone])
         entries.extend((ladder[depth], title) for depth, title in zone)
     if not entries:
@@ -1071,6 +1075,36 @@ def _ranked_records(
         return []
     return [
         (rank.depth, record.title) for rank, record in zip(ranks, records, strict=True)
+    ]
+
+
+def _ranked_list_records(
+    records: list[_ContentsRecord], stems: frozenset[int]
+) -> list[tuple[int, str]]:
+    """`(depth, title)` of one contents list's records, or empty when it is flat.
+
+    The nesting states the rank, so a chapter under a part stays below it. A
+    list that opens inside the tree moves down by the distance its dotted
+    numbers state. Where they state several distances, the nesting is lost, and
+    the records rank as the rows of a table do.
+    """
+    distances = {
+        len(record.number) - 1 - record.column
+        for record in records
+        if record.number is not None and len(record.number) > 1
+    }
+    distance = max(distances, default=0)
+    if distance > 0 and len(distances) > 1:
+        return _ranked_records(records, stems, frozenset(), signed=False)
+    if len({record.column for record in records}) < _CONTENTS_MIN_DEPTHS and not all(
+        _record_rank(record, stems, frozenset(), signed=False).stated
+        for record in records
+    ):
+        return []
+    shift = max(distance, 0)
+    return [
+        ((record.column + shift) * _DEPTH_PER_COLUMN, record.title)
+        for record in records
     ]
 
 
@@ -1294,6 +1328,41 @@ def _contents_records(
     return records
 
 
+def _list_records(
+    entries: list[ContentsListEntry],
+    contents: re.Pattern[str],
+    page_labels: re.Pattern[str],
+) -> list[_ContentsRecord]:
+    """Every readable record of one contents list; its nesting depth is the column.
+
+    The caption of the page (`Contents Page`) can open the list as an entry.
+    """
+    records: list[_ContentsRecord] = []
+    for entry in entries:
+        if not entry.paged and _is_contents_caption(entry.title, contents, page_labels):
+            continue
+        if not _is_readable_title(entry.title):
+            continue
+        records.append(
+            _ContentsRecord(
+                title=entry.title,
+                column=entry.depth,
+                number=_entry_number(entry.title),
+            )
+        )
+    return records
+
+
+def _is_contents_caption(
+    title: str, contents: re.Pattern[str], page_labels: re.Pattern[str]
+) -> bool:
+    """True when `title` holds only a contents word, a page word, or both."""
+    words = title.split()
+    if words and _is_page_label(words[-1], page_labels):
+        words.pop()
+    return not words or _is_contents_word(" ".join(words), contents)
+
+
 def _row_core(seg_list: list[Segment], idx: int) -> str | None:
     """Row `idx` past a heading merged onto its line, or None where it is none."""
     line, protected = seg_list[idx]
@@ -1317,10 +1386,15 @@ def _label_column(header: list[str], page_labels: re.Pattern[str]) -> int | None
     goes as the record's trailing page. A real title never reads as a page word.
     """
     for column, cell in enumerate(header[:-1]):
-        word = _drop_diacritics(cell.strip(". ")).casefold()
-        if page_labels.fullmatch(word) is not None:
+        if _is_page_label(cell, page_labels):
             return column
     return None
+
+
+def _is_page_label(text: str, page_labels: re.Pattern[str]) -> bool:
+    """True when `text` is a page word alone (`pag.`)."""
+    word = _drop_diacritics(text.strip(". ")).casefold()
+    return page_labels.fullmatch(word) is not None
 
 
 def _row_of(core: str) -> str | None:
@@ -1410,10 +1484,11 @@ def _is_staircase(ranks: list[_RecordRank]) -> bool:
 
 @dataclass(frozen=True)
 class _ContentsRecord:
-    """One readable record of a printed contents, as the row states it.
+    """One readable record of a printed contents, as the row or the entry states it.
 
     `column` is the column the title opens in: the first filled cell, or the
-    next one past `number_cell`, a leading cell of section numbers alone.
+    next one past `number_cell`, a leading cell of section numbers alone. For
+    an entry of a list it is the nesting depth.
     `rank_word` is a leading cell's word that names `number` a rank (`Cap. I`).
     """
 
@@ -1460,12 +1535,7 @@ def _contents_entry(cells: list[str]) -> _ContentsRecord | None:
     if not filled:
         return None
     title = " ".join(text for _, text in filled)
-    if len(title) > _CONTENTS_ENTRY_MAX_LENGTH:
-        return None
-    tokens = tokenize(title)
-    if not any(any(ch.isalpha() for ch in token) for token in tokens):
-        return None
-    if tokens[-1].isdigit():
+    if not _is_readable_title(title) or tokenize(title)[-1].isdigit():
         return None
     rank_value = _rank_word_number(filled)
     if rank_value is not None:
@@ -1475,7 +1545,6 @@ def _contents_entry(cells: list[str]) -> _ContentsRecord | None:
             number=(rank_value,),
             rank_word=filled[0][1],
         )
-    number = _CONTENTS_ENTRY_NUMBER_RE.match(title)
     number_cell = (
         filled[0][0]
         if len(filled) > 1 and _CONTENTS_NUMBER_CELL_RE.match(filled[0][1])
@@ -1484,9 +1553,22 @@ def _contents_entry(cells: list[str]) -> _ContentsRecord | None:
     return _ContentsRecord(
         title=title,
         column=filled[0][0] if number_cell is None else filled[1][0],
-        number=None if number is None else _section_number(number.group(1)),
+        number=_entry_number(title),
         number_cell=number_cell,
     )
+
+
+def _is_readable_title(title: str) -> bool:
+    """True when `title` holds a letter and is no column crushed into one entry."""
+    return len(title) <= _CONTENTS_ENTRY_MAX_LENGTH and any(
+        ch.isalpha() for token in tokenize(title) for ch in token
+    )
+
+
+def _entry_number(title: str) -> tuple[int, ...] | None:
+    """The number that opens a contents title, or None."""
+    number = _CONTENTS_ENTRY_NUMBER_RE.match(title)
+    return None if number is None else _section_number(number.group(1))
 
 
 def _rank_word_number(filled: list[tuple[int, str]]) -> int | None:
@@ -1504,14 +1586,14 @@ def _rank_word_number(filled: list[tuple[int, str]]) -> int | None:
     if number is None:
         return None
     digits = number.group(1)
-    return int(digits) if digits.isdigit() else _roman_to_int(digits)
+    return int(digits) if digits.isdigit() else roman_to_int(digits)
 
 
 def _clean_cells(cells: list[str]) -> list[str]:
     """The row's cells without dot leaders, with cell breaks read as spaces."""
     cleaned: list[str] = []
     for cell in cells:
-        text = _CONTENTS_LEADER_RE.sub(" ", CELL_BREAK_RE.sub(" ", cell)).strip()
+        text = CONTENTS_LEADER_RE.sub(" ", CELL_BREAK_RE.sub(" ", cell)).strip()
         cleaned.append(text)
     return cleaned
 
@@ -1742,20 +1824,6 @@ def _numbered_headings(seg_list: list[Segment]) -> list[_NumberedHeading]:
 def _section_number(text: str) -> tuple[int, ...]:
     """Split a dotted-decimal number into its components: `4.1.` is `(4, 1)`."""
     return tuple(int(part) for part in text.split(".") if part)
-
-
-_ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
-
-
-def _roman_to_int(numeral: str) -> int:
-    """The integer a canonical roman numeral (`_ROMAN_NUMERAL`) spells out."""
-    total = 0
-    previous = 0
-    for letter in reversed(numeral):
-        value = _ROMAN_VALUES[letter]
-        total += value if value >= previous else -value
-        previous = value
-    return total
 
 
 def _levels_by_depth(

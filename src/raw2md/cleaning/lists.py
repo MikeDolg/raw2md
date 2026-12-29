@@ -3,7 +3,8 @@
 `normalize_lists` and `separate_bold_list_marker` rewrite a block of adjacent
 list-item lines. `drop_stray_bullet_glyph` and `promote_dingbat_bullet` read
 one line at a time. `rejoin_split_list_items` reads an item against the line
-above it. A block that could be genuine nesting stays untouched.
+above it. A block that could be genuine nesting stays untouched, and so does a
+printed contents, whose nesting states the levels of the headings.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 
+from raw2md.cleaning.contents_lists import contents_list_lines
 from raw2md.cleaning.prose import demark_seam_end
 from raw2md.cleaning.segments import (
     LIST_ITEM_RE,
@@ -79,14 +81,15 @@ def _walk_item_blocks(
     A rule needs the block's base indent: a deep item is a nested child when a
     shallower item vouches for it, and indented code otherwise. `fix` also gets
     whether indented text continues the last item after blank lines: moving
-    that item would turn the text into code.
+    that item would turn the text into code. A block of a contents list stays.
     """
+    in_contents = contents_list_lines(seg_list)
     out: list[Segment] = []
     idx = 0
     count = len(seg_list)
     while idx < count:
         line, protected = seg_list[idx]
-        if protected or _parse_list_item(line) is None:
+        if protected or idx in in_contents or _parse_list_item(line) is None:
             out.append((line, protected))
             idx += 1
             continue
@@ -149,10 +152,11 @@ def _restore_loose_series(seg_list: list[Segment]) -> list[Segment]:
     one delimiter, and only blank lines between them. The blank lines stay.
     """
     out = list(seg_list)
+    in_contents = contents_list_lines(seg_list)
     count = len(out)
     idx = 0
     while idx < count:
-        first = _numbered_bullet(out[idx])
+        first = None if idx in in_contents else _numbered_bullet(out[idx])
         if first is None:
             idx += 1
             continue
@@ -244,9 +248,10 @@ def drop_stray_bullet_glyph(seg_list: list[Segment]) -> list[Segment]:
     alone on a line. The same glyph elsewhere is content. A line indented
     past three spaces may be indented code and stays.
     """
+    in_contents = contents_list_lines(seg_list)
     out: list[Segment] = []
-    for line, protected in seg_list:
-        if protected:
+    for idx, (line, protected) in enumerate(seg_list):
+        if protected or idx in in_contents:
             out.append((line, protected))
             continue
         indent = len(line) - len(line.lstrip(" "))
@@ -568,16 +573,18 @@ def rejoin_split_list_items(
     mid-sentence. The item text joins that line and its marker goes. A line
     ending in a letter and a hyphen keeps the item text on a line of its own
     below, so the hyphen rejoin decides the word. A bullet followed by another
-    lowercase bullet is an entry of a list and stays. `captions` is the
-    `caption_labels` section of keywords.yaml.
+    lowercase bullet is an entry of a list and stays, and so does an entry of a
+    contents list. `captions` is the `caption_labels` section of keywords.yaml.
     """
     out = list(seg_list)
+    in_contents = contents_list_lines(out)
+    kept = [idx in in_contents for idx in range(len(out))]
     in_math = display_block_lines(out)
     idx = 0
     while idx < len(out):
-        item = None if in_math[idx] else _split_item(out[idx])
+        item = None if in_math[idx] or kept[idx] else _split_item(out[idx])
         above = _line_above(out, idx) if item is not None else None
-        if item is None or above is None:
+        if item is None or above is None or kept[above]:
             idx += 1
             continue
         tail = _split_tail(out[above][0], captions)
@@ -594,6 +601,7 @@ def rejoin_split_list_items(
             else [(f"{line} {item.content}", False)]
         )
         out[above : idx + 1] = joined
+        kept[above : idx + 1] = [False] * len(joined)
         in_math = display_block_lines(out)
         idx = above + len(joined)
     return out
