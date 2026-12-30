@@ -41,7 +41,8 @@ slidevqa:
     pptSlides_eng_f280f799: https://www.slideshare.net/ReutersInstitute/tracking-the-future-of-news
 
 # What the scorer is asked for. `headline` is the one number of a metric that a
-# result carries; the full aggregate stays in the run folder.
+# result carries; the full aggregate stays in the run folder. A key with an
+# element (`text_block.Edit_dist`) holds for that element only.
 metrics:
   text_block: [Edit_dist]
   merged_text_block: [Edit_dist]
@@ -53,7 +54,11 @@ metrics:
   display_formula: [CDM]
   figure: [FigureF1]
 headline:
-  Edit_dist: edit_whole
+  # The leaderboard takes these aggregates of the edit distances:
+  # https://github.com/Tongyi-Zhiwen/Qwen-Doc/issues/19#issuecomment-5178773043
+  text_block.Edit_dist: ALL_page_avg
+  merged_text_block.Edit_dist: edit_sample_avg
+  reading_order.Edit_dist: ALL_page_avg
   TEDS: all
   Relation_F1: micro_f1
   HeadTEDS: all

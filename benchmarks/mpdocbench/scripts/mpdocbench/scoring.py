@@ -322,7 +322,8 @@ def headline_scores(
         for name in names:
             key = f"{element}.{name}"
             value = metric_result.get(element, {}).get("all", {}).get(name, {})
-            number = value.get(pins.headline[name]) if isinstance(value, dict) else None
+            aggregate = pins.aggregate(element, name)
+            number = value.get(aggregate) if isinstance(value, dict) else None
             if name not in active.get(element, ()) or not isinstance(
                 number, int | float
             ):

@@ -43,6 +43,11 @@ class Pins:
     match_method: str
     metrics_off: Mapping[str, str]
 
+    def aggregate(self, element: str, metric: str) -> str:
+        """The aggregate a result carries; a key with the element wins."""
+        key = f"{element}.{metric}"
+        return self.headline[key if key in self.headline else metric]
+
 
 def load_pins(path: Path = PINS_PATH) -> Pins:
     data = load_yaml(path)

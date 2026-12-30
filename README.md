@@ -40,7 +40,7 @@ These are the scores of raw2md 0.4.0 without the LLM stages on the full [MPDocBe
 |---|---|---|---|---|---|---|---|---|---|
 | raw2md 0.4.0 | 73.32 | 0.107 | 0.181 | 82.78 | 71.20 | 67.82 | 66.45 | 0.204 | 47.61 |
 
-The three edit distances (Text Edit, Truncated Text Edit, and Read Order) are better when they are lower. The other columns are on a 0–100 scale and are better when they are higher. Overall is the mean of the eight task scores, with each edit distance `x` counted as `(1 − x) · 100`. The [benchmark results](https://github.com/MikeDolg/raw2md/blob/main/benchmarks/README.md) give every metric, the scores on the English part, and the way to run the benchmark.
+The three edit distances (Text Edit, Truncated Text Edit, and Read Order) are better when they are lower. The other columns are on a 0–100 scale and are better when they are higher. Overall is the mean of the eight task scores, with each edit distance `x` counted as `(1 − x) · 100`. The edit distances of 0.4.0 use the `edit_whole` aggregate of the scorer, and the leaderboard uses other aggregates. These three scores and the Overall are therefore not directly comparable with the leaderboard. The [benchmark results](https://github.com/MikeDolg/raw2md/blob/main/benchmarks/README.md) give every metric, the scores on the English part, and the way to run the benchmark.
 
 The benchmark, however, tells only part of the story: raw2md is designed primarily for long, complex documents. The [examples](https://github.com/MikeDolg/raw2md/tree/main/examples) show how it copes with entire books:
 

@@ -92,8 +92,8 @@ def test_the_shipped_pins_load_and_name_known_metrics() -> None:
     pins = load_pins()
     assert pins.dataset_documents == 420
     assert len(pins.slidevqa_decks) == 11
-    for names in pins.metrics.values():
-        assert all(name in pins.headline for name in names)
+    for element, names in pins.metrics.items():
+        assert all(pins.aggregate(element, name) for name in names)
 
 
 def test_read_annotation_takes_one_language_and_sorts_by_name(tmp_path: Path) -> None:
@@ -385,7 +385,7 @@ out = pathlib.Path("result") / folder.name
 out.mkdir(parents=True)
 print("Time out for plain text match of a.pdf, match_gt2pred_simple will be used.")
 json.dump({
-    "text_block": {"all": {"Edit_dist": {"edit_whole": value, "ALL_page_avg": 9}}},
+    "text_block": {"all": {"Edit_dist": {"edit_whole": 9, "ALL_page_avg": value}}},
     "table": {"all": {"TEDS": {"all": value}}},
 }, open(out / "metric_result.json", "w", encoding="utf-8"))
 """
@@ -739,6 +739,27 @@ def test_count_llm_requests_reads_the_debug_traffic(tmp_path: Path) -> None:
     )
     documents = [Document("doc", (), "english"), Document("none", (), "english")]
     assert scoring.count_llm_requests(tmp_path, documents) == 2
+
+
+def test_scores_take_the_aggregates_of_the_leaderboard() -> None:
+    pins = load_pins()
+    edit = {"edit_whole": 0.9, "ALL_page_avg": 0.1, "edit_sample_avg": 0.3}
+    metric_result = {
+        "text_block": {"all": {"Edit_dist": edit}},
+        "merged_text_block": {"all": {"Edit_dist": edit}},
+        "reading_order": {"all": {"Edit_dist": edit}},
+        "display_formula": {"all": {"CDM": {"all": 0.5}}},
+        "table": {"all": {"TEDS": {"all": 0.5}}},
+        "merged_table": {"all": {"TEDS": {"all": 0.5}}},
+        "figure": {"all": {"FigureF1": {"all": 0.5}}},
+        "head": {"all": {"HeadTEDS": {"all": 0.5}}},
+    }
+    scores = scoring.headline_scores(metric_result, pins, pins.metrics)
+    assert scores["text_block.Edit_dist"] == 0.1
+    assert scores["merged_text_block.Edit_dist"] == 0.3
+    assert scores["reading_order.Edit_dist"] == 0.1
+    # the mean of 90, 70, 90, and five times 50
+    assert scoring.overall_score(scores, pins) == 62.5
 
 
 def test_overall_follows_the_leaderboard_formula() -> None:

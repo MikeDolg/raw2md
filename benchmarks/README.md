@@ -25,6 +25,15 @@ eight rows other than `text_relation` and `table_relation`, on a 0–100 scale.
 An Edit_dist value `x` counts as `(1 − x) · 100`, and the value of any other
 metric as `x · 100`.
 
+The scorer writes several aggregates of each edit distance. The leaderboard
+[takes](https://github.com/Tongyi-Zhiwen/Qwen-Doc/issues/19#issuecomment-5178773043)
+`ALL_page_avg` for `text_block` and `reading_order`, and `edit_sample_avg` for
+`merged_text_block`. The benchmark scripts take the same aggregates.
+
+The 0.4.0 scores in the table use `edit_whole` for all three edit distances.
+These three scores and the Overall are therefore not directly comparable with
+the leaderboard.
+
 Both columns come from one run of raw2md 0.4.0 without the LLM stages:
 `raw2md <pdf> -d -s -e raw2md-engine`. `raw2md-engine` is based on `marker`
 1.10.2. The English column scores the English documents of that run.
