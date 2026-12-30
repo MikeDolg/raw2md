@@ -31,7 +31,8 @@ class TableMergeProcessor(BaseProcessor):
     that closes a page takes the rows of the table that opens the next page,
     and the table that ends a column takes the rows of the table that opens
     the next column of the page, when only running headers, footers and
-    hidden blocks stand between them and:
+    hidden blocks stand between them, at a page break also the footnotes that
+    close the page, and:
     - the column counts are equal, or differ by one and each column of the
       narrower part overlaps one column of the wider part along x;
     - the first rows of the second part repeat the first rows of the first
@@ -91,11 +92,23 @@ class TableMergeProcessor(BaseProcessor):
                     self.merge(document, heads, last, first, parent, column_cut=True)
             if index + 1 == len(pages) or pages[index + 1].page_id != page.page_id + 1:
                 continue
-            if not edges[index] or not edges[index + 1]:
+            last = self.last_above_footnotes(edges[index])
+            if last is None or not edges[index + 1]:
                 continue
-            last, _ = edges[index][-1]
             first, parent = edges[index + 1][0]
             self.merge(document, heads, last, first, parent, column_cut=False)
+
+    @staticmethod
+    def last_above_footnotes(blocks: list[tuple[Block, Block]]) -> Block | None:
+        """The last block of a page, past the footnotes that close it."""
+        return next(
+            (
+                block
+                for block, _ in reversed(blocks)
+                if block.block_type != BlockTypes.Footnote
+            ),
+            None,
+        )
 
     def opens_next_column(self, block: Block, next_block: Block) -> bool:
         gap = block.polygon.width * self.column_gap_ratio

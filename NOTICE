@@ -697,6 +697,10 @@ of the repository holds each change with its diff.
   processors that hide running headers, repeated pictures, and line numbers
   (2026-12-30). Changed files, under src/raw2md_engine/marker/:
   `processors/footnote.py` and `converters/pdf.py`.
+- The table merge processor joins the parts of a table over a page break
+  past the footnotes that close the first page, those of the table group
+  included. The footnotes stay after the joined table (2026-12-30). Changed
+  file, under src/raw2md_engine/: `marker/processors/table_merge.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

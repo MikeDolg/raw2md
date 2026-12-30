@@ -100,6 +100,25 @@ def _add_table(engine: Loader, page: Any, spec: Any) -> None:
             table.add_structure(cell)
 
 
+def _group(*children: Any) -> Any:
+    """A table group of one table and the blocks that follow it."""
+    return SimpleNamespace(kind="group", children=children)
+
+
+def _add_group(engine: Loader, page: Any, specs: tuple[Any, ...]) -> None:
+    blocks = engine("marker.schema.blocks")
+    table, *rest = specs
+    _add_table(engine, page, table)
+    members = [page.structure.pop()]
+    for spec in rest:
+        assert spec.kind == "footnote"
+        _add(page, blocks.Footnote(polygon=_box(engine, [50, 710, 550, 750])))
+        members.append(page.structure.pop())
+    group_class = engine("marker.schema.groups.table").TableGroup
+    group = _add(page, group_class(polygon=_box(engine, [50, 100, 550, 750])))
+    group.structure = members
+
+
 def _document(engine: Loader, pages: list[list[Any]]) -> Any:
     blocks = engine("marker.schema.blocks")
     page_class = engine("marker.schema.groups.page").PageGroup
@@ -113,6 +132,10 @@ def _document(engine: Loader, pages: list[list[Any]]) -> Any:
                 _add_table(engine, page, spec)
             elif spec.kind == "text":
                 _add(page, blocks.Text(polygon=_box(engine, [50, 650, 550, 700])))
+            elif spec.kind == "footnote":
+                _add(page, blocks.Footnote(polygon=_box(engine, [50, 710, 550, 750])))
+            elif spec.kind == "group":
+                _add_group(engine, page, spec.children)
             elif spec.kind == "footer":
                 _add(page, blocks.PageFooter(polygon=_box(engine, [50, 760, 550, 790])))
             elif spec.kind == "header":
@@ -520,3 +543,75 @@ def test_column_with_most_values_numbers_holds_numbers(
     tables = [first.rows + second.rows] if joined else [first.rows, second.rows]
 
     assert _tables(engine, [[first], [second]]) == tables
+
+
+def _layout(engine: Loader, pages: list[list[Any]]) -> list[list[str]]:
+    """The block types of each page in reading order, after the join."""
+    document = _document(engine, pages)
+    merge = engine("marker.processors.table_merge")
+    processor = merge.TableMergeProcessor({})
+    processor(document)
+    return [
+        [block.block_type.name for block, _ in processor.content_blocks(document, page)]
+        for page in document.pages
+    ]
+
+
+_DEPTH = [["Depth", "5 cm"]]
+
+
+@pytest.mark.parametrize("notes", [1, 2])
+def test_footnotes_under_the_cut_table_let_the_parts_join(
+    engine: Loader, notes: int
+) -> None:
+    first = [_table(_DATA), *[_block("footnote")] * notes, _block("footer")]
+    second = _table(_DEPTH, header=False)
+
+    assert _tables(engine, [first, [second]]) == [_DATA + _DEPTH]
+
+
+def test_footnotes_stay_after_the_joined_table(engine: Loader) -> None:
+    second = _table(_DEPTH, header=False)
+    pages = [[_table(_DATA), _block("footnote")], [second, _block("footnote")]]
+
+    assert _layout(engine, pages) == [["Table", "Footnote"], ["Footnote"]]
+
+
+def test_chain_over_three_pages_with_footnotes_joins(engine: Loader) -> None:
+    second = _table(_DEPTH, header=False)
+    third = _table([["Area", "1 m2"]], header=False)
+    pages = [
+        [_table(_DATA), _block("footnote")],
+        [second, _block("footnote")],
+        [third],
+    ]
+
+    assert _tables(engine, pages) == [[*_DATA, *_DEPTH, ["Area", "1 m2"]]]
+
+
+@pytest.mark.parametrize("part", [0, 1], ids=["first-part", "second-part"])
+def test_footnote_in_the_group_of_a_part_lets_the_parts_join(
+    engine: Loader, part: int
+) -> None:
+    pages = [[_table(_DATA)], [_table(_DEPTH, header=False)]]
+    pages[part] = [_group(pages[part][0], _block("footnote"))]
+
+    assert _tables(engine, pages) == [_DATA + _DEPTH]
+
+
+def test_footnote_above_the_second_part_keeps_the_parts_apart(
+    engine: Loader,
+) -> None:
+    second = _table(_DEPTH, header=False)
+
+    assert _tables(engine, [[_table(_DATA)], [_block("footnote"), second]]) == [
+        _DATA,
+        _DEPTH,
+    ]
+
+
+def test_text_under_a_footnote_keeps_the_parts_apart(engine: Loader) -> None:
+    first = [_table(_DATA), _block("footnote"), _block("text")]
+    second = _table(_DEPTH, header=False)
+
+    assert _tables(engine, [first, [second]]) == [_DATA, _DEPTH]
