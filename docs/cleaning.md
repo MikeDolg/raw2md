@@ -261,28 +261,47 @@ cleaning, because it knows the position of each line on the page:
   the table that ends a column with the table that starts the next column of
   the same page, when each column of one part lines up with its column of
   the other part. Only running heads, footers, and hidden blocks can stand
-  between the parts. The column counts must be equal, or differ by one when
-  the narrower part lines up with the columns of the wider part. The second
-  part must repeat the header row of the first part cell for cell, or start
+  between the parts. At a page break, the footnotes that close the first page
+  can also stand there, and they go after the joined table. The column counts
+  must be equal, or differ by one when the narrower part lines up with the
+  columns of the wider part. The second part must repeat the header row of the first part cell for cell, or start
   with a data row. The repeated rows go. A second part that starts with a
   header row of its own stays a separate table. A header row that changes at
   the repeat counts as a header row of its own. The recognition can mark a
-  data row as a header row. Therefore the engine reads the first row of the
-  second part as a data row when each filled cell has the form of its column
-  in the first part: a number under numbers, or the same code that each row
-  of the column holds. A mark for a missing value (`-`, `/`, `*`, or `_`)
-  counts as a number. A column of 3 values or more holds numbers when 80% of
-  its values or more are numbers. A cell over several columns takes any
-  form. A row that fills only the first column, such as a section label with
-  empty values, reads as a data row when the next row that fills another
-  column reads as a data row. A row of words over columns of numbers stays a
-  header row.
+  data row as a header row. Two rules for such a row are below this list.
 - **The lines of a cell.** The engine joins two lines of a cell with a space
   when the second line starts right under the first, and its first word does
   not fit in the free width of the first line in the column. Otherwise the
   second line is a new value, and the engine writes `<br>` between the two. On
   a page that OCR reads, a cell keeps each line as a value, because the
   recognizer gives no position for a line in the cell.
+
+The engine reads a marked first row of the second part as a data row when each
+filled cell has the form of its column in the first part: a number under
+numbers, or the same code that each row of the column holds. A mark for a
+missing value (`-`, `/`, `*`, or `_`) counts as a number. A column of 3 values
+or more holds numbers when 80% of its values or more are numbers. A cell over
+several columns takes any form. A row that fills only the first column, such as
+a section label with empty values, reads as a data row when the next row that
+fills another column reads as a data row. A row of words over columns of
+numbers stays a header row.
+
+A table of words has no column of numbers or codes. At a page break, a marked
+first row also reads as a data row when all of these conditions are true:
+
+- the two parts have the same number of columns;
+- each edge of a column moves by 2% of the page width at most;
+- no cell repeats a header cell of the same column in the first part;
+- no words stand over a column of numbers or codes in the second part, or in a
+  column of numbers of the first part;
+- at least one cell holds 5 words or more, and so does the median data cell of
+  its column in the first part.
+
+For example, the row `| Valve | A part that stops flow |` continues a table
+with the row `| Inlet | The side of the supply |`. A row of short titles, such
+as `| Tool | Purpose |`, stays a header row. Two Han characters count as one
+word. A new table of words whose header row meets all the conditions joins the
+table before it by mistake. Its header row then becomes a data row.
 
 The cleaning rule for a cut table stays on every route. It joins the tables of
 the other routes and the parts that the engine keeps apart.
@@ -367,6 +386,13 @@ more, or 11 letters or more, so a running head without spaces between the
 words also counts. The engine also joins the lines of one paragraph without a
 space where Han characters, kana, or fullwidth punctuation meet at the end of
 a line. Hangul, Latin, and fullwidth letters and digits keep the space.
+
+On the `raw2md-engine` route, a footnote at the bottom of its column goes to
+the end of the page, after the text of the other columns. A footnote with other
+content below it in the same column stays in its place. For example, a note
+`Prices without tax.` above a table stays above the table. Another footnote, a
+running head, a footer, a hidden block, or a text without a letter, such as a
+page number, does not count as content.
 
 On the `raw2md-engine` route, a soft hyphen between two letters stands for a
 hyphen at a line end that the engine does not judge. Cleaning decides each
