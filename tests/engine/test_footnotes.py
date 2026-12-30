@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from ._helpers import Loader
 
 _PAGE = (0.0, 0.0, 600.0, 800.0)
@@ -17,10 +19,10 @@ Box = tuple[float, float, float, float]
 class _Page:
     """Builds one invented page, block by block in reading order."""
 
-    def __init__(self, engine: Loader) -> None:
+    def __init__(self, engine: Loader, page_id: int = 0) -> None:
         self.engine = engine
         page_class = engine("marker.schema.groups.page").PageGroup
-        self.page = page_class(polygon=self.box(_PAGE), page_id=0, structure=[])
+        self.page = page_class(polygon=self.box(_PAGE), page_id=page_id, structure=[])
         self.names: dict[Any, str] = {}
 
     def box(self, box: Box) -> Any:
@@ -29,14 +31,18 @@ class _Page:
     def child(self, path: str, class_name: str, box: Box, **fields: Any) -> Any:
         block_class = getattr(self.engine(path), class_name)
         return self.page.add_full_block(
-            block_class(polygon=self.box(box), page_id=0, **fields)
+            block_class(polygon=self.box(box), page_id=self.page.page_id, **fields)
         )
 
     def add(self, name: str, kind: str, box: Box, text: str = "") -> Any:
         block_type = self.engine("marker.schema").BlockTypes[kind]
         block_class = self.engine("marker.schema.registry").get_block_class(block_type)
         block = self.page.add_full_block(
-            block_class(polygon=self.box(box), page_id=0, block_type=block_type)
+            block_class(
+                polygon=self.box(box),
+                page_id=self.page.page_id,
+                block_type=block_type,
+            )
         )
         self.page.add_structure(block)
         self.names[block.id] = name
@@ -146,3 +152,55 @@ def test_page_number_read_as_text_does_not_count(engine: Loader) -> None:
     page.add("number", "Text", (280, 760, 320, 780), "17")
 
     assert page.order() == ["number", "note"]
+
+
+@pytest.mark.parametrize("hidden", [True, False], ids=["hidden-logo", "logo"])
+def test_group_under_a_note_counts_only_with_content(
+    engine: Loader, hidden: bool
+) -> None:
+    page = _Page(engine)
+    page.add("left", "Text", (50, 50, 290, 600), "The valve opens.")
+    page.add("note", "Footnote", (50, 620, 290, 640), "1 At rest.")
+    page.add("right", "Text", (310, 50, 550, 600), "The pump stops.")
+    group = page.add("group", "PictureGroup", (50, 660, 290, 780))
+    logo = page.add("logo", "Picture", (50, 660, 290, 720))
+    logo.ignore_for_output = hidden
+    mark = page.add("mark", "Footnote", (50, 730, 290, 780), "2 Under load.")
+    for member in (logo, mark):
+        page.page.structure.remove(member.id)
+    group.structure = [logo.id, mark.id]
+    moved = ["left", "right", "note", "group"]
+
+    assert page.order() == (moved if hidden else ["left", "note", "right", "group"])
+
+
+def test_block_that_moved_from_the_next_page_does_not_count(engine: Loader) -> None:
+    page = _Page(engine)
+    page.add("note", "Footnote", (50, 700, 550, 720), "1 At rest.")
+    other = _Page(engine, page_id=1)
+    for name in ("first", "second", "third", "moved"):
+        moved = other.add(name, "Text", (50, 730, 550, 750), "The pump stops.")
+    page.page.add_structure(moved)
+    page.names[moved.id] = "moved"
+    document = engine("marker.schema.document").Document(
+        filepath="invented.pdf", pages=[page.page, other.page]
+    )
+
+    engine("marker.processors.footnote").FootnoteProcessor()(document)
+
+    assert [page.names[i] for i in page.page.structure] == ["moved", "note"]
+
+
+def test_group_of_notes_at_the_foot_keeps_the_order_of_notes(engine: Loader) -> None:
+    page = _Page(engine)
+    page.add("first", "Footnote", (50, 620, 550, 640), "1 At rest.")
+    group = page.add("group", "PictureGroup", (50, 660, 550, 780))
+    logo = page.add("logo", "Picture", (50, 660, 550, 720))
+    logo.ignore_for_output = True
+    mark = page.add("mark", "Footnote", (50, 730, 550, 780), "2 Under load.")
+    for member in (logo, mark):
+        page.page.structure.remove(member.id)
+    group.structure = [logo.id, mark.id]
+    page.add("text", "Text", (50, 50, 550, 600), "The valve opens.")
+
+    assert page.order() == ["text", "first", "group"]

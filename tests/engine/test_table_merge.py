@@ -712,3 +712,50 @@ def test_words_of_a_cell(engine: Loader, text: str, count: int) -> None:
     processor = engine("marker.processors.table_merge").TableMergeProcessor
 
     assert processor.word_count(text) == count
+
+
+def test_flagged_words_in_a_column_of_numbers_stay_a_header(engine: Loader) -> None:
+    first = _table(
+        [
+            ["Term", "Meaning", "Score"],
+            ["Inlet", "The side of the supply", "4"],
+            ["Outlet", "The side of the user", "7"],
+        ]
+    )
+    second = _table(
+        [
+            ["Kit", "What the kit holds inside it", "Region"],
+            ["Seal", "Two seals and a ring", "North"],
+        ]
+    )
+
+    assert _tables(engine, [[first], [second]]) == [first.rows, second.rows]
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("4XA 100-2", True),
+        ("DIN 974", True),
+        ("DIN rail", False),
+        ("Sizes " + "120000 " * 40 + "mm", False),
+    ],
+    ids=["order-number", "standard", "words", "long-list"],
+)
+def test_code_of_a_cell(engine: Loader, text: str, code: bool) -> None:
+    processor = engine("marker.processors.table_merge").TableMergeProcessor
+
+    assert processor.is_code(text) is code
+
+
+def test_flagged_range_in_a_column_of_numbers_is_data(engine: Loader) -> None:
+    first = _table(
+        [
+            ["Term", "Meaning", "Score"],
+            ["Inlet", "The side of the supply", "4"],
+            ["Outlet", "The side of the user", "7"],
+        ]
+    )
+    rows = [["Seal", "Two seals and a ring", "4-7"]]
+
+    assert _tables(engine, [[first], [_table(rows)]]) == [first.rows + rows]

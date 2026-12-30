@@ -810,3 +810,18 @@ def test_caseless_running_line_between_the_halves_is_no_half(
 
     assert paragraphs[0] == _PUMP_FIRST + _PUMP_SECOND
     assert paragraphs[1:] == [running] * 3
+
+
+def test_note_left_in_place_does_not_join_two_paragraphs(engine: Loader) -> None:
+    pages = _Pages(engine, 1)
+    pages.text(0, [("Setup and calibration", (50, 100, 250, 118))])
+    note = pages.text(0, [("Sizes in bold.", (50, 140, 300, 158))], kind="Footnote")
+    pages.text(0, [("pH is measured at room temperature.", (50, 200, 500, 218))])
+    document = pages.document()
+
+    engine("marker.processors.footnote").FootnoteProcessor()(document)
+    engine("marker.processors.text").TextProcessor({})(document)
+
+    blocks = [document.get_block(i) for i in document.pages[0].structure]
+    assert blocks[1].id == note.id
+    assert not blocks[0].has_continuation

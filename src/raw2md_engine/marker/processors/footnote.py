@@ -1,6 +1,7 @@
 import re
 
 from raw2md_engine.marker.processors import BaseProcessor
+from raw2md_engine.marker.processors.table_merge import GROUP_TYPES
 from raw2md_engine.marker.schema import BlockTypes
 from raw2md_engine.marker.schema.blocks import Block
 from raw2md_engine.marker.schema.document import Document
@@ -25,11 +26,14 @@ class FootnoteProcessor(BaseProcessor):
             self.assign_superscripts(page, document)
 
     def push_footnotes_to_bottom(self, page: PageGroup, document: Document):
-        blocks = [page.get_block(block_id) for block_id in page.structure or []]
-        content = [b for b in blocks if self.is_content(document, b)]
-        footnotes = [
-            b for b in blocks if b.block_type in self.block_types and not b.removed
+        # A join can put a block of another page into this structure
+        blocks = [
+            page.get_block(block_id)
+            for block_id in page.structure or []
+            if block_id.page_id == page.page_id
         ]
+        content = [b for b in blocks if self.is_content(document, b)]
+        footnotes = [b for b in blocks if self.is_note(document, b)]
 
         # A note with content under it in its column is no foot of the column
         for note in footnotes:
@@ -42,10 +46,30 @@ class FootnoteProcessor(BaseProcessor):
             return False
         if block.block_type in self.block_types:
             return False
+        if block.block_type in GROUP_TYPES:
+            return any(
+                self.is_content(document, child)
+                for child in block.structure_blocks(document)
+            )
         # A text block without a letter is a page number or a stray mark
         if block.block_type in self.text_types:
             return any(char.isalpha() for char in block.raw_text(document))
         return True
+
+    def is_note(self, document: Document, block: Block) -> bool:
+        """A footnote, or a group that shows no content besides footnotes."""
+        if block.removed:
+            return False
+        if block.block_type in self.block_types:
+            return True
+        return (
+            block.block_type in GROUP_TYPES
+            and not self.is_content(document, block)
+            and any(
+                child.block_type in self.block_types
+                for child in block.structure_blocks(document)
+            )
+        )
 
     def has_content_below(
         self, page: PageGroup, note: Block, content: list[Block]

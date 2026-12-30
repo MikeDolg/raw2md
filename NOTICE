@@ -693,10 +693,14 @@ of the repository holds each change with its diff.
   `marker/schema/blocks/toc.py`.
 - The footnote processor moves a footnote to the foot of its page only when
   no content stands under it in its column. Another footnote, a hidden block,
-  and a text block without a letter are no content. It runs after the
+  a text block without a letter, and a group of these alone are no content.
+  A group that shows only footnotes moves as a footnote. It runs after the
   processors that hide running headers, repeated pictures, and line numbers
   (2026-12-30). Changed files, under src/raw2md_engine/marker/:
   `processors/footnote.py` and `converters/pdf.py`.
+- A footnote between two text blocks of one column is no sign that they are
+  the halves of one paragraph (2026-12-30). Changed file, under
+  src/raw2md_engine/: `marker/processors/text.py`.
 - The table merge processor joins the parts of a table over a page break
   past the footnotes that close the first page, those of the table group
   included. The footnotes stay after the joined table (2026-12-30). Changed
@@ -705,9 +709,10 @@ of the repository holds each change with its diff.
   flags as a header as a data row, at a page break. The column counts are
   equal, and no column edge moves by more than 0.02 of the page width. No
   cell repeats a header cell of the first part, and no words stand over a
-  column of numbers or codes. One cell holds five words or more, and so does
-  the median data cell of its column in the first part (2026-12-30). Changed
-  file, under src/raw2md_engine/: `marker/processors/table_merge.py`.
+  column of numbers or codes, or in a column of numbers of the first part.
+  One cell holds five words or more, and so does the median data cell of its
+  column in the first part (2026-12-30). Changed file, under
+  src/raw2md_engine/: `marker/processors/table_merge.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

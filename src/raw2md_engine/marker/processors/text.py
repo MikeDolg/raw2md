@@ -164,8 +164,11 @@ class TextProcessor(BaseProcessor):
         return end is not None and not _WORD.search(text[end:])
 
     def renders(self, block: Block) -> bool:
-        return block.block_type in self.stepped_block_types and not (
-            block.ignore_for_output
+        # A note left inside a column separates no halves of a paragraph
+        return (
+            block.block_type in self.stepped_block_types
+            and block.block_type != BlockTypes.Footnote
+            and not block.ignore_for_output
         )
 
     def continues(

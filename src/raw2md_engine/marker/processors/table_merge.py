@@ -28,7 +28,7 @@ Row = list[TableCell]
 MAJORITY_MIN_VALUES = 3
 
 # An order number or a type code: `4XA 100-2`, `DIN 974`.
-CODE_RE = re.compile(r"(?=.*\d)\S{2,}(?: \S*\d\S*)*")
+CODE_RE = re.compile(r"(?=.*\d)\S{2,}(?: [^\s\d]*\d\S*)*")
 # A formula, an inline tag and a soft hyphen are no words and split none.
 MARKUP_RE = re.compile(r"<math.*?</math>|</?[a-z]+>|\u00ad")
 IDEOGRAPH_RE = re.compile(r"[\u3400-\u9fff]")
@@ -68,7 +68,8 @@ class TableMergeProcessor(BaseProcessor):
     At a page break, a flagged first row of words also reads as data when the
     column counts are equal, each column edge keeps its place on the page, no
     cell repeats a header cell of the first part, no words stand over a column
-    of numbers or codes, and one cell is a phrase in a column of phrases.
+    of numbers or codes or in a column of numbers of the first part, and one
+    cell is a phrase in a column of phrases.
     """
 
     block_types = (BlockTypes.Table,)
@@ -553,8 +554,8 @@ class TableMergeProcessor(BaseProcessor):
     ) -> bool:
         """Whether the first row of the part is one more row of phrases.
 
-        A cell that repeats a header cell, or words over numbers or codes,
-        mark a header of its own.
+        A cell that repeats a header cell, words over numbers or codes, or
+        words in a column of numbers mark a header of its own.
         """
         first = self.texts_by_column(part_rows[:1])
         below = self.texts_by_column(part_rows[1:])
@@ -576,6 +577,16 @@ class TableMergeProcessor(BaseProcessor):
                 and sum(codes) >= self.number_share * len(codes)
             ):
                 return False
+        if any(
+            cell.colspan == 1
+            and (text := self.cell_text(cell))
+            and not is_number_value(text, placeholder=True)
+            # A range such as `4-7` is no header word
+            and not any(char.isdigit() for char in text)
+            and self.holds_numbers(data.get(cell.col_id, []))
+            for cell in part_rows[0]
+        ):
+            return False
         return any(
             cell.colspan == 1
             and self.word_count(self.cell_text(cell)) >= self.phrase_words
