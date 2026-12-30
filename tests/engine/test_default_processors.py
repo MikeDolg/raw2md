@@ -24,6 +24,17 @@ def test_converter_does_not_name_a_removed_processor(name: str) -> None:
     assert name not in source
 
 
+def test_footnotes_move_after_the_furniture_is_hidden() -> None:
+    source = (_MARKER / "converters" / "pdf.py").read_text(encoding="utf-8")
+    listed = source[source.index("default_processors") :]
+    for name in (
+        "IgnoreTextProcessor,",
+        "ImageFurnitureProcessor,",
+        "LineNumbersProcessor,",
+    ):
+        assert listed.index(name) < listed.index("FootnoteProcessor,")
+
+
 def test_contents_blocks_are_read_before_the_tables() -> None:
     source = (_MARKER / "converters" / "pdf.py").read_text(encoding="utf-8")
     listed = source[source.index("default_processors") :]
