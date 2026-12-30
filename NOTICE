@@ -701,6 +701,13 @@ of the repository holds each change with its diff.
   past the footnotes that close the first page, those of the table group
   included. The footnotes stay after the joined table (2026-12-30). Changed
   file, under src/raw2md_engine/: `marker/processors/table_merge.py`.
+- The table merge processor reads a first row of words that the table model
+  flags as a header as a data row, at a page break. The column counts are
+  equal, and no column edge moves by more than 0.02 of the page width. No
+  cell repeats a header cell of the first part, and no words stand over a
+  column of numbers or codes. One cell holds five words or more, and so does
+  the median data cell of its column in the first part (2026-12-30). Changed
+  file, under src/raw2md_engine/: `marker/processors/table_merge.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

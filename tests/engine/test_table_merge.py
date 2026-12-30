@@ -615,3 +615,100 @@ def test_text_under_a_footnote_keeps_the_parts_apart(engine: Loader) -> None:
     second = _table(_DEPTH, header=False)
 
     assert _tables(engine, [first, [second]]) == [_DATA, _DEPTH]
+
+
+_TERMS = [
+    ["Term", "Meaning"],
+    ["Inlet", "The side of the supply"],
+    ["Outlet", "The side of the user"],
+]
+_MORE_TERMS = [
+    ["Valve", "A part that stops flow"],
+    ["Pump", "A machine that moves water"],
+]
+
+
+@pytest.mark.parametrize("header", [True, False], ids=["header", "no-header"])
+def test_flagged_row_of_phrases_at_the_same_edges_is_data(
+    engine: Loader, header: bool
+) -> None:
+    pages = [[_table(_TERMS, header=header)], [_table(_MORE_TERMS)]]
+    document = _document(engine, pages)
+    engine("marker.processors.table_merge").TableMergeProcessor({})(document)
+    blocks = document.contained_blocks([engine("marker.schema").BlockTypes.Table])
+
+    assert _tables(engine, pages) == [_TERMS + _MORE_TERMS]
+    assert [
+        cell.row_id for cell in blocks[0].contained_blocks(document) if cell.header_row
+    ] == [0, 0] * header
+
+
+def test_flagged_rows_of_phrases_join_as_a_chain(engine: Loader) -> None:
+    third = [["Filter", "A part that holds dirt back"]]
+    # Each page stands a little to the right of the page before.
+    pages = [
+        [_table(rows, edges=[50.0 + shift, 200.0 + shift, 550.0 + shift])]
+        for rows, shift in [(_TERMS, 0.0), (_MORE_TERMS, 10.0), (third, 20.0)]
+    ]
+
+    assert _tables(engine, pages) == [_TERMS + _MORE_TERMS + third]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["Tool", "Purpose"], ["Drill", "It makes a hole in metal"]],
+        [["Tool", "Purpose of the tool"], ["Drill", "It makes a hole in metal"]],
+        [["Term", "The meaning of the same word"], ["Valve", "It stops the flow"]],
+        [["Kit", "What the kit holds inside it"], ["AB-100", "Two seals and a ring"]],
+        [["Kit", "Mass of the kit in grams"], ["Small", "120"], ["Large", "340"]],
+    ],
+    ids=["words", "four-words", "changed-cell", "over-codes", "over-numbers"],
+)
+def test_new_table_of_words_at_the_same_edges_stays_apart(
+    engine: Loader, rows: Rows
+) -> None:
+    assert _tables(engine, [[_table(_TERMS)], [_table(rows)]]) == [_TERMS, rows]
+
+
+@pytest.mark.parametrize(
+    ("shift", "joined"), [(12.0, True), (13.0, False)], ids=["within", "past"]
+)
+def test_flagged_row_of_phrases_needs_the_edges_of_the_page_before(
+    engine: Loader, shift: float, joined: bool
+) -> None:
+    first = _table(_TERMS, edges=[50.0, 200.0, 550.0])
+    second = _table(_MORE_TERMS, edges=[50.0, 200.0 + shift, 550.0])
+    tables = [_TERMS + _MORE_TERMS] if joined else [_TERMS, _MORE_TERMS]
+
+    assert _tables(engine, [[first], [second]]) == tables
+
+
+def test_flagged_row_of_phrases_with_a_column_less_stays_apart(engine: Loader) -> None:
+    first = _table([[name, "", text] for name, text in _TERMS])
+    second = _table(_MORE_TERMS, columns=[0, 2])
+
+    assert _tables(engine, [[first], [second]]) == [first.rows, _MORE_TERMS]
+
+
+def test_flagged_row_of_phrases_at_a_column_break_stays_apart(engine: Loader) -> None:
+    first = _table(_TERMS, edges=_LEFT)
+    second = _table(_MORE_TERMS, edges=_RIGHT_COLUMN)
+
+    assert _tables(engine, [[first, second]]) == [_TERMS, _MORE_TERMS]
+
+
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        ("The side of the supply", 5),
+        ("<math>a + b</math> of 2 <b>parts</b>", 2),
+        ("a con\u00adtainer", 2),
+        ("\u4e00\u4e8c\u4e09\u56db", 2),
+    ],
+    ids=["words", "formula-and-tag", "soft-hyphen", "ideographs"],
+)
+def test_words_of_a_cell(engine: Loader, text: str, count: int) -> None:
+    processor = engine("marker.processors.table_merge").TableMergeProcessor
+
+    assert processor.word_count(text) == count

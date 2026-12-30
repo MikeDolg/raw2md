@@ -1,4 +1,7 @@
 import math
+import re
+from collections.abc import Iterable
+from statistics import median
 from typing import Annotated
 
 from raw2md.mdtext.tables import is_number_value
@@ -23,6 +26,13 @@ Row = list[TableCell]
 
 # The fewest values of a column that holds numbers among other values.
 MAJORITY_MIN_VALUES = 3
+
+# An order number or a type code: `4XA 100-2`, `DIN 974`.
+CODE_RE = re.compile(r"(?=.*\d)\S{2,}(?: \S*\d\S*)*")
+# A formula, an inline tag and a soft hyphen are no words and split none.
+MARKUP_RE = re.compile(r"<math.*?</math>|</?[a-z]+>|\u00ad")
+IDEOGRAPH_RE = re.compile(r"[\u3400-\u9fff]")
+WORD_RE = re.compile(r"[^\W\d_\u3400-\u9fff]+")
 
 
 class TableMergeProcessor(BaseProcessor):
@@ -55,6 +65,10 @@ class TableMergeProcessor(BaseProcessor):
     values are numbers, and a cell over several columns takes any form. A
     row that fills only the first column, a label, reads as data when the
     first later row that fills another column reads as data.
+    At a page break, a flagged first row of words also reads as data when the
+    column counts are equal, each column edge keeps its place on the page, no
+    cell repeats a header cell of the first part, no words stand over a column
+    of numbers or codes, and one cell is a phrase in a column of phrases.
     """
 
     block_types = (BlockTypes.Table,)
@@ -66,6 +80,14 @@ class TableMergeProcessor(BaseProcessor):
         float,
         "The share of numbers in a column of three values or more that holds numbers.",
     ] = 0.8
+    edge_tolerance: Annotated[
+        float,
+        "The share of the page width that a column edge may move over a page break.",
+    ] = 0.02
+    phrase_words: Annotated[
+        int,
+        "The fewest words of a phrase; two ideographs count as one word.",
+    ] = 5
 
     def __init__(self, config=None):
         super().__init__(config)
@@ -215,6 +237,14 @@ class TableMergeProcessor(BaseProcessor):
             if flagged and not repeated
             else 0
         )
+        if (
+            flagged
+            and not (repeated or as_data or column_cut)
+            and head_width == part_width
+            and self.edges_agree(document, head_cells, part_cells, head_width)
+            and self.continues_phrases(head_rows, head_data, part_rows)
+        ):
+            as_data = 1
         # A header row that did not repeat belongs to a table of its own.
         # A cell that spans over the cut cannot move with the rows after it.
         first_kept = first_row[0].row_id
@@ -493,6 +523,87 @@ class TableMergeProcessor(BaseProcessor):
                     return None
                 typed = True
         return typed
+
+    def edges_agree(
+        self,
+        document: Document,
+        head: list[TableCell],
+        part: list[TableCell],
+        width: int,
+    ) -> bool:
+        """Each column edge of `part` stands where the page before has it."""
+        page_id = max(cell.page_id for cell in head)
+        head_spans = self.column_spans(
+            [cell for cell in head if cell.page_id == page_id], width
+        )
+        part_spans = self.column_spans(part, width)
+        if head_spans is None or part_spans is None:
+            return False
+        limit = document.get_page(page_id).polygon.width * self.edge_tolerance
+        return all(
+            abs(head_edge - part_edge) <= limit
+            for col in range(width)
+            for head_edge, part_edge in zip(
+                head_spans[col], part_spans[col], strict=True
+            )
+        )
+
+    def continues_phrases(
+        self, head_rows: list[Row], head_data: list[Row], part_rows: list[Row]
+    ) -> bool:
+        """Whether the first row of the part is one more row of phrases.
+
+        A cell that repeats a header cell, or words over numbers or codes,
+        mark a header of its own.
+        """
+        first = self.texts_by_column(part_rows[:1])
+        below = self.texts_by_column(part_rows[1:])
+        data = self.texts_by_column(
+            [cell for cell in row if cell.colspan == 1] for row in head_data
+        )
+        headers = self.texts_by_column(
+            row
+            for index, row in enumerate(head_rows)
+            if not index or any(cell.header_row for cell in row)
+        )
+        for col, texts in first.items():
+            if set(texts) & set(headers.get(col, [])):
+                return False
+            codes = [self.is_code(value) for value in below.get(col, [])]
+            if (
+                codes
+                and not all(self.is_code(text) for text in texts)
+                and sum(codes) >= self.number_share * len(codes)
+            ):
+                return False
+        return any(
+            cell.colspan == 1
+            and self.word_count(self.cell_text(cell)) >= self.phrase_words
+            and cell.col_id in data
+            and median(map(self.word_count, data[cell.col_id])) >= self.phrase_words
+            for cell in part_rows[0]
+        )
+
+    def texts_by_column(self, rows: Iterable[Row]) -> dict[int, list[str]]:
+        """The filled cells of the rows by their first column."""
+        texts: dict[int, list[str]] = {}
+        for row in rows:
+            for cell in row:
+                if text := self.cell_text(cell):
+                    texts.setdefault(cell.col_id, []).append(text)
+        return texts
+
+    @staticmethod
+    def is_code(text: str) -> bool:
+        return "<math" not in text and (
+            is_number_value(text, placeholder=True)
+            or CODE_RE.fullmatch(text) is not None
+        )
+
+    @staticmethod
+    def word_count(text: str) -> int:
+        text = MARKUP_RE.sub("", text)
+        return len(WORD_RE.findall(text)) + len(IDEOGRAPH_RE.findall(text)) // 2
 
     def holds_numbers(self, values: list[str]) -> bool:
         """A column of placeholders alone holds no numbers."""
