@@ -136,6 +136,16 @@ def _process_span(span, page_width, page_height, keep_chars):
             del char["frame"]
 
 
+def _is_sideways(spans, page_rotation: int) -> bool:
+    """Whether the shown page turns the font frames of a line on their side.
+
+    Only a glyph at the angle 0 gets the frame of its font. A blank span has no
+    direction of its own.
+    """
+    angle = next((s["rotation"] for s in spans if s["text"].strip()), 0)
+    return angle == 0 and page_rotation in (90, 270)
+
+
 def dictionary_output(
     pdf_path,
     sort=False,
@@ -172,6 +182,7 @@ def dictionary_output(
                     if k not in ["spans", "bbox"]:
                         del line[k]
                 line["bbox"] = line["bbox"].bbox
+                line["sideways"] = _is_sideways(line["spans"], page["rotation"])
                 line["frame"] = reduce(
                     Bbox.merge,
                     (c["frame"] for span in line["spans"] for c in span["chars"]),

@@ -729,8 +729,11 @@ of the repository holds each change with its diff.
 - The line builder trims the frame of each line of the text layer by 0.13 of
   its height at the top and at the bottom before it looks for overlaps. The
   frame is taller than the letters, so close lines of a sound page met and
-  sent the page to OCR (2026-12-31). Changed file, under src/raw2md_engine/:
-  `marker/builders/line.py`.
+  sent the page to OCR. A line with font frames that the shown page turns
+  on their side loses that share of its width too (2026-12-31). Changed
+  files, under src/raw2md_engine/: `marker/builders/line.py`,
+  `marker/providers/__init__.py`, `marker/providers/pdf.py`, and
+  `pdftext/extraction.py`.
 - A page goes to OCR when its text layer holds a symbol as a code below
   U+0020, because the text cleanup drops the code. A code beside two letters
   of its font is a ligature and does not count, and neither does a code in
@@ -752,6 +755,11 @@ of the repository holds each change with its diff.
   reaches past its start, and an index whose height is exactly at the threshold
   is marked (2026-12-31). Changed file, under src/raw2md_engine/:
   `pdftext/pdf/pages.py`.
+
+- The check that drops an old OCR layer under a large image reads the images
+  of the page and of its direct forms only. The walk of pypdfium2 5 goes
+  deeper, where the bounds of an image are not page coordinates (2026-12-31).
+  Changed file, under src/raw2md_engine/: `marker/providers/pdf.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

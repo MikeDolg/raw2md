@@ -21,6 +21,8 @@ class ProviderOutput(BaseModel):
     # The union of the character boxes of PDFium. The line polygon is one font
     # size tall, so it does not show how far a tall font reaches.
     frame: PolygonBox | None = None
+    # The shown page turns the font frames of the line on their side.
+    sideways: bool = False
 
     @property
     def raw_text(self):

@@ -304,6 +304,7 @@ class PdfProvider(BaseProvider):
                             frame=PolygonBox.from_bbox(
                                 line["frame"], ensure_nonzero_area=True
                             ),
+                            sideways=line["sideways"],
                         )
                     )
             if self.check_line_spans(lines):
@@ -393,8 +394,11 @@ class PdfProvider(BaseProvider):
                 return False
 
             # if we see very large images covering most of the page, we can skip this page
+            # The bounds of an image inside a form are in the form's own
+            # coordinates, so a small image deep in forms can look page-wide.
             for img_obj in filter(
-                lambda obj: obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE, page_objs
+                lambda obj: obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE and obj.level < 2,
+                page_objs,
             ):
                 img_bbox = PolygonBox.from_bbox(img_obj.get_bounds())
                 if page_bbox.intersection_pct(img_bbox) >= self.image_threshold:

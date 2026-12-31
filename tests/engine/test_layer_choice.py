@@ -367,6 +367,19 @@ def test_frames_of_the_font_judge_the_overlap(engine: Loader) -> None:
     assert document.methods() == ["surya"]
 
 
+@pytest.mark.parametrize(("step", "method"), [(14.0, "pdftext"), (12.0, "surya")])
+def test_sideways_lines_may_touch_by_the_sides_of_their_frames(
+    engine: Loader, step: float, method: str
+) -> None:
+    boxes = [(40.0 + step * i, 100.0, 58.0 + step * i, 500.0) for i in range(3)]
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 3, boxes=boxes)
+    for line in document.page_lines[0]:
+        line.sideways = True
+
+    assert document.methods() == [method]
+
+
 @pytest.mark.parametrize(
     ("block", "method"),
     [

@@ -20,8 +20,8 @@ REPLACEMENTS = {
 }
 
 # A code below U+0020 in place of a symbol. The tab, the line breaks, and the
-# line-end hyphen U+0002 are text. Beside two letters of its own font the code
-# stands for a ligature.
+# line-end hyphen U+0002 are text. A math font gives a symbol the form feed
+# code too. Beside two letters of its own font a code stands for a ligature.
 LOST_SYMBOL = re.compile(
     r"(?<![^\W\d_]{2})[\x00\x01\x03-\x08\x0b\x0c\x0e-\x1f](?![^\W\d_]{2})"
 )
