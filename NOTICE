@@ -755,7 +755,6 @@ of the repository holds each change with its diff.
   reaches past its start, and an index whose height is exactly at the threshold
   is marked (2026-12-31). Changed file, under src/raw2md_engine/:
   `pdftext/pdf/pages.py`.
-
 - The check that drops an old OCR layer under a large image reads the images
   of the page and of its direct forms only. The walk of pypdfium2 5 goes
   deeper, where the bounds of an image are not page coordinates (2026-12-31).

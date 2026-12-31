@@ -59,7 +59,7 @@ The first step, the conversion itself, runs on one of these engines:
 - Gemini, Codex, or a model on OpenRouter for OCR of PDF and DjVu files, with the figures cut out of the page (the `-e` flag)
 - DjVuLibre to turn a DjVu file into a PDF before recognition
 
-A PDF page with a sound text layer keeps the text of that layer. The engine recognizes a page without a text layer, a page where a font of the layer gives wrong characters, and a scan whose text layer has too many errors. On a page that keeps its layer, the engine still reads the display formulas and the parts that the layer leaves out or gets wrong: text drawn or pasted as an image, symbols with wrong characters, and the formulas of a scan. The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#text-layer-of-a-pdf) describes the checks.
+A PDF page with a sound text layer keeps the text of that layer. The engine recognizes a page without a text layer, a page where a font of the layer gives wrong characters, a page whose layer lost its symbols, and a scan whose text layer has too many errors. On a page that keeps its layer, the engine still reads the display formulas and the parts that the layer leaves out or gets wrong: text drawn or pasted as an image, symbols with wrong characters, and the formulas of a scan. The [reference](https://github.com/MikeDolg/raw2md/blob/main/docs/reference.md#text-layer-of-a-pdf) describes the checks.
 
 The cleaning of a file then goes through three stages, and two of them are optional:
 
