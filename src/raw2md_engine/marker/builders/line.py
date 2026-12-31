@@ -18,9 +18,10 @@ from raw2md_engine.marker.builders.layer_fonts import (
     scan_page_lines,
     score_fonts,
     score_lines,
+    unused_boxes,
     usable_lines,
 )
-from raw2md_engine.marker.builders.ocr import reread_token_limit
+from raw2md_engine.marker.builders.ocr import bbox_center_in_blocks, reread_token_limit
 from raw2md_engine.marker.providers import ProviderOutput, ProviderPageLines
 from raw2md_engine.marker.providers.pdf import PdfProvider
 from raw2md_engine.marker.schema import BlockTypes
@@ -187,6 +188,7 @@ class LineBuilder(BaseBuilder):
                     self.check_line_overlaps(
                         document_page, provider_lines
                     ),  # Ensure provider lines don't overflow the page or intersect
+                    self.check_symbols(document_page, provider),
                 ]
             )
             if self.disable_ocr:
@@ -419,6 +421,14 @@ class LineBuilder(BaseBuilder):
                 return False
 
         return True
+
+    def check_symbols(self, document_page: PageGroup, provider: PdfProvider) -> bool:
+        """Whether the output would lose no symbol that the layer has as a code."""
+        unused = unused_boxes(document_page)
+        return all(
+            bbox_center_in_blocks(box, unused)
+            for box in provider.lost_symbols.get(document_page.page_id, [])
+        )
 
     def check_layout_coverage(
         self,

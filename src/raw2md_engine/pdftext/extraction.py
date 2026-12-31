@@ -11,6 +11,7 @@ from raw2md_engine.pdftext.pdf.links import add_links
 from raw2md_engine.pdftext.pdf.pages import get_pages
 from raw2md_engine.pdftext.postprocessing import (
     handle_hyphens,
+    lost_symbol_boxes,
     merge_text,
     postprocess_text,
     sort_blocks,
@@ -159,6 +160,7 @@ def dictionary_output(
 
     for page in pages:
         page_width, page_height = page["width"], page["height"]
+        page["lost_symbols"] = []
         for block in page["blocks"]:
             for k in list(block.keys()):
                 if k not in ["lines", "bbox"]:
@@ -170,6 +172,7 @@ def dictionary_output(
                         del line[k]
                 line["bbox"] = line["bbox"].bbox
                 for span in line["spans"]:
+                    page["lost_symbols"] += lost_symbol_boxes(span["chars"])
                     _process_span(span, page_width, page_height, keep_chars)
 
         if sort:

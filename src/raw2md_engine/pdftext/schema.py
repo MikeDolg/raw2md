@@ -174,6 +174,7 @@ class Page(TypedDict):
     height: int
     blocks: list[Block]
     rotation: int
+    lost_symbols: list[list[float]]
 
 
 class TableCell(TypedDict):

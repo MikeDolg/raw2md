@@ -1,8 +1,9 @@
 # Modified by the raw2md authors. See NOTICE.
+import re
 import unicodedata
 
 from raw2md_engine.pdftext.pdf.utils import LINE_BREAKS, SPACES, TABS, WHITESPACE_CHARS
-from raw2md_engine.pdftext.schema import Page
+from raw2md_engine.pdftext.schema import Chars, Page
 
 LIGATURES = {
     "ﬀ": "ff",
@@ -17,6 +18,19 @@ HYPHEN_CHAR = "\x02"
 REPLACEMENTS = {
     "\r\n": "\n",
 }
+
+# A code below U+0020 in place of a symbol. The tab, the line breaks, and the
+# line-end hyphen U+0002 are text. Beside two letters of its own font the code
+# stands for a ligature.
+LOST_SYMBOL = re.compile(
+    r"(?<![^\W\d_]{2})[\x00\x01\x03-\x08\x0b\x0c\x0e-\x1f](?![^\W\d_]{2})"
+)
+
+
+def lost_symbol_boxes(chars: Chars) -> list[list[float]]:
+    """The boxes of the symbols of a span that the text cleanup drops."""
+    text = "".join(char["char"] for char in chars)
+    return [chars[match.start()]["bbox"].bbox for match in LOST_SYMBOL.finditer(text)]
 
 
 def postprocess_text(text: str) -> str:

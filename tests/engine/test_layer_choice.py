@@ -68,6 +68,7 @@ class _Document:
         self.pages: list[Any] = []
         self.page_lines: dict[int, list[Any]] = {}
         self.scan_pages: set[int] = set()
+        self.lost_symbols: dict[int, list[list[float]]] = {}
         self.reader = _Reader()
         self.detector = _Detector()
 
@@ -151,6 +152,7 @@ class _Document:
         provider = SimpleNamespace(
             page_lines=self.page_lines,
             scan_pages=self.scan_pages,
+            lost_symbols=self.lost_symbols,
             get_page_bbox=lambda page_id: self.pages[page_id].polygon,
         )
         document = self.engine("marker.schema.document").Document(
@@ -353,6 +355,35 @@ def test_place_of_a_line_decides_the_page(
     document.page(*[(_PRINTED, _SOUND)] * len(frames), boxes=frames)
 
     assert document.methods() == [method]
+
+
+@pytest.mark.parametrize(
+    ("block", "method"),
+    [
+        ("Text", "surya"),
+        ("Table", "surya"),
+        ("Equation", "pdftext"),
+        ("Picture", "pdftext"),
+        ("PageHeader", "pdftext"),
+    ],
+)
+def test_page_whose_output_loses_a_symbol_goes_to_ocr(
+    engine: Loader, block: str, method: str
+) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND), block=block)
+    document.page((_PRINTED, _SOUND))
+    document.lost_symbols = {0: [[200.0, 100.0, 206.0, 118.0]], 1: []}
+
+    assert document.methods() == [method, "pdftext"]
+
+
+def test_lost_symbol_stays_lost_without_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page((_PRINTED, _SOUND))
+    document.lost_symbols = {0: [[200.0, 100.0, 206.0, 118.0]]}
+
+    assert document.methods(disable_ocr=True) == ["pdftext"]
 
 
 def test_disabled_ocr_reads_nothing(engine: Loader) -> None:

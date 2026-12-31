@@ -731,6 +731,14 @@ of the repository holds each change with its diff.
   frame is taller than the letters, so close lines of a sound page met and
   sent the page to OCR (2026-12-31). Changed file, under src/raw2md_engine/:
   `marker/builders/line.py`.
+- A page goes to OCR when its text layer holds a symbol as a code below
+  U+0020, because the text cleanup drops the code. A code beside two letters
+  of its font is a ligature and does not count, and neither does a code in
+  a block whose layer text the output does not take, such as a formula
+  (2026-12-31). Changed files, under src/raw2md_engine/:
+  `pdftext/postprocessing.py`, `pdftext/extraction.py`, `pdftext/schema.py`,
+  `marker/providers/pdf.py`, `marker/builders/layer_fonts.py`, and
+  `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

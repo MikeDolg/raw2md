@@ -93,6 +93,8 @@ class PdfProvider(BaseProvider):
 
         self.filepath = filepath
         self.scan_pages: set[int] = set()
+        # The boxes of the symbols that the layer holds as control codes.
+        self.lost_symbols: dict[int, list[list[float]]] = {}
 
         with self.get_doc() as doc:
             self.page_count = len(doc)
@@ -303,6 +305,7 @@ class PdfProvider(BaseProvider):
                     )
             if self.check_line_spans(lines):
                 page_lines[page_id] = lines
+                self.lost_symbols[page_id] = page["lost_symbols"]
                 if self.is_scan_page(page_id, doc):
                     self.scan_pages.add(page_id)
 

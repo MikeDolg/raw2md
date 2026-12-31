@@ -202,13 +202,18 @@ def mixed_lines(
 
 def fonts_of_output(page: PageGroup, provider_lines: list[ProviderOutput]) -> set[str]:
     """The fonts of the letters that the output takes from the layer of a page."""
-    unused = _boxes_of(page, (BlockTypes.Picture, BlockTypes.Figure, *UNUSED_BLOCKS))
+    unused = unused_boxes(page)
     return {
         font
         for provider_line in provider_lines
         if not bbox_center_in_blocks(provider_line.line.polygon.bbox, unused)
         for font in _letter_fonts(provider_line)
     }
+
+
+def unused_boxes(page: PageGroup) -> list[list[float]]:
+    """The boxes of the blocks whose layer text the output does not take."""
+    return _boxes_of(page, (BlockTypes.Picture, BlockTypes.Figure, *UNUSED_BLOCKS))
 
 
 def _boxes_of(
