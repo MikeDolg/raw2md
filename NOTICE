@@ -748,6 +748,10 @@ of the repository holds each change with its diff.
   `pdftext/pdf/chars.py`, `pdftext/extraction.py`, `pdftext/schema.py`,
   `marker/providers/__init__.py`, `marker/providers/pdf.py`, and
   `marker/builders/line.py`.
+- A superscript starts its own span also when the frame of the glyph before it
+  reaches past its start, and an index whose height is exactly at the threshold
+  is marked (2026-12-31). Changed file, under src/raw2md_engine/:
+  `pdftext/pdf/pages.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

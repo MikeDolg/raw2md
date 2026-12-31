@@ -23,6 +23,10 @@ def is_math_symbol(char):
 def assign_scripts(
     lines: Lines, height_threshold: float = 0.8, line_distance_threshold: float = 0.1
 ):
+    # An index is often exactly at the threshold, such as 7 pt after a text of
+    # 10 pt. The line of an index is taller than the text, so it needs no margin.
+    neighbor_threshold = height_threshold + 0.001
+
     for line in lines:
         prev_span = None
         if len(line["spans"]) < 2:
@@ -47,11 +51,11 @@ def assign_scripts(
             next_fullheight = (
                 is_last
                 or span_height / max(1, line["spans"][i + 1]["bbox"].height)
-                <= height_threshold
+                <= neighbor_threshold
             )
             prev_fullheight = (
                 is_first
-                or span_height / max(1, prev_span["bbox"].height) <= height_threshold
+                or span_height / max(1, prev_span["bbox"].height) <= neighbor_threshold
             )
 
             # A blank span has a zero-height box on the baseline: every glyph
@@ -115,6 +119,18 @@ def assign_scripts(
             prev_span = span
 
 
+def _right_edge(span: Span) -> float:
+    """The edge that a superscript after the span must start behind.
+
+    The frame of an upright glyph can reach past the start of the next one, so
+    the middle of the frame stands for its edge.
+    """
+    last = span["chars"][-1]
+    if last["rotation"] != 0 or not last["char"].strip():
+        return span["bbox"][2]
+    return (last["bbox"][0] + last["bbox"][2]) / 2
+
+
 def get_spans(
     chars: Chars,
     superscript_height_threshold: float = 0.8,
@@ -172,7 +188,7 @@ def get_spans(
                 char["bbox"][3]
                 < (span["bbox"].height * superscript_height_threshold)
                 + span["bbox"][1],  # char bottom is not full line height
-                char["bbox"][0] > span["bbox"][2],  # char is to the right of the span
+                char["bbox"][0] > _right_edge(span),  # char is to the right of the span
             ]
         ):
             span_break()
