@@ -88,8 +88,14 @@ class LineBuilder(BaseBuilder):
     ] = 0.85
     provider_line_provider_line_min_overlap_pct: Annotated[
         float,
-        "The percentage of a provider line that has to be covered by a detected line",
+        "The shared area of two trimmed provider lines, in square points,",
+        "above which they overlap.",
     ] = 0.1
+    provider_line_trim: Annotated[
+        float,
+        "The share of its height that a provider line loses at the top and at the",
+        "bottom before the overlap check.",
+    ] = 0.13
     excluded_for_coverage: Annotated[
         tuple[BlockTypes],
         "A list of block types to exclude from the layout coverage check.",
@@ -394,7 +400,14 @@ class LineBuilder(BaseBuilder):
             if bbox[3] > page_bbox[3]:
                 return False
 
-        intersection_matrix = matrix_intersection_area(provider_bboxes, provider_bboxes)
+        # The frame of a line is taller than its letters, so sound neighbor lines
+        # touch. An index or a fraction still lies over its lines after the trim.
+        trimmed = [
+            [x0, y0 + trim, x1, y1 - trim]
+            for x0, y0, x1, y1 in provider_bboxes
+            for trim in [self.provider_line_trim * (y1 - y0)]
+        ]
+        intersection_matrix = matrix_intersection_area(trimmed, trimmed)
         for i, line in enumerate(provider_lines):
             intersect_counts = np.sum(
                 intersection_matrix[i]

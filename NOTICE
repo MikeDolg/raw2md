@@ -726,6 +726,11 @@ of the repository holds each change with its diff.
   the page on that axis, so the cells match those of the page without the
   turn (2026-12-31). Changed file, under src/raw2md_engine/:
   `pdftext/tables.py`.
+- The line builder trims the frame of each line of the text layer by 0.13 of
+  its height at the top and at the bottom before it looks for overlaps. The
+  frame is taller than the letters, so close lines of a sound page met and
+  sent the page to OCR (2026-12-31). Changed file, under src/raw2md_engine/:
+  `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

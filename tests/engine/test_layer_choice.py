@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -79,8 +80,17 @@ class _Document:
         block: str = "Text",
         scan: bool = False,
         step: float = 30.0,
+        boxes: Sequence[tuple[float, float, float, float]] | None = None,
     ) -> None:
-        """Add a page; each line gives the layer text and the font of its spans."""
+        """Add a page; each line gives the layer text and the font of its spans.
+
+        The lines stand `step` apart, or at `boxes`.
+        """
+        if boxes is None:
+            boxes = [
+                (40.0, 100.0 + step * index, 400.0, 118.0 + step * index)
+                for index in range(len(lines))
+            ]
         page_id = len(self.pages)
         types = self.engine("marker.schema").BlockTypes
         registry = self.engine("marker.schema.registry")
@@ -121,8 +131,7 @@ class _Document:
                     for layer, font in (line if isinstance(line, list) else [line])
                 ],
             )
-            for index, line in enumerate(lines)
-            for box in [(40.0, 100.0 + step * index, 400.0, 118.0 + step * index)]
+            for line, box in zip(lines, boxes, strict=True)
         ]
         if scan:
             self.scan_pages.add(page_id)
@@ -303,6 +312,47 @@ def test_page_of_lines_over_each_other_goes_to_ocr(engine: Loader) -> None:
     document.page(*[(_PRINTED, _SOUND)] * 4, step=2.0)
 
     assert document.methods() == ["surya"]
+
+
+@pytest.mark.parametrize(("step", "method"), [(14.0, "pdftext"), (12.0, "surya")])
+def test_neighbor_lines_may_touch_by_the_edges_of_their_frames(
+    engine: Loader, step: float, method: str
+) -> None:
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 3, step=step)
+
+    assert document.methods() == [method]
+
+
+_UPPER = (40.0, 100.0, 400.0, 118.0)
+_LOWER = (40.0, 120.0, 400.0, 138.0)
+
+
+@pytest.mark.parametrize(
+    ("boxes", "method"),
+    [
+        pytest.param([(40.0, 110.0, 400.0, 128.0)], "surya", id="over-two-lines"),
+        pytest.param([(396.0, 108.0, 404.0, 126.0)], "surya", id="index-of-two-lines"),
+        pytest.param([(396.0, 96.0, 404.0, 106.0)], "pdftext", id="index-of-one-line"),
+        pytest.param(
+            [(200.0, 94.0, 212.0, 106.0), (200.0, 110.0, 212.0, 120.0)],
+            "surya",
+            id="fraction-in-a-line",
+        ),
+        pytest.param([(30.0, 96.0, 42.0, 142.0)], "surya", id="upright-label"),
+        pytest.param([(60.0, 100.0, 60.0, 138.0)], "pdftext", id="empty-frame"),
+        pytest.param([(-60.0, 760.0, -20.0, 778.0)], "pdftext", id="past-the-edge"),
+        pytest.param([(9000.0, 160.0, 9040.0, 178.0)], "surya", id="far-outside"),
+    ],
+)
+def test_place_of_a_line_decides_the_page(
+    engine: Loader, boxes: list[tuple[float, float, float, float]], method: str
+) -> None:
+    document = _Document(engine)
+    frames = [_UPPER, _LOWER, *boxes]
+    document.page(*[(_PRINTED, _SOUND)] * len(frames), boxes=frames)
+
+    assert document.methods() == [method]
 
 
 def test_disabled_ocr_reads_nothing(engine: Loader) -> None:
