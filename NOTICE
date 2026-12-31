@@ -717,6 +717,10 @@ of the repository holds each change with its diff.
   U+FFFF into one character, so a math letter such as U+1D703 stays in the
   text (2026-12-31). Changed file, under src/raw2md_engine/:
   `pdftext/pdf/chars.py`.
+- The text layer reader starts a new line where the text turns by 45 to 135
+  degrees from the line, so vertical text leaves a horizontal line. It read
+  the angle in radians as degrees and never did this (2026-12-31). Changed
+  file, under src/raw2md_engine/: `pdftext/pdf/pages.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

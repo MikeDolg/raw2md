@@ -209,10 +209,12 @@ def get_lines(spans: Spans) -> Lines:
             line_break()
             continue
 
-        if (
-            span["rotation"] != line["rotation"]
-            and abs(span["rotation"] - line["rotation"]) >= 45
-        ):
+        # The angles are in radians. A half turn keeps the line, because a
+        # mirrored matrix gives it to plain text. A blank span has no direction
+        # of its own: PDFium gives each space that it adds the angle 0.
+        turn = abs(span["rotation"] - line["rotation"]) % math.tau
+        turn = min(turn, math.tau - turn)
+        if span["text"].strip() and math.pi / 4 <= turn <= 3 * math.pi / 4:
             line_break()
             continue
 
