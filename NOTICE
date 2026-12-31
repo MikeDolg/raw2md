@@ -739,6 +739,15 @@ of the repository holds each change with its diff.
   `pdftext/postprocessing.py`, `pdftext/extraction.py`, `pdftext/schema.py`,
   `marker/providers/pdf.py`, `marker/builders/layer_fonts.py`, and
   `marker/builders/line.py`.
+- The copy runs on pypdfium2 5. The text layer reader makes the box of each
+  character one font size tall, because the frame of PDFium now follows the
+  ascent and the descent of the font, and two fonts on one row got different
+  tops. The overlap check of the line builder still measures the frames of
+  PDFium. A soft hyphen at the end of a row reads as a hyphen
+  (2026-12-31). Changed files, under src/raw2md_engine/:
+  `pdftext/pdf/chars.py`, `pdftext/extraction.py`, `pdftext/schema.py`,
+  `marker/providers/__init__.py`, `marker/providers/pdf.py`, and
+  `marker/builders/line.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 

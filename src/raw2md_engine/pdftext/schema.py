@@ -135,7 +135,9 @@ class Bbox:
 
 
 class Char(TypedDict):
+    # The bbox is one font size tall, and the frame is the box of PDFium.
     bbox: Bbox
+    frame: Bbox
     char: str
     rotation: float
     font: dict[str, Any | str]
@@ -158,6 +160,7 @@ class Span(TypedDict):
 class Line(TypedDict):
     spans: list[Span]
     bbox: Bbox
+    frame: list[float]
     rotation: int
 
 

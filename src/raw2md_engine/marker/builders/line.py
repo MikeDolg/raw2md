@@ -388,7 +388,9 @@ class LineBuilder(BaseBuilder):
     def check_line_overlaps(
         self, document_page: PageGroup, provider_lines: list[ProviderOutput]
     ) -> bool:
-        provider_bboxes = [line.line.polygon.bbox for line in provider_lines]
+        provider_bboxes = [
+            (line.frame or line.line.polygon).bbox for line in provider_lines
+        ]
         # Add a small margin to account for minor overflows
         page_bbox = document_page.polygon.expand(5, 5).bbox
 

@@ -1,15 +1,65 @@
 # Modified by the raw2md authors. See NOTICE.
+import ctypes
 import math
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from raw2md_engine.pdftext.pdf.utils import get_fontname
+from raw2md_engine.pdftext.pdf.utils import LINE_BREAKS, get_fontname
 from raw2md_engine.pdftext.schema import Bbox, Char, Chars, Span, Spans
+
+SOFT_HYPHEN = "\u00ad"
 
 
 def _is_pair(high: str, low: str) -> bool:
     return "\ud800" <= high <= "\udbff" and "\udc00" <= low <= "\udfff"
+
+
+def _font_extent(textpage: pdfium.PdfTextPage, i: int, cache: dict) -> tuple | None:
+    """The ascent and the descent of the font of a character, for the size 1."""
+    text_object = pdfium_c.FPDFText_GetTextObject(textpage, i)
+    if not text_object:
+        return None
+    font = pdfium_c.FPDFTextObj_GetFont(text_object)
+    if not font:
+        return None
+    key = ctypes.addressof(font.contents)
+    if key not in cache:
+        ascent, descent = ctypes.c_float(), ctypes.c_float()
+        known = pdfium_c.FPDFFont_GetAscent(
+            font, 1.0, ascent
+        ) and pdfium_c.FPDFFont_GetDescent(font, 1.0, descent)
+        cache[key] = (ascent.value, descent.value) if known else None
+    return cache[key]
+
+
+def _em_edges(
+    textpage: pdfium.PdfTextPage, i: int, frame: tuple, cache: dict
+) -> tuple[float, float]:
+    """The bottom and the top of a character frame that is one font size tall.
+
+    PDFium draws the loose frame from the ascent and the descent of the font, so
+    two fonts of one size on one baseline get different frames. Here the two
+    values only place the baseline, and the frames of the fonts agree.
+    """
+    bottom, top = frame[1], frame[3]
+    extent = _font_extent(textpage, i, cache)
+    if extent is None or extent[0] <= extent[1]:
+        return bottom, top
+    matrix = pdfium_c.FS_MATRIX()
+    x, y = ctypes.c_double(), ctypes.c_double()
+    if not (
+        pdfium_c.FPDFText_GetMatrix(textpage, i, matrix)
+        and pdfium_c.FPDFText_GetCharOrigin(textpage, i, x, y)
+    ):
+        return bottom, top
+    ascent, descent = extent
+    size = matrix.a * pdfium_c.FPDFText_GetFontSize(textpage, i)
+    # The frame of vertical writing does not stand on the baseline.
+    if size <= 0 or not bottom - 0.1 <= y.value <= top + 0.1:
+        return bottom, top
+    em_bottom = y.value + size * descent / (ascent - descent)
+    return em_bottom, em_bottom + size
 
 
 def get_chars(
@@ -19,19 +69,14 @@ def get_chars(
     quote_loosebox=True,
 ) -> Chars:
     chars: Chars = []
+    fonts: dict = {}
 
     x_start, y_start, x_end, y_end = page_bbox
     page_width = math.ceil(abs(x_end - x_start))
     page_height = math.ceil(abs(y_end - y_start))
 
-    for i in range(textpage.count_chars()):
-        text = chr(pdfium_c.FPDFText_GetUnicode(textpage, i))
-
-        rotation = pdfium_c.FPDFText_GetCharAngle(textpage, i)
-        loosebox = (rotation == 0) and (text != "'" or quote_loosebox)
-
-        char_box = textpage.get_charbox(i, loose=loosebox)
-        cx_start, cy_start, cx_end, cy_end = char_box
+    def to_page(box: tuple) -> Bbox:
+        cx_start, cy_start, cx_end, cy_end = box
 
         cx_start -= x_start
         cx_end -= x_start
@@ -47,7 +92,19 @@ def get_chars(
             max(cx_start, cx_end),
             max(ty_start, ty_end),
         ]
-        bbox = Bbox(bbox_coords).rotate(page_width, page_height, page_rotation)
+        return Bbox(bbox_coords).rotate(page_width, page_height, page_rotation)
+
+    for i in range(textpage.count_chars()):
+        text = chr(pdfium_c.FPDFText_GetUnicode(textpage, i))
+
+        rotation = pdfium_c.FPDFText_GetCharAngle(textpage, i)
+        loosebox = (rotation == 0) and (text != "'" or quote_loosebox)
+
+        char_box = textpage.get_charbox(i, loose=loosebox)
+        frame = bbox = to_page(char_box)
+        if loosebox:
+            bottom, top = _em_edges(textpage, i, char_box, fonts)
+            bbox = to_page((char_box[0], bottom, char_box[2], top))
 
         # PDFium reads a code point above U+FFFF as two UTF-16 halves, and the
         # text cleanup drops a half that stays alone
@@ -57,6 +114,7 @@ def get_chars(
                 "utf-16-le"
             )
             chars[-1]["bbox"] = chars[-1]["bbox"].merge(bbox)
+            chars[-1]["frame"] = chars[-1]["frame"].merge(frame)
             continue
 
         fontname, fontflag = get_fontname(textpage, i)
@@ -65,6 +123,7 @@ def get_chars(
 
         char_dict: Char = {
             "bbox": bbox,
+            "frame": frame,
             "char": text,
             "rotation": rotation,
             "font": {
@@ -76,6 +135,14 @@ def get_chars(
             "char_idx": i,
         }
         chars.append(char_dict)
+
+    # A page prints the soft hyphen at the end of a row and nowhere else, and
+    # the text cleanup drops it.
+    for i, char in enumerate(chars):
+        if char["char"] == SOFT_HYPHEN and (
+            i + 1 == len(chars) or chars[i + 1]["char"] in LINE_BREAKS
+        ):
+            char["char"] = "-"
 
     return chars
 

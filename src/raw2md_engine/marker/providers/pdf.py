@@ -301,6 +301,9 @@ class PdfProvider(BaseProvider):
                             line=LineClass(polygon=polygon, page_id=page_id),
                             spans=spans,
                             chars=chars,
+                            frame=PolygonBox.from_bbox(
+                                line["frame"], ensure_nonzero_area=True
+                            ),
                         )
                     )
             if self.check_line_spans(lines):
@@ -323,7 +326,7 @@ class PdfProvider(BaseProvider):
         except PdfiumError:
             return False
         return any(
-            page_bbox.intersection_pct(PolygonBox.from_bbox(img.get_pos()))
+            page_bbox.intersection_pct(PolygonBox.from_bbox(img.get_bounds()))
             >= self.scan_page_threshold
             for img in images
         )
@@ -382,9 +385,7 @@ class PdfProvider(BaseProvider):
 
                 # we also skip pages without embedded fonts and fonts without names
                 non_embedded_fonts.append(pdfium_c.FPDFFont_GetIsEmbedded(font) == 0)
-                empty_fonts.append(
-                    "glyphless" in font_name.lower()
-                )  # Add font name check back in when we bump pypdfium2
+                empty_fonts.append("glyphless" in font_name.lower())
                 if font_name not in font_map:
                     font_map[font_name or "Unknown"] = font
 
@@ -395,7 +396,7 @@ class PdfProvider(BaseProvider):
             for img_obj in filter(
                 lambda obj: obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE, page_objs
             ):
-                img_bbox = PolygonBox.from_bbox(img_obj.get_pos())
+                img_bbox = PolygonBox.from_bbox(img_obj.get_bounds())
                 if page_bbox.intersection_pct(img_bbox) >= self.image_threshold:
                     return False
 

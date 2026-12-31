@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -38,6 +39,9 @@ _FORM_MAX_DEPTH = 32
 # pdfium reads no matrix off a shading object, so only these are visited.
 _PLACED_TYPES = [pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_FORM]
 
+# A page prints the soft hyphen at the end of a row and nowhere else.
+_PRINTED_SOFT_HYPHEN = re.compile(r"\u00ad$", re.MULTILINE)
+
 ImagePlacement = tuple[str, tuple[float, ...]]
 
 
@@ -49,14 +53,6 @@ def _open(source: Path | bytes) -> Iterator[Any]:
         yield doc
     finally:
         doc.close()
-
-
-def _last_error() -> int:
-    """The pdfium code of the last failed load; read it right after the failure.
-
-    pypdfium2 puts only the text of the code into `PdfiumError`.
-    """
-    return int(pdfium_c.FPDF_GetLastError())
 
 
 def count_pages(source: Path) -> int:
@@ -74,8 +70,8 @@ def needs_password(source: Path) -> bool:
     try:
         with _open(source):
             return False
-    except pypdfium2.PdfiumError:
-        return _last_error() == int(pdfium_c.FPDF_ERR_PASSWORD)
+    except pypdfium2.PdfiumError as exc:
+        return bool(exc.err_code == pdfium_c.FPDF_ERR_PASSWORD)
     except OSError:
         return False
 
@@ -132,6 +128,7 @@ def _texts(doc: Any) -> Iterator[str]:
         textpage = page.get_textpage()
         # pdfium ends a line with \r\n; the cleaning rules expect \n.
         text = str(textpage.get_text_bounded()).replace("\r\n", "\n")
+        text = _PRINTED_SOFT_HYPHEN.sub("-", text)
         textpage.close()
         page.close()
         yield text
@@ -151,7 +148,7 @@ def outline_entries(source: Path) -> list[tuple[int, str]]:
     """
     with _open(source) as doc:
         return [
-            (int(item.level) + 1, str(item.title))
+            (int(item.level) + 1, str(item.get_title()))
             for item in doc.get_toc(max_depth=_OUTLINE_MAX_DEPTH)
         ]
 
@@ -182,6 +179,8 @@ def _image_digest(obj: Any) -> str:
     """
     digest = hashlib.sha256(bytes(obj.get_data()))
     bitmap = obj.get_bitmap(render=False)
+    # Nothing reads the buffer after the close, so its warning says nothing.
+    bitmap.warn_on_close = False
     try:
         digest.update(bitmap.buffer)
     finally:
@@ -196,7 +195,7 @@ def _images(page: Any, form: Any, outer: Any, depth: int) -> Iterator[ImagePlace
         if obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE:
             yield _image_digest(obj), tuple(float(value) for value in matrix.get())
         elif depth < _FORM_MAX_DEPTH:
-            yield from _images(page, obj.raw, matrix, depth + 1)
+            yield from _images(page, obj, matrix, depth + 1)
 
 
 def page_texts(source: Path) -> list[str]:

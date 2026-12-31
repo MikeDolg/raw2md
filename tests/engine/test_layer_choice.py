@@ -357,6 +357,16 @@ def test_place_of_a_line_decides_the_page(
     assert document.methods() == [method]
 
 
+def test_frames_of_the_font_judge_the_overlap(engine: Loader) -> None:
+    document = _Document(engine)
+    document.page(*[(_PRINTED, _SOUND)] * 3, step=20.0)
+    for line in document.page_lines[0]:
+        x0, y0, x1, y1 = line.line.polygon.bbox
+        line.frame = document.box((x0, y0 - 6.0, x1, y1 + 6.0))
+
+    assert document.methods() == ["surya"]
+
+
 @pytest.mark.parametrize(
     ("block", "method"),
     [

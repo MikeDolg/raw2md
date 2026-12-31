@@ -18,6 +18,9 @@ class ProviderOutput(BaseModel):
     line: Line
     spans: list[Span]
     chars: list[list[Char]] | None = None
+    # The union of the character boxes of PDFium. The line polygon is one font
+    # size tall, so it does not show how far a tall font reaches.
+    frame: PolygonBox | None = None
 
     @property
     def raw_text(self):

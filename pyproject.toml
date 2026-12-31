@@ -89,11 +89,12 @@ dependencies = [
     "ftfy>=6.1.1,<7",
     "markdownify>=1.1,<2",
     "numpy>=1.24.1,<3",
-    # Upstream pins both, and raw2md imports pypdfium2 as well. A newer
-    # release of either changes the engine output: opencv-python-headless
-    # 4.14 on scans, and version 5 of either.
+    # Both are exact, because a new release changes the engine output.
+    # opencv-python-headless 4.14 and 5 change it on scans. pypdfium2 sets
+    # the character frames that the checks of the text layer measure, and
+    # raw2md imports it as well.
     "opencv-python-headless==4.11.0.86",
-    "pypdfium2==4.30.0",
+    "pypdfium2==5.16.1",
     # raw2md imports pillow as well. 13.0.0 is the first release outside
     # the published heap overflow advisories in image decoding. Version 14
     # is not released and not checked against raw2md yet.

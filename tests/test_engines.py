@@ -19,6 +19,7 @@ import pikepdf
 import pypdfium2
 import pypdfium2.raw as pdfium_raw
 import pytest
+from fpdf import FPDF
 from pdf_fixtures import (
     COVER_RECT,
     LOGO_RECT,
@@ -343,6 +344,22 @@ def test_page_texts_end_lines_with_a_bare_newline(tmp_path: Path) -> None:
     assert texts == ["First line of text\nSecond line of text", ""]
 
 
+def test_page_texts_gives_a_soft_hyphen_at_a_row_end_as_a_hyphen(
+    tmp_path: Path,
+) -> None:
+    # A core font maps the soft hyphen to a hyphen, so an embedded one is needed.
+    font = Path(__file__).parent / "corpus/assets/fonts/Caveat-Regular.ttf"
+    pdf = FPDF()
+    pdf.add_font("Invented", fname=font)
+    pdf.set_font("Invented", size=12)
+    pdf.add_page()
+    pdf.text(20, 20, "The in\u00advented geo\u00ad")
+    source = tmp_path / "book.pdf"
+    pdf.output(str(source))
+
+    assert pdfium.page_texts(source) == ["The in\u00advented geo-"]
+
+
 def test_outline_entries_number_levels_from_one(tmp_path: Path) -> None:
     source = tmp_path / "book.pdf"
     outline = [(1, "Part One", 1), (2, "Chapter 1", 1), (3, "Section 1.1", 2)]
@@ -480,6 +497,17 @@ def test_image_placements_by_page_shares_placement_for_a_reused_image(
 
     assert [len(page) for page in placements] == [1, 1, 1]
     assert placements[0][0] == placements[1][0] == placements[2][0]
+
+
+def test_image_placements_by_page_logs_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = tmp_path / "doc.pdf"
+    _make_pdf_with_images(source, [_png("red")])
+
+    pdfium.image_placements_by_page(source)
+
+    assert caplog.records == []
 
 
 def test_image_placements_by_page_distinct_images_get_distinct_keys(

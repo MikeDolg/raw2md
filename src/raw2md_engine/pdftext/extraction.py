@@ -2,7 +2,7 @@
 import atexit
 import math
 from concurrent.futures import ProcessPoolExecutor
-from functools import partial
+from functools import partial, reduce
 from itertools import repeat
 
 import pypdfium2 as pdfium
@@ -16,7 +16,7 @@ from raw2md_engine.pdftext.postprocessing import (
     postprocess_text,
     sort_blocks,
 )
-from raw2md_engine.pdftext.schema import Pages, TableInputs, Tables
+from raw2md_engine.pdftext.schema import Bbox, Pages, TableInputs, Tables
 from raw2md_engine.pdftext.settings import settings
 from raw2md_engine.pdftext.tables import table_cell_text
 
@@ -133,6 +133,7 @@ def _process_span(span, page_width, page_height, keep_chars):
     else:
         for char in span["chars"]:
             char["bbox"] = char["bbox"].bbox
+            del char["frame"]
 
 
 def dictionary_output(
@@ -171,6 +172,10 @@ def dictionary_output(
                     if k not in ["spans", "bbox"]:
                         del line[k]
                 line["bbox"] = line["bbox"].bbox
+                line["frame"] = reduce(
+                    Bbox.merge,
+                    (c["frame"] for span in line["spans"] for c in span["chars"]),
+                ).bbox
                 for span in line["spans"]:
                     page["lost_symbols"] += lost_symbol_boxes(span["chars"])
                     _process_span(span, page_width, page_height, keep_chars)
