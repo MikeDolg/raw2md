@@ -6,9 +6,7 @@ from raw2md_engine.pdftext.postprocessing import sort_blocks
 from raw2md_engine.pdftext.schema import Bbox, Page, Tables
 
 
-def get_dynamic_gap_thresh(
-    page: Page, img_size: list, default_thresh=0.01, min_chars=100
-):
+def get_dynamic_gap_thresh(page: Page, default_thresh=0.01, min_chars=100):
     space_dists = []
     for block in page["blocks"]:
         for line in block["lines"]:
@@ -16,20 +14,21 @@ def get_dynamic_gap_thresh(
                 for i in range(1, len(span["chars"])):
                     char1 = span["chars"][i - 1]
                     char2 = span["chars"][i]
+                    # The gap along the line, as a share of the page on that
+                    # axis. is_same_span measures it the same way.
                     if page["rotation"] == 90:
                         space_dists.append(
-                            (char2["bbox"][0] - char1["bbox"][2]) / img_size[0]
+                            (char2["bbox"][1] - char1["bbox"][3]) / page["height"]
                         )
                     elif page["rotation"] == 180:
                         space_dists.append(
-                            (char2["bbox"][1] - char1["bbox"][3]) / img_size[1]
+                            (char1["bbox"][0] - char2["bbox"][2]) / page["width"]
                         )
                     elif page["rotation"] == 270:
                         space_dists.append(
-                            (char1["bbox"][0] - char2["bbox"][2]) / img_size[0]
+                            (char1["bbox"][1] - char2["bbox"][3]) / page["height"]
                         )
                     else:
-                        # The gap along the line, in page units, as is_same_span measures it.
                         space_dists.append(
                             (char2["bbox"][0] - char1["bbox"][2]) / page["width"]
                         )
@@ -46,28 +45,30 @@ def is_same_span(bbox, curr_box, img_size, space_thresh, rotation):
         func = abs if use_abs else lambda x: x
         return func(a - b) / img_size[dimension] < space_thresh * mult
 
+    # The text turns with the page. Each branch makes the three checks of the
+    # default case on the turned edges: the gap, the line top, the jump back.
     if rotation == 90:
         return all(
             [
-                normalized_diff(bbox[0], curr_box[0], 0, use_abs=False),
-                normalized_diff(bbox[1], curr_box[3], 1),
-                normalized_diff(bbox[0], curr_box[0], 0, mult=5),
+                normalized_diff(bbox[1], curr_box[3], 1, use_abs=False),
+                normalized_diff(bbox[2], curr_box[2], 0),
+                normalized_diff(bbox[1], curr_box[3], 0, mult=5),
             ]
         )
     if rotation == 180:
         return all(
             [
-                normalized_diff(bbox[2], curr_box[0], 0, use_abs=False),
-                normalized_diff(bbox[1], curr_box[1], 1),
-                normalized_diff(bbox[2], curr_box[0], 1, mult=5),
+                normalized_diff(curr_box[0], bbox[2], 0, use_abs=False),
+                normalized_diff(bbox[3], curr_box[3], 1),
+                normalized_diff(curr_box[0], bbox[2], 1, mult=5),
             ]
         )
     if rotation == 270:
         return all(
             [
-                normalized_diff(bbox[0], curr_box[0], 0, use_abs=False),
-                normalized_diff(bbox[3], curr_box[1], 1),
-                normalized_diff(bbox[0], curr_box[0], 1, mult=5),
+                normalized_diff(curr_box[1], bbox[3], 1, use_abs=False),
+                normalized_diff(bbox[0], curr_box[0], 0),
+                normalized_diff(curr_box[1], bbox[3], 0, mult=5),
             ]
         )
     # 0 or default case
@@ -99,7 +100,7 @@ def table_cell_text(
     table_texts = []
     space_thresh = max(
         space_thresh,
-        get_dynamic_gap_thresh(page, img_size, default_thresh=space_thresh),
+        get_dynamic_gap_thresh(page, default_thresh=space_thresh),
     )
     for table in tables:
         table_poly = Bbox(bbox=table)

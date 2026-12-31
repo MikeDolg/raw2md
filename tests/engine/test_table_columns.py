@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pypdfium2 as pdfium
 import pytest
 from fpdf import FPDF
 
@@ -44,10 +45,15 @@ def _table_pdf(
     return cells
 
 
-def _cell_texts(engine: Loader, path: Path, cells: list[list[float]]) -> list[str]:
+def _cell_texts(
+    engine: Loader,
+    path: Path,
+    cells: list[list[float]],
+    image_size: list[int] = _IMAGE_SIZE,
+) -> list[str]:
     table_text = engine("pdftext.extraction").table_output(
         str(path),
-        [{"tables": [[0, 0, *_IMAGE_SIZE]], "img_size": _IMAGE_SIZE}],
+        [{"tables": [[0, 0, *image_size]], "img_size": image_size}],
     )[0][0]
     table = SimpleNamespace(
         cells=[SimpleNamespace(bbox=c, text_lines=None) for c in cells]
@@ -72,6 +78,27 @@ def test_each_value_lands_in_its_cell(
     assert _cell_texts(engine, path, cells) == [v for row in _ROWS for v in row]
 
 
+@pytest.mark.parametrize("rotation", [90, 180, 270])
+@pytest.mark.parametrize("gap", [3.0, 12.0])
+def test_a_rotated_page_gives_the_same_cells(
+    engine: Loader, tmp_path: Path, gap: float, rotation: int
+) -> None:
+    rows = [[f"{r},00{c}.{r}" for c in range(1, 4)] for r in range(1, 7)]
+    path = tmp_path / "table.pdf"
+    cells = _table_pdf(path, gap, rows)
+    document = pdfium.PdfDocument(path)
+    document[0].set_rotation(rotation)
+    document.save(tmp_path / "rotated.pdf")
+    document.close()
+    bbox = engine("pdftext.schema").Bbox
+    turned = [bbox(c).rotate(*_IMAGE_SIZE, rotation).bbox for c in cells]
+    image_size = _IMAGE_SIZE if rotation == 180 else _IMAGE_SIZE[::-1]
+
+    texts = _cell_texts(engine, tmp_path / "rotated.pdf", turned, image_size)
+
+    assert texts == [v for row in rows for v in row]
+
+
 def test_run_inside_one_cell_stays_whole(engine: Loader, tmp_path: Path) -> None:
     path = tmp_path / "table.pdf"
     cells = _table_pdf(path, 3.0)
@@ -94,21 +121,33 @@ def test_text_across_cells_stays_whole(engine: Loader, tmp_path: Path) -> None:
     assert sorted(texts) == ["", "", "Outer ring size"]
 
 
-def _page(engine: Loader, gaps: list[float]) -> dict[str, Any]:
+def _page(engine: Loader, rotation: int, gap: float) -> dict[str, Any]:
+    """One line of 5 x 10 characters that runs as the page rotation turns it."""
     bbox = engine("pdftext.schema").Bbox
-    chars, x = [], 50.0
-    for gap in gaps:
-        chars.append({"char": "8", "bbox": bbox([x, 100.0, x + 5.0, 110.0])})
-        x += 5.0 + gap
+    width, height = 4000, 6000
+    if rotation in (90, 270):
+        width, height = height, width
+    chars = []
+    for i in range(150):
+        start = 50.0 + i * (5.0 + gap)
+        box = bbox([start, 100.0, start + 5.0, 110.0])
+        chars.append({"char": "8", "bbox": box.rotate(4000, 6000, rotation)})
     span = {"chars": chars}
-    return {"blocks": [{"lines": [{"spans": [span]}]}], "rotation": 0, "width": 600}
+    return {
+        "blocks": [{"lines": [{"spans": [span]}]}],
+        "rotation": rotation,
+        "width": width,
+        "height": height,
+    }
 
 
-def test_gap_threshold_measures_the_gap_along_the_line(engine: Loader) -> None:
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_gap_threshold_measures_the_gap_along_the_line(
+    engine: Loader, rotation: int
+) -> None:
     tables = engine("pdftext.tables")
-    page = _page(engine, [9.0] * 150)
-    threshold = tables.get_dynamic_gap_thresh(page, _IMAGE_SIZE)
-    assert threshold == pytest.approx(9.0 / 600)
+    threshold = tables.get_dynamic_gap_thresh(_page(engine, rotation, 9.0))
+    assert threshold == pytest.approx(9.0 / 4000)
 
 
 def test_a_character_of_a_cell_keeps_its_font(engine: Loader, tmp_path: Path) -> None:

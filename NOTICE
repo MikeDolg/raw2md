@@ -721,6 +721,11 @@ of the repository holds each change with its diff.
   degrees from the line, so vertical text leaves a horizontal line. It read
   the angle in radians as degrees and never did this (2026-12-31). Changed
   file, under src/raw2md_engine/: `pdftext/pdf/pages.py`.
+- On a page turned by 90, 180, or 270 degrees, the text layer reader of a
+  table measures the gap between characters along the line, as a share of
+  the page on that axis, so the cells match those of the page without the
+  turn (2026-12-31). Changed file, under src/raw2md_engine/:
+  `pdftext/tables.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
