@@ -713,7 +713,11 @@ of the repository holds each change with its diff.
   One cell holds five words or more, and so does the median data cell of its
   column in the first part (2026-12-30). Changed file, under
   src/raw2md_engine/: `marker/processors/table_merge.py`.
+- The text layer reader joins the two UTF-16 halves of a code point above
+  U+FFFF into one character, so a math letter such as U+1D703 stays in the
+  text (2026-12-31). Changed file, under src/raw2md_engine/:
+  `pdftext/pdf/chars.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-30.
+Last change: 2026-12-31.

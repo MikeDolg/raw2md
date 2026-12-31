@@ -8,6 +8,10 @@ from raw2md_engine.pdftext.pdf.utils import get_fontname
 from raw2md_engine.pdftext.schema import Bbox, Char, Chars, Span, Spans
 
 
+def _is_pair(high: str, low: str) -> bool:
+    return "\ud800" <= high <= "\udbff" and "\udc00" <= low <= "\udfff"
+
+
 def get_chars(
     textpage: pdfium.PdfTextPage,
     page_bbox: list[float],
@@ -44,6 +48,16 @@ def get_chars(
             max(ty_start, ty_end),
         ]
         bbox = Bbox(bbox_coords).rotate(page_width, page_height, page_rotation)
+
+        # PDFium reads a code point above U+FFFF as two UTF-16 halves, and the
+        # text cleanup drops a half that stays alone
+        if chars and _is_pair(chars[-1]["char"], text):
+            pair = chars[-1]["char"] + text
+            chars[-1]["char"] = pair.encode("utf-16-le", "surrogatepass").decode(
+                "utf-16-le"
+            )
+            chars[-1]["bbox"] = chars[-1]["bbox"].merge(bbox)
+            continue
 
         fontname, fontflag = get_fontname(textpage, i)
         fontsize = pdfium_c.FPDFText_GetFontSize(textpage, i)
