@@ -99,6 +99,62 @@ def test_a_rotated_page_gives_the_same_cells(
     assert texts == [v for row in rows for v in row]
 
 
+def _loose_table_pdf(
+    path: Path, rows: list[list[str]], rotation: int
+) -> tuple[list[list[float]], list[int]]:
+    """Write a turned page of letter-spaced words; return its cells and size.
+
+    One text object holds a row with real spaces, so the layer adds none. The
+    letter gap is over the default threshold and under the column gap. The
+    wider spacing of a title lifts the threshold of the page over it.
+    """
+    width, height, spacing, jump = 200, 300, 3.0, 6.0
+    pdf = FPDF(unit="pt", format=(width, height))
+    pdf.add_page()
+    pdf.set_font("helvetica", size=_FONT_SIZE)
+    assert pdf.current_font is not None
+    boxes = []
+    for row, words in enumerate(rows):
+        x, y = 20.0, 30.0 + row * 14
+        # A negative number of a TJ array moves the next word to the right.
+        shift = -round(jump * 1000 / _FONT_SIZE)
+        run = f" ) {shift} (".join(words)
+        pdf._out(
+            f"BT /F{pdf.current_font.i} {_FONT_SIZE} Tf {spacing} Tc "
+            f"{x} {height - y} Td [({run})] TJ ET"
+        )
+        for word in words:
+            end = x + pdf.get_string_width(word) + spacing * (len(word) - 1)
+            boxes.append([x - 2, y - 10, end + 2, y + 3])
+            x += pdf.get_string_width(f"{word} ") + spacing * (len(word) + 1) + jump
+    pdf.set_char_spacing(spacing + 2)
+    for row in range(4):
+        pdf.text(20, 200 + row * 14, "SPARE PARTS LIST")
+    document = pdfium.PdfDocument(bytes(pdf.output()))
+    document[0].set_rotation(rotation)
+    document.save(path)
+    document.close()
+    image_size = [round(width * _SCALE), round(height * _SCALE)]
+    return [[v * _SCALE for v in box] for box in boxes], image_size
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_loose_words_of_a_turned_table_keep_their_columns(
+    engine: Loader, tmp_path: Path, rotation: int
+) -> None:
+    rows = [["brass", "gasket", "valve"], ["steel", "washer", "spindle"]] * 4
+    path = tmp_path / "table.pdf"
+    cells, image_size = _loose_table_pdf(path, rows, rotation)
+    bbox = engine("pdftext.schema").Bbox
+    turned = [bbox(c).rotate(*image_size, rotation).bbox for c in cells]
+    if rotation in (90, 270):
+        image_size = image_size[::-1]
+
+    texts = _cell_texts(engine, path, turned, image_size)
+
+    assert texts == [v for row in rows for v in row]
+
+
 def test_run_inside_one_cell_stays_whole(engine: Loader, tmp_path: Path) -> None:
     path = tmp_path / "table.pdf"
     cells = _table_pdf(path, 3.0)
