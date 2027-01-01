@@ -16,6 +16,7 @@ import os
 import pickle
 import re
 import sys
+import threading
 import time
 import types
 from collections.abc import Sequence
@@ -59,7 +60,9 @@ from raw2md.settings import DEFAULT_SETTINGS, ModelConfig
 from raw2md.workers import (
     _AT_OCR_PROGRESS,
     ConversionJob,
+    Converted,
     ProcessPool,
+    Watch,
     WorkerSpec,
     _convert,
     _Done,
@@ -518,6 +521,37 @@ def quota_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("raw2md.workers.available_ram", lambda: 64 * _GIB)
 
 
+class _QueuedAheadPool(ProcessPool):
+    """A pool whose first conversion starts once a second job is submitted."""
+
+    def __init__(self, spec: WorkerSpec) -> None:
+        super().__init__(spec)
+        self._submitted = 0
+        self._second_submitted = threading.Event()
+
+    def submit(self, ticket: int, job: ConversionJob, watch: Watch) -> None:
+        super().submit(ticket, job, watch)
+        self._submitted += 1
+        if self._submitted == 2:
+            self._second_submitted.set()
+
+    def _convert(
+        self, driver: _Driver, ticket: int, job: ConversionJob, watch: Watch
+    ) -> Converted | None:
+        assert self._second_submitted.wait(30), "no second job came"
+        return super()._convert(driver, ticket, job, watch)
+
+
+@pytest.fixture
+def queued_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make a job wait while the first one converts.
+
+    The pool considers a second worker only for a waiting job. A stub converts
+    so fast that a slow disk could otherwise delay the second job past it.
+    """
+    monkeypatch.setattr("raw2md.orchestrator.ProcessPool", _QueuedAheadPool)
+
+
 def _pdf_folder(home: Path, *names: str) -> Path:
     """A folder of pdf stubs; the first name is the largest, so it goes first."""
     folder = home / "in"
@@ -528,7 +562,11 @@ def _pdf_folder(home: Path, *names: str) -> Path:
 
 
 def test_a_measured_worker_lets_a_second_one_start(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report(resident=2 * _GIB))
     folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
@@ -667,7 +705,11 @@ def test_a_job_that_ends_after_its_early_measure_makes_the_refusal_final(
 
 
 def test_a_quota_refuses_a_worker_the_cores_do_not_cover(
-    home: Path, fake_workers: None, quota_machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    quota_machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
         "raw2md.workers.process_cores", lambda: ProcessCores(3, "cgroup quota")
@@ -711,7 +753,11 @@ def test_one_worker_keeps_the_torch_default_without_a_limit(
 
 
 def test_one_asked_worker_measures_nothing(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report())
     folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
@@ -726,7 +772,11 @@ def test_one_asked_worker_measures_nothing(
 
 
 def test_a_resume_takes_the_threads_of_its_own_command(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report())
     folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
@@ -747,7 +797,11 @@ def test_a_resume_takes_the_threads_of_its_own_command(
 
 
 def test_an_asked_count_above_the_ram_stops_with_the_numbers(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report(resident=60 * _GIB))
     folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
@@ -772,7 +826,11 @@ def _write_max_threads(home: Path, value: int) -> None:
 
 
 def test_max_threads_caps_auto_but_not_an_asked_count(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report())
     _write_max_threads(home, 1)
@@ -793,7 +851,11 @@ def test_max_threads_caps_auto_but_not_an_asked_count(
 
 
 def test_apple_mps_keeps_one_worker_with_a_warning(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report(device="mps"))
     folder = _pdf_folder(home, "a.pdf", "b.pdf", "c.pdf")
@@ -807,7 +869,11 @@ def test_apple_mps_keeps_one_worker_with_a_warning(
 
 
 def test_files_that_load_no_engine_model_keep_one_worker(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report())
     folder = home / "in"
@@ -861,7 +927,11 @@ def test_a_second_out_of_memory_fails_the_file(home: Path, fake_workers: None) -
 
 
 def test_a_failed_worker_of_two_leaves_the_run(
-    home: Path, fake_workers: None, machine: None, monkeypatch: pytest.MonkeyPatch
+    home: Path,
+    fake_workers: None,
+    machine: None,
+    queued_ahead: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(REPORT_VARIABLE, fake_report())
     folder = _pdf_folder(home, "a.pdf", "exit.pdf", "next.pdf", "last.pdf")
