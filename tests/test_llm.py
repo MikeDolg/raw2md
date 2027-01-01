@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from raw2md.llm import (
@@ -304,6 +304,7 @@ def test_gemini_create_client_sets_request_timeout(
 
     http_options = captured["http_options"]
     assert http_options.timeout == GeminiApiProvider._REQUEST_TIMEOUT_MS
+    assert http_options.api_version == "v1beta"
 
 
 def test_gemini_key_probe_uses_a_short_timeout(
@@ -751,6 +752,22 @@ def test_gemini_generate_retries_transient_5xx_then_succeeds(
     assert len(models.calls) == 2
 
 
+class _OverloadedError(Exception):
+    """An SDK error that names its status only by its numeric code."""
+
+    code = 529
+
+
+def test_gemini_generate_retries_an_overload_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("raw2md.llm.base._sleep", lambda seconds: None)
+    models = _FakeModels(outcomes=[_OverloadedError(), _FakeResponse("recognized")])
+    provider = _gemini_with_client(monkeypatch, models)
+    assert provider.generate("prompt") == "recognized"
+    assert len(models.calls) == 2
+
+
 def test_gemini_generate_transient_exhausts_to_provider_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -779,14 +796,14 @@ def test_gemini_generate_retries_a_dropped_socket_then_succeeds(
     assert len(models.calls) == 2
 
 
-def test_gemini_generate_retries_an_httpx_transport_error(
+def test_gemini_generate_retries_an_httpx2_transport_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # httpx raises this when a connection drops mid-request.
+    # httpx2 raises this when a connection drops mid-request.
     monkeypatch.setattr("raw2md.llm.base._sleep", lambda seconds: None)
     models = _FakeModels(
         outcomes=[
-            httpx.ConnectError("All connection attempts failed"),
+            httpx2.ConnectError("All connection attempts failed"),
             _FakeResponse("recognized"),
         ]
     )

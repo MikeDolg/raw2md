@@ -39,6 +39,10 @@ _logger = logging.getLogger("raw2md")
 
 _SDK_MODULE = "google.genai"
 
+# The SDK defaults to `v1`, which serves no preview model and no `-latest`
+# alias, and a user's settings may name either.
+_API_VERSION = "v1beta"
+
 # The SDK's error text is what reliably carries the quota signal.
 _RATE_LIMIT_MARKERS = (
     "429",
@@ -59,7 +63,7 @@ _AUTH_ERROR_MARKERS = (
     "api key expired",
 )
 
-_TRANSIENT_CODES = frozenset({500, 502, 503, 504})
+_TRANSIENT_CODES = frozenset({500, 502, 503, 504, 529})
 
 # For an error with no numeric code; the free tier returns `503 UNAVAILABLE`
 # and `overloaded`.
@@ -333,7 +337,9 @@ class GeminiApiProvider(Provider):
         api_key = os.environ.get(key_env) if key_env else None
         if not api_key:
             raise ProviderError(f"key variable {key_env} is not set")
-        http_options = genai.types.HttpOptions(timeout=timeout_ms)
+        http_options = genai.types.HttpOptions(
+            api_version=_API_VERSION, timeout=timeout_ms
+        )
         return genai.Client(api_key=api_key, http_options=http_options)
 
 
@@ -465,9 +471,9 @@ def _is_dropped_connection(exc: Exception) -> bool:
     `OSError` on purpose: the rpd state-file write can raise a local `OSError`
     that is no dropped connection.
     """
-    import httpx
+    import httpx2
 
-    return isinstance(exc, (httpx.TransportError, ConnectionError, TimeoutError))
+    return isinstance(exc, (httpx2.TransportError, ConnectionError, TimeoutError))
 
 
 def _retry_delay_seconds(exc: Exception) -> float | None:
