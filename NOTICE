@@ -730,8 +730,10 @@ of the repository holds each change with its diff.
   its height at the top and at the bottom before it looks for overlaps. The
   frame is taller than the letters, so close lines of a sound page met and
   sent the page to OCR. A line with font frames that the shown page turns
-  on their side loses that share of its width too (2026-12-31). Changed
-  files, under src/raw2md_engine/: `marker/builders/line.py`,
+  on their side loses that share of its width too. On a scan page, the whole
+  boxes of the text are compared instead, because the font of its layer is a
+  stand-in that does not follow the print (2027-01-01). Changed files,
+  under src/raw2md_engine/: `marker/builders/line.py`,
   `marker/providers/__init__.py`, `marker/providers/pdf.py`, and
   `pdftext/extraction.py`.
 - A page goes to OCR when its text layer holds a symbol as a code below
@@ -746,8 +748,8 @@ of the repository holds each change with its diff.
   character one font size tall, because the frame of PDFium now follows the
   ascent and the descent of the font, and two fonts on one row got different
   tops. The overlap check of the line builder still measures the frames of
-  PDFium. A soft hyphen at the end of a row reads as a hyphen
-  (2026-12-31). Changed files, under src/raw2md_engine/:
+  PDFium, except on a scan page. A soft hyphen at the end of a row reads as
+  a hyphen (2026-12-31). Changed files, under src/raw2md_engine/:
   `pdftext/pdf/chars.py`, `pdftext/extraction.py`, `pdftext/schema.py`,
   `marker/providers/__init__.py`, `marker/providers/pdf.py`, and
   `marker/builders/line.py`.
@@ -762,4 +764,4 @@ of the repository holds each change with its diff.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2026-12-31.
+Last change: 2027-01-01.

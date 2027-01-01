@@ -380,6 +380,34 @@ def test_sideways_lines_may_touch_by_the_sides_of_their_frames(
     assert document.methods() == [method]
 
 
+_TOUCHING = [(40.0, 100.0 + 14.0 * i, 400.0, 118.0 + 14.0 * i) for i in range(3)]
+_CLEAR = [(40.0, 100.0 + 20.0 * i, 400.0, 118.0 + 20.0 * i) for i in range(3)]
+
+
+def test_touching_lines_send_only_a_scan_page_to_ocr(engine: Loader) -> None:
+    document = _Document(engine)
+    for boxes, scan in [
+        (_TOUCHING, False),
+        (_TOUCHING, True),
+        (_CLEAR, False),
+        (_CLEAR, True),
+    ]:
+        document.page(*[(_PRINTED, _SOUND)] * 3, boxes=boxes, scan=scan)
+
+    assert document.methods() == ["pdftext", "surya", "pdftext", "pdftext"]
+
+
+def test_font_frames_do_not_judge_a_scan_page(engine: Loader) -> None:
+    document = _Document(engine)
+    for scan in (False, True):
+        document.page(*[(_PRINTED, _SOUND)] * 3, boxes=_CLEAR, scan=scan)
+    for line in [*document.page_lines[0], *document.page_lines[1]]:
+        x0, y0, x1, y1 = line.line.polygon.bbox
+        line.frame = document.box((x0, y0 - 6.0, x1, y1 + 6.0))
+
+    assert document.methods() == ["surya", "pdftext"]
+
+
 @pytest.mark.parametrize(
     ("block", "method"),
     [

@@ -96,7 +96,7 @@ class LineBuilder(BaseBuilder):
         float,
         "The share of its height that a provider line loses at the top and at the",
         "bottom before the overlap check. A sideways line loses the share of its",
-        "width at its two sides too.",
+        "width at its two sides too. A line of a scan page loses nothing.",
     ] = 0.13
     excluded_for_coverage: Annotated[
         tuple[BlockTypes],
@@ -187,7 +187,9 @@ class LineBuilder(BaseBuilder):
                     document_page.page_id not in broken_layers,
                     self.check_layout_coverage(document_page, provider_lines),
                     self.check_line_overlaps(
-                        document_page, provider_lines
+                        document_page,
+                        provider_lines,
+                        is_scan=document_page.page_id in provider.scan_pages,
                     ),  # Ensure provider lines don't overflow the page or intersect
                     self.check_symbols(document_page, provider),
                 ]
@@ -387,10 +389,18 @@ class LineBuilder(BaseBuilder):
         return readings
 
     def check_line_overlaps(
-        self, document_page: PageGroup, provider_lines: list[ProviderOutput]
+        self,
+        document_page: PageGroup,
+        provider_lines: list[ProviderOutput],
+        *,
+        is_scan: bool,
     ) -> bool:
+        # The font of a scan layer is a stand-in that the OCR program chose, so its
+        # frame does not follow the print. A scan compares whole text boxes: with
+        # the trim, pages with many misread words keep their layer.
         provider_bboxes = [
-            (line.frame or line.line.polygon).bbox for line in provider_lines
+            (line.line.polygon if is_scan else line.frame or line.line.polygon).bbox
+            for line in provider_lines
         ]
         # Add a small margin to account for minor overflows
         page_bbox = document_page.polygon.expand(5, 5).bbox
@@ -407,12 +417,13 @@ class LineBuilder(BaseBuilder):
 
         # The frame of a line is taller than its letters, so sound neighbor lines
         # touch. An index or a fraction still lies over its lines after the trim.
+        trim = 0.0 if is_scan else self.provider_line_trim
         trimmed = []
         for line, (x0, y0, x1, y1) in zip(provider_lines, provider_bboxes):
             # The font frame of a sideways line is too wide instead of too
             # tall. Its ends can still reach a neighbor.
-            dx = self.provider_line_trim * (x1 - x0) if line.sideways else 0.0
-            dy = self.provider_line_trim * (y1 - y0)
+            dx = trim * (x1 - x0) if line.sideways else 0.0
+            dy = trim * (y1 - y0)
             trimmed.append([x0 + dx, y0 + dy, x1 - dx, y1 - dy])
         intersection_matrix = matrix_intersection_area(trimmed, trimmed)
         for i, line in enumerate(provider_lines):

@@ -175,16 +175,19 @@ program. A page goes to recognition when one of these checks fails:
 |---|---|---|
 | text | all | the page has no text layer, or the layer is mostly spaces, line breaks, and signs |
 | layout | all | the layer has lines in less than a quarter of the blocks outside figures and tables |
-| lines | all | a line lies far outside the page, or it overlaps two or more other lines; close lines that only touch pass |
+| lines | all | a line lies far outside the page, or it overlaps two or more other lines; outside scans, close lines that only touch pass |
 | symbols | all | the layer holds a symbol, such as `μ` or `°`, as a control code, so the text would lose it |
 | fonts | all except scans | a font of the layer gives wrong characters, although the page looks right |
 | scan | scans | the lines of the layer differ too much from the page image |
 
 For the lines check, the tool cuts 13% of the height of each line at the top and
-at the bottom, because the frame of a line is taller than its letters. The
-symbols check does not count a code inside a word, which stands for a ligature
-such as `fl`. It also does not count a code in a figure, a formula, a page
-header, or a page footer.
+at the bottom, because the frame of a line is taller than its letters. On a
+scan, the frame does not follow the print. There, the tool cuts nothing and
+compares boxes that are one font size tall.
+
+The symbols check does not count a code inside a word, which stands for a
+ligature such as `fl`. It also does not count a code in a figure, a formula, a
+page header, or a page footer.
 
 For the last two checks, the recognition model reads a few lines from the page
 image. The tool compares the letters and digits of the reading with the layer:
