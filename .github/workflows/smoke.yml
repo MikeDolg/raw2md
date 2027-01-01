@@ -106,20 +106,22 @@ jobs:
           fi
 
       - name: Convert a folder of DOCX and Markdown with two workers
-        # Two DOCX files make the second one wait for a worker. A DOCX never
-        # loads the engine model, so the run stays on one worker. The warning
-        # names the reason: the cores of the runner, or the missing
-        # measurement.
+        # The warning needs a DOCX that waits for a worker. A slow disk can
+        # delay the next file until the worker is free, so four files give
+        # three chances. A DOCX never loads the engine model, so the run stays
+        # on one worker. The warning names the reason: the cores of the
+        # runner, or the missing measurement.
         run: |
           mkdir smoke-in
-          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/first.docx
-          uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx smoke-in/second.docx
+          for name in first second third fourth; do
+            uv run --no-project --with fpdf2 python tests/synthesis/gen_smoke.py docx "smoke-in/$name.docx"
+          done
           printf '# Note\n\nThe Markdown file passes through the main line of the run, so the check sees a body that is long enough to count as a real result.\n' > smoke-in/note.md
           raw2md smoke-in -t 2 --output-dir out
 
       - name: Check the results
         run: |
-          for name in first second note; do
+          for name in first second third fourth note; do
             bash .github/scripts/check-smoke-result.sh "out/$name.md"
           done
           grep -F "engine workers: 1 of -t 2;" ~/.raw2md/logs/raw2md.log
