@@ -10,7 +10,7 @@
     "markdownlint-cli2": "^0.22.1"
   },
   "overrides": {
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "katex": "^0.18.2",
     "linkify-it": "^5.0.2",
     "markdown-it": "^14.3.3",

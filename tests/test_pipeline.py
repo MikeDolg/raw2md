@@ -483,8 +483,9 @@ def test_unexpected_error_is_isolated_as_no_result(
     error_records = [r for r in caplog.records if r.levelname == "ERROR"]
     assert error_records
     # exc_info lets the file handler render the traceback.
-    assert error_records[0].exc_info is not None
-    assert error_records[0].exc_info[0] is OSError
+    exc_info = error_records[0].exc_info
+    assert isinstance(exc_info, tuple)
+    assert exc_info[0] is OSError
 
 
 def test_stub_write_failure_is_isolated(
