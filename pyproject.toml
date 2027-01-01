@@ -113,7 +113,7 @@ dependencies = [
     "tokenizers>=0.23.1,<0.24",
     # The range holds the one minor release that the engine output is checked
     # on. tool.uv.sources picks the CUDA build of this direct requirement.
-    "torch>=2.15,<2.16",
+    "torch>=2.16,<2.17",
     # The image processors of the layout models in transformers import it.
     # The range is the release that pairs with the torch range.
     "torchvision>=0.29.2,<0.30",

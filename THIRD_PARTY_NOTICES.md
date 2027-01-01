@@ -81,10 +81,9 @@ library and the permissive licenses of the PDFium components.
 (MIT). `kernels` can download compiled compute kernels from the Hugging Face
 Hub. raw2md includes no kernel, and it loads every model with the kernels off.
 
-The CUDA libraries are under the licenses of NVIDIA. On Windows, they come
-inside the `torch` wheel. On Linux, the package manager installs them as
-dependencies of `torch`: the `nvidia-*` and `cuda-*` packages. raw2md does
-not distribute them.
+The CUDA libraries are under the licenses of NVIDIA. On Linux and Windows,
+the package manager installs them as dependencies of `torch`: the `nvidia-*`
+and `cuda-*` packages. raw2md does not distribute them.
 
 ## Model weights
 
