@@ -468,6 +468,16 @@ multi-line formula do not count either. If the cut leaves only a fragment of a
 formula, cleaning deletes the whole formula. The repeat then goes into the
 findings as `broken-formula`.
 
+The [marks of lost charts and diagrams](reference.md#charts-of-a-word-file) are
+not a repeat. Each mark stands for a separate object, so cleaning keeps all of
+them:
+
+| In the text | After |
+|---|---|
+| three `[diagram not converted]` in a row, as paragraphs, lines, list items, or quote lines | all three stay |
+| 12 `[chart not converted]` on one line or in one table cell | all 12 stay |
+| `[diagram not converted] Press the button.`, three identical paragraphs | one paragraph: the other text makes it a repeat |
+
 | Threshold | Constant | Module |
 |---|---|---|
 | 3 characters: the shortest piece | `_LOOP_MIN_PERIOD` | `mdtext/loops.py` |

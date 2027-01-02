@@ -347,7 +347,8 @@ For a file with marks, the log holds one warning with their number:
 WARNING: [2/14] report.docx: not converted, marked in the text: 2 charts, 1 diagram
 ```
 
-The quality evaluation does not count the marks as defects. With
+Each object keeps its own mark, also when many equal marks stand in a row. The
+quality evaluation does not count the marks as defects. With
 `--disable-image-extraction`, the tool draws no charts and puts no marks.
 
 Only the main text of the `docx` gets pictures and marks. If the tool cannot
