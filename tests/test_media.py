@@ -788,3 +788,37 @@ def test_drop_nested_images_keeps_a_crop_half_outside_another(
     body = "".join(f"![]({asset})\n" for asset in media)
 
     assert drop_nested_images(media_dir, media, body) == (body, media)
+
+
+def test_drop_furniture_images_drops_a_logo_beside_a_chart(tmp_path: Path) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    logos = tuple(f"_page_{i}_Picture_1.jpeg" for i in range(5))
+    charts = tuple(f"_page_{i}_Chart_0.jpeg" for i in range(5))
+    for asset in logos:
+        (media_dir / asset).write_bytes(_noise_png_bytes(0))
+    for seed, asset in enumerate(charts, start=1):
+        (media_dir / asset).write_bytes(_noise_png_bytes(seed))
+    media = tuple(sorted(logos + charts))
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    new_body, new_media = drop_furniture_images(media_dir, media, body)
+
+    assert new_media == charts
+    assert new_body == "".join(f"![]({asset})\n" for asset in charts)
+
+
+def test_drop_nested_images_keeps_the_chart_of_two_equal_crops(
+    tmp_path: Path,
+) -> None:
+    media_dir = tmp_path / "doc"
+    media_dir.mkdir()
+    media = ("_page_0_Chart_1.png", "_page_0_Picture_0.png")
+    for asset in media:
+        _scene_png(media_dir / asset)
+    body = "".join(f"![]({asset})\n" for asset in media)
+
+    new_body, new_media = drop_nested_images(media_dir, media, body)
+
+    assert new_media == media[:1]
+    assert new_body == f"![]({media[0]})\n"

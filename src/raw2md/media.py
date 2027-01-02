@@ -29,7 +29,7 @@ _PDF_EXTENSION = ".pdf"
 # extracts them as-is and no markdown target renders either format.
 _EMF_EXTENSIONS = frozenset({".emf", ".wmf"})
 
-# raw2md-engine names a picture `_page_<n>_<BlockType>_<index>`.
+# raw2md-engine names a picture `_page_<n>_<Chart|Picture>_<index>`.
 _ENGINE_IMAGE_PAGE_RE = re.compile(r"_page_(\d+)_")
 
 # An 8x8 hash within 4 bits survives crop jitter between pages but keeps

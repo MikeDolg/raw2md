@@ -2156,9 +2156,9 @@ def test_ocr_crops_a_marked_figure_into_the_media_folder(
 
     assert result.outcome is Outcome.OK
     media_dir = resolve_output_target(src).media_dir
-    assert (media_dir / "_page_0_Figure_0.png").is_file()
+    assert (media_dir / "_page_0_Picture_0.png").is_file()
     text = (tmp_path / "a.md").read_text(encoding="utf-8")
-    assert "![](a/_page_0_Figure_0.png)" in text
+    assert "![](a/_page_0_Picture_0.png)" in text
     assert "Fig. 1. A gear." in text
     assert "fig:" not in text
 

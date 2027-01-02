@@ -99,7 +99,9 @@ class HTMLRenderer(BaseRenderer):
                     ref.decompose()
                 elif self.extract_images:
                     image = self.extract_image(document, ref_block_id)
-                    image_name = f"{ref_block_id.to_path()}.{settings.OUTPUT_IMAGE_FORMAT.lower()}"
+                    # The layout files a chart as a figure; the name says chart.
+                    stem = ref_block_id.to_path().replace("_Figure_", "_Chart_")
+                    image_name = f"{stem}.{settings.OUTPUT_IMAGE_FORMAT.lower()}"
                     images[image_name] = image
                     element = BeautifulSoup(
                         f"<p>{content}<img src='{image_name}'></p>", "html.parser"

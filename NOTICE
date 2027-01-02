@@ -761,7 +761,11 @@ of the repository holds each change with its diff.
   of the page and of its direct forms only. The walk of pypdfium2 5 goes
   deeper, where the bounds of an image are not page coordinates (2026-12-31).
   Changed file, under src/raw2md_engine/: `marker/providers/pdf.py`.
+- The file name of a picture that the layout model reads as a chart holds
+  the word `Chart` in place of `Figure`. The block type stays `Figure`
+  (2027-01-02). Changed file, under src/raw2md_engine/:
+  `marker/renderers/html.py`.
 
 Each changed file of `pdftext/` carries a notice at its top.
 
-Last change: 2027-01-01.
+Last change: 2027-01-02.

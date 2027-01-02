@@ -59,9 +59,10 @@ _EDGE_COUNT = 4
 # Box coordinates are thousandths of the page height (y) and width (x).
 _BOX_SCALE = 1000
 
-# The engine names a picture `_page_<n>_<BlockType>_<index>` with a 0-based
+# The engine names a picture `_page_<n>_<Chart|Picture>_<index>` with a 0-based
 # page; a crop shares the scheme, so the media steps read its page the same way.
-_FIGURE_NAME = "_page_{page}_Figure_{index}.png"
+# The type of a crop is unknown, so its name does not promise a chart.
+_CROP_NAME = "_page_{page}_Picture_{index}.png"
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,7 @@ def _place_figures(
                 match.group(1),
             )
             return ""
-        name = _FIGURE_NAME.format(page=page - 1, index=len(crops))
+        name = _CROP_NAME.format(page=page - 1, index=len(crops))
         media_dir.mkdir(parents=True, exist_ok=True)
         image.crop(box).save(media_dir / name, format="PNG")
         crops.append(name)

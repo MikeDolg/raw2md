@@ -525,7 +525,7 @@ def test_rename_images_names_a_link_by_its_box_on_the_page() -> None:
 def test_rename_images_clamps_the_box_to_the_page() -> None:
     pages = [_page(0, [0, 0, 100, 100], [_block(0, 1, [-5, 0, 130, 100])])]
     assert (
-        scoring.rename_images("![](d/_page_0_Figure_1.png)", pages)
+        scoring.rename_images("![](d/_page_0_Chart_1.png)", pages)
         == "![](d/page1_0_0_1000_1000.png)"
     )
 

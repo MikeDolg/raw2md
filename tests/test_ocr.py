@@ -325,10 +325,10 @@ def test_recognize_crops_a_marked_figure_into_the_media_folder(
     result = recognize([_figure_page()], _op(provider), media_dir=media_dir)
 
     assert result.body == (
-        "Text above.\n\n![](_page_0_Figure_0.png)\n\nFig. 1. A gear pair.\n"
+        "Text above.\n\n![](_page_0_Picture_0.png)\n\nFig. 1. A gear pair.\n"
     )
-    assert result.media == ("_page_0_Figure_0.png",)
-    with Image.open(media_dir / "_page_0_Figure_0.png") as crop:
+    assert result.media == ("_page_0_Picture_0.png",)
+    with Image.open(media_dir / "_page_0_Picture_0.png") as crop:
         # Thousandths of 100 x 140: x 20..60, y 14..70.
         assert crop.size == (40, 56)
         assert crop.convert("RGB").getpixel((0, 0)) == (200, 30, 30)
@@ -347,13 +347,13 @@ def test_recognize_numbers_figures_in_page_order(tmp_path: Path) -> None:
     )
 
     assert result.media == (
-        "_page_0_Figure_0.png",
-        "_page_0_Figure_1.png",
-        "_page_1_Figure_0.png",
+        "_page_0_Picture_0.png",
+        "_page_0_Picture_1.png",
+        "_page_1_Picture_0.png",
     )
     assert result.body == (
-        "![](_page_0_Figure_0.png)\n\n![](_page_0_Figure_1.png)\n\n"
-        "![](_page_1_Figure_0.png)\n"
+        "![](_page_0_Picture_0.png)\n\n![](_page_0_Picture_1.png)\n\n"
+        "![](_page_1_Picture_0.png)\n"
     )
     assert all((tmp_path / name).is_file() for name in result.media)
 
@@ -363,7 +363,7 @@ def test_recognize_drops_the_alt_text_of_a_mark(tmp_path: Path) -> None:
 
     result = recognize([_figure_page()], _op(provider), media_dir=tmp_path)
 
-    assert result.body == "![](_page_0_Figure_0.png)\n"
+    assert result.body == "![](_page_0_Picture_0.png)\n"
 
 
 @pytest.mark.parametrize(
@@ -380,8 +380,8 @@ def test_recognize_reads_named_edges_in_any_order(box: str, tmp_path: Path) -> N
 
     result = recognize([_figure_page()], _op(provider), media_dir=tmp_path)
 
-    assert result.media == ("_page_0_Figure_0.png",)
-    with Image.open(tmp_path / "_page_0_Figure_0.png") as crop:
+    assert result.media == ("_page_0_Picture_0.png",)
+    with Image.open(tmp_path / "_page_0_Picture_0.png") as crop:
         assert crop.size == (40, 56)
 
 
@@ -390,7 +390,7 @@ def test_recognize_accepts_decimal_box_coordinates(tmp_path: Path) -> None:
 
     result = recognize([_figure_page()], _op(provider), media_dir=tmp_path)
 
-    assert result.media == ("_page_0_Figure_0.png",)
+    assert result.media == ("_page_0_Picture_0.png",)
 
 
 @pytest.mark.parametrize(
@@ -433,8 +433,8 @@ def test_recognize_keeps_a_valid_mark_beside_an_invalid_one(tmp_path: Path) -> N
     result = recognize([_figure_page()], _op(provider), media_dir=tmp_path)
 
     # The ordinal counts crops, so a dropped mark leaves no gap.
-    assert result.media == ("_page_0_Figure_0.png",)
-    assert result.body == "![](_page_0_Figure_0.png)\n"
+    assert result.media == ("_page_0_Picture_0.png",)
+    assert result.body == "![](_page_0_Picture_0.png)\n"
 
 
 def test_recognize_drops_marks_when_image_extraction_is_off(
