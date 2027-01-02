@@ -23,7 +23,7 @@ from raw2md.engines.base import (
     ConvertOptions,
     Engine,
 )
-from raw2md.engines.docx_objects import file_for_pandoc, unescape_marks
+from raw2md.engines.docx_objects import PandocInput, file_for_pandoc, unescape_marks
 from raw2md.engines.pandoc_tables import flatten_table_cells
 from raw2md.header import ConversionMethod
 
@@ -181,8 +181,8 @@ class PandocEngine(Engine):
         """Convert a .docx to GitHub-Flavored Markdown via pandoc.
 
         pandoc writes media into a nested `media/` subfolder, so `media` names
-        carry that prefix (`media/image1.png`) until the pipeline lifts them
-        flat. A source with no images leaves no folder. With `extract_media`
+        carry that prefix (`media/image1.png`) until the pipeline renames
+        them. A source with no images leaves no folder. With `extract_media`
         off a chart leaves no picture and no mark, like any other image.
         """
         pandoc = _pandoc_bin()
@@ -201,11 +201,11 @@ class PandocEngine(Engine):
             with (
                 file_for_pandoc(source, self._temp_root)
                 if options.extract_media
-                else nullcontext(source)
-            ) as path:
-                tree = _folded_tree(path, extra_args, pandoc)
+                else nullcontext(PandocInput(source))
+            ) as pandoc_input:
+                tree = _folded_tree(pandoc_input.path, extra_args, pandoc)
             body = _write_markdown(tree, pandoc)
-            if path != source:
+            if pandoc_input.path != source:
                 body = unescape_marks(body)
         except ConversionError:
             _cleanup_media_dir(media_dir, media_dir_existed)
@@ -222,4 +222,6 @@ class PandocEngine(Engine):
                 if p.is_file()
             )
 
-        return ConversionResult(body=body, media=media)
+        # pandoc extracts a picture of the docx under `media/` by its file name.
+        charts = tuple(f"media/{name}" for name in pandoc_input.charts)
+        return ConversionResult(body=body, media=media, charts=charts)

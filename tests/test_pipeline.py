@@ -732,6 +732,22 @@ def test_llm_flags_recorded_as_none_in_base_run(tmp_path: Path) -> None:
     assert "llm_ocr" not in (tmp_path / "a.md").read_text(encoding="utf-8")
 
 
+def test_md_route_keeps_the_names_of_the_pictures(tmp_path: Path) -> None:
+    names = ["note/chart1.svg", "note/media/image1.png"]
+    for name in names:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"img")
+    src = tmp_path / "note.md"
+    links = [f"![Pump]({name})" for name in names]
+    src.write_text("\n\n".join([OK_BODY, *links, ""]), encoding="utf-8")
+
+    run_one(src, EngineRegistry([]))
+
+    result = (tmp_path / "note_cleaned.md").read_text(encoding="utf-8")
+    assert all(link in result for link in links)
+    assert all((tmp_path / name).is_file() for name in names)
+
+
 def test_md_route_redirects_relative_links_for_output_dir(tmp_path: Path) -> None:
     src_dir = tmp_path / "src"
     src_dir.mkdir()

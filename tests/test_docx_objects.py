@@ -32,7 +32,7 @@ from raw2md.engines import (
     PandocEngine,
     docx_objects,
 )
-from raw2md.engines.docx_objects import file_for_pandoc
+from raw2md.engines.docx_objects import PandocInput, file_for_pandoc
 from raw2md.header import ConversionMethod, ResultStatus, strip_own_header
 from raw2md.mdtext.lines import is_lost_object_line
 from raw2md.pipeline import RunContext, process_file
@@ -255,6 +255,7 @@ def test_a_chart_is_a_picture_of_its_size_in_its_place(
 
     assert _blocks(result) == ["Before.", _PICTURE, "Figure 1. Flow of the pump."]
     assert result.media == ("media/chart1.svg",)
+    assert result.charts == result.media
     svg = (tmp_path / "media/media/chart1.svg").read_text(encoding="utf-8")
     assert 'width="400" height="200"' in svg
     assert "Pump flow" in svg
@@ -318,8 +319,9 @@ def test_a_taken_picture_name_is_not_reused(tmp_path: Path) -> None:
         tmp_path, _paragraph(_run(_chart())), _paragraph(_run(_PHOTO)), extra=extra
     )
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        parts = _parts(path)
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        parts = _parts(given.path)
+        assert given.charts == ("chart3.svg",)
 
     assert parts["word/media/Chart1.SVG"] == b"<svg/>"
     assert parts["media/chart2.svg"] == b"<svg/>"
@@ -339,8 +341,8 @@ def test_a_picture_name_is_not_the_id_of_a_relationship(tmp_path: Path) -> None:
         for name, content in parts.items():
             archive.writestr(name, content)
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        copy = _parts(path)
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        copy = _parts(given.path)
 
     assert copy[links].count(b'Id="chart1.svg"') == 1
     assert b"Pump flow" in copy["word/media/chart2.svg"]
@@ -455,6 +457,7 @@ def test_the_fallback_picture_of_a_newer_chart_type_stays(
     result = _convert(tmp_path, source)
 
     assert result.media == ("media/photo.png",)
+    assert result.charts == ()
     assert _blocks(result) == ["<photo.png width:4.16667in;height:2.08333in>"]
     assert _warnings(caplog) == []
 
@@ -490,8 +493,8 @@ def test_an_object_of_a_text_box_is_counted_once(
         ),
     )
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        text = _parts(path)["word/document.xml"]
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        text = _parts(given.path)["word/document.xml"]
 
     assert text.count(b"[diagram not converted]") == 2
     assert text.count(b"Inside.") == 2
@@ -522,8 +525,8 @@ def test_a_deleted_object_leaves_no_mark(
     deleted = f'<w:del w:id="1" w:author="A">{_run(_DIAGRAM)}</w:del>'
     source = _docx(tmp_path, _paragraph(_run(_text("Text.")), deleted))
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        assert path == source
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        assert given == PandocInput(source)
     assert _warnings(caplog) == []
 
 
@@ -624,8 +627,8 @@ def test_the_copy_changes_only_the_edited_parts(tmp_path: Path) -> None:
     )
     before = _parts(source)
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        after = _parts(path)
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        after = _parts(given.path)
 
     edited = {"word/document.xml", "word/_rels/document.xml.rels"}
     assert after.keys() == before.keys() | {"word/media/chart1.svg"}
@@ -638,8 +641,8 @@ def test_the_same_file_gives_the_same_copy(tmp_path: Path) -> None:
 
     copies = []
     for _ in range(2):
-        with file_for_pandoc(source, tmp_path / "temp") as path:
-            copies.append(path.read_bytes())
+        with file_for_pandoc(source, tmp_path / "temp") as given:
+            copies.append(given.path.read_bytes())
 
     assert copies[0] == copies[1]
 
@@ -647,8 +650,8 @@ def test_the_same_file_gives_the_same_copy(tmp_path: Path) -> None:
 def test_a_file_without_objects_is_read_without_a_copy(tmp_path: Path) -> None:
     source = _docx(tmp_path, _paragraph(_run(_text("Text."))), _paragraph(_run(_PHOTO)))
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        assert path == source
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        assert given == PandocInput(source)
     assert not (tmp_path / "temp").exists()
 
 
@@ -683,8 +686,8 @@ def test_broken_xml_after_the_edits_leaves_the_source(
     )
     monkeypatch.setattr(docx_objects, "escape", lambda _text: "<broken")
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        assert path == source
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        assert given == PandocInput(source)
 
     (warning,) = _warnings(caplog)
     assert warning.startswith("could not put the charts and diagrams of doc.docx")
@@ -701,8 +704,8 @@ def test_a_failed_copy_leaves_the_source(
     source = _docx(tmp_path, _paragraph(_run(_chart())))
     monkeypatch.setattr(docx_objects, "_write_copy", fail)
 
-    with file_for_pandoc(source, tmp_path / "temp") as path:
-        assert path == source
+    with file_for_pandoc(source, tmp_path / "temp") as given:
+        assert given == PandocInput(source)
 
     assert list((tmp_path / "temp").iterdir()) == []
     (warning,) = _warnings(caplog)
@@ -741,7 +744,11 @@ def test_a_run_writes_the_picture_beside_the_result(tmp_path: Path) -> None:
         for n in range(1, 9)
     ]
     source = _docx(
-        tmp_path, *text, _paragraph(_run(_chart())), _paragraph(_run(_chart("rId2")))
+        tmp_path,
+        *text,
+        _paragraph(_run(_chart())),
+        _paragraph(_run(_PHOTO)),
+        _paragraph(_run(_chart("rId2"))),
     )
     context = RunContext(
         config=make_run_config(source),
@@ -754,6 +761,11 @@ def test_a_run_writes_the_picture_beside_the_result(tmp_path: Path) -> None:
 
     _, body = strip_own_header((tmp_path / "doc.md").read_text(encoding="utf-8"))
     assert result.status is ResultStatus.OK
-    assert 'src="doc/chart1.svg"' in body
+    assert re.findall(r'src="([^"]*)"', body) == [
+        "doc/Chart_1.svg",
+        "doc/Picture_2.png",
+    ]
     assert "\n[chart not converted: " in body
-    assert [path.name for path in (tmp_path / "doc").iterdir()] == ["chart1.svg"]
+    names = {path.name for path in (tmp_path / "doc").iterdir()}
+    assert names == {"Chart_1.svg", "Picture_2.png"}
+    assert (tmp_path / "doc/Picture_2.png").read_bytes() == _PNG

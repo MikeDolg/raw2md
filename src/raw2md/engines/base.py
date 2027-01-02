@@ -90,13 +90,15 @@ class ConversionResult:
     the page count of the pdf the engine converted (the source, or the
     assembled pdf of the djvu chain), the density denominator; None when there
     is no such count. `source_pdf` is the assembled pdf left in `scratch_dir`
-    for inspection; None when the engine converted the source itself.
+    for inspection; None when the engine converted the source itself. `charts`
+    lists the names in `media` of the pictures that raw2md drew from chart data.
     """
 
     body: str
     media: tuple[str, ...] = ()
     source_pages: int | None = None
     source_pdf: Path | None = None
+    charts: tuple[str, ...] = ()
 
 
 def _normalize_ext(extension: str) -> str:

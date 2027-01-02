@@ -445,10 +445,14 @@ class _Editor:
 
 @dataclass(frozen=True)
 class _Changes:
-    """The changed and the new parts of the copy, and the kinds of its marks."""
+    """The changed and the new parts of the copy, and the kinds of its marks.
+
+    `charts` holds the file names of the drawn charts.
+    """
 
     parts: dict[str, bytes]
     lost: list[str]
+    charts: tuple[str, ...]
 
 
 def _changes(archive: ZipFile) -> _Changes | None:
@@ -486,7 +490,7 @@ def _changes(archive: ZipFile) -> _Changes | None:
         expat.ParserCreate(namespace_separator=" ").Parse(content, True)
     for picture, svg in editor.pictures.items():
         parts[posixpath.join(folder, "media", picture)] = svg.encode("utf-8")
-    return _Changes(parts, editor.lost)
+    return _Changes(parts, editor.lost, tuple(editor.pictures))
 
 
 def _with_relations(data: bytes, pictures: dict[str, str]) -> bytes:
@@ -512,8 +516,16 @@ def _write_copy(source: Path, parts: dict[str, bytes], copy: Path) -> None:
             target.writestr(ZipInfo(name), content)
 
 
+@dataclass(frozen=True)
+class PandocInput:
+    """The file that pandoc reads, and the names of the charts drawn into it."""
+
+    path: Path
+    charts: tuple[str, ...] = ()
+
+
 @contextmanager
-def file_for_pandoc(source: Path, temp_root: Path) -> Iterator[Path]:
+def file_for_pandoc(source: Path, temp_root: Path) -> Iterator[PandocInput]:
     """Yield the file that pandoc reads in place of this Word file.
 
     It is a copy with the charts as pictures and with marks, removed on exit,
@@ -521,14 +533,14 @@ def file_for_pandoc(source: Path, temp_root: Path) -> Iterator[Path]:
     source too: the text without its charts is worth more than no result.
     """
     with ExitStack() as stack:
-        path = source
+        result = PandocInput(source)
         try:
             with ZipFile(source) as archive:
                 changes = _changes(archive)
             if changes is not None:
                 folder = stack.enter_context(work_dir(temp_root, _WORK_PREFIX))
                 _write_copy(source, changes.parts, folder / _COPY_NAME)
-                path = folder / _COPY_NAME
+                result = PandocInput(folder / _COPY_NAME, changes.charts)
                 _warn_of_marks(source, changes.lost)
         except (*_ARCHIVE_ERRORS, expat.ExpatError, ValueError) as error:
             _logger.warning(
@@ -536,7 +548,7 @@ def file_for_pandoc(source: Path, temp_root: Path) -> Iterator[Path]:
                 source.name,
                 error,
             )
-        yield path
+        yield result
 
 
 def _warn_of_marks(source: Path, lost: list[str]) -> None:

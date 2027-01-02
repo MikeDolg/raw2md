@@ -1,10 +1,9 @@
 """Media asset post-processing after conversion: pictures, not markup.
 
 Runs right after the engine returns, in this order: furniture drop, image
-dedup, nested picture drop, pandoc's nested `media/` lift, EMF/WMF render,
-then link rewrite. Each
-step is a no-op on an empty media tuple, so a route with extraction disabled
-or an engine that embeds no pictures pays nothing.
+dedup, nested picture drop, docx picture names, EMF/WMF render, then link
+rewrite. Each step is a no-op on an empty media tuple, so a route with
+extraction disabled or an engine that embeds no pictures pays nothing.
 """
 
 from __future__ import annotations
@@ -299,39 +298,46 @@ def dedupe_repeated_images(
     return _rename_media_links(body, media, duplicates), new_media
 
 
-def flatten_pandoc_media(media_dir: Path, media: tuple[str, ...]) -> tuple[str, ...]:
-    """Lift pandoc's `<media_dir>/media` nesting up to `<media_dir>` itself.
+def name_docx_pictures(
+    media_dir: Path, media: tuple[str, ...], body: str, charts: tuple[str, ...]
+) -> tuple[str, tuple[str, ...]]:
+    """Move pandoc's `media/` files up to `<media_dir>` as `Chart_1`, `Picture_2`.
 
-    The check is structural, so engine output passes unchanged. The body
-    needs no edit: `rewrite_media_links` falls back to the basename. A name
-    taken at the top level stays nested, with a log note.
+    One count runs through the document, in the order of the first links; a file
+    without a link comes after them. `charts` names the files that raw2md drew.
+    The check is structural, so engine output passes unchanged. A file whose
+    new name is taken stays nested under its old name, with a log note.
     """
-    nested = media_dir / "media"
-    if not nested.is_dir():
-        return media
-    lifted: dict[str, str] = {}
-    for asset in media:
-        parts = Path(asset).parts
-        if len(parts) < 2 or parts[0] != "media":
-            continue
-        rel = Path(*parts[1:])
-        dest = media_dir / rel
-        if dest.exists():
+    nested = tuple(asset for asset in media if asset.startswith("media/"))
+    if not nested:
+        return body, media
+    renamed: dict[str, str] = {}
+    for number, asset in enumerate(_in_text_order(body, media, nested), start=1):
+        kind = "Chart" if asset in charts else "Picture"
+        name = f"{kind}_{number}{Path(asset).suffix}"
+        if (media_dir / name).exists():
             _logger.warning(
-                "could not flatten %s: %s already exists in %s",
-                asset,
-                rel.as_posix(),
-                media_dir,
+                "could not rename %s: %s already exists in %s", asset, name, media_dir
             )
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        (media_dir / asset).rename(dest)
-        lifted[asset] = rel.as_posix()
-    if not lifted:
-        return media
-    if not any(p.is_file() for p in nested.rglob("*")):
-        shutil.rmtree(nested, ignore_errors=True)
-    return tuple(lifted.get(asset, asset) for asset in media)
+        (media_dir / asset).rename(media_dir / name)
+        renamed[asset] = name
+    if not any(p.is_file() for p in (media_dir / "media").rglob("*")):
+        shutil.rmtree(media_dir / "media", ignore_errors=True)
+    new_media = tuple(renamed.get(asset, asset) for asset in media)
+    return _rename_media_links(body, media, renamed), new_media
+
+
+def _in_text_order(
+    body: str, media: tuple[str, ...], nested: tuple[str, ...]
+) -> list[str]:
+    """The `nested` assets by their first link in `body`, then the others by name."""
+    links = [*IMAGE_RE.finditer(body), *HTML_IMG_RE.finditer(body)]
+    links.sort(key=lambda match: match.start())
+    linked = (_rewritable_asset(match.group(2), media) for match in links)
+    wanted = set(nested)
+    ordered = [asset for asset in linked if asset in wanted]
+    return list(dict.fromkeys([*ordered, *sorted(nested)]))
 
 
 def convert_emf_media(
@@ -406,13 +412,16 @@ def _renamed_link_target(
 ) -> str | None:
     """The link text for `link_target` after its asset was renamed, or None.
 
-    The lookup guarantees `link_target` ends with the old name, so only that
-    tail is swapped.
+    The lookup guarantees `link_target` ends with the old path or with its
+    basename, so only that tail is swapped.
     """
     asset = _rewritable_asset(link_target, media)
     if asset is None or asset not in renamed:
         return None
-    return link_target[: -len(asset)] + renamed[asset]
+    tail = asset
+    if not ("/" + link_target.replace("\\", "/")).endswith("/" + asset):
+        tail = asset.rsplit("/", 1)[-1]
+    return link_target[: -len(tail)] + renamed[asset]
 
 
 def rewrite_media_links(body: str, target: OutputTarget, media: tuple[str, ...]) -> str:
@@ -465,10 +474,11 @@ def is_rewritable_target(target: str) -> bool:
 
 def _match_asset(norm: str, media: tuple[str, ...]) -> str | None:
     """Find the extracted asset a normalized link target refers to, if any."""
-    # The full relative path first.
-    for asset in media:
-        if norm == asset or norm.endswith("/" + asset):
-            return asset
+    # The full relative path first. The longest match wins: `media/a.png` also
+    # ends with the name of a flat `a.png`, which is another file.
+    matches = [a for a in media if norm == a or norm.endswith("/" + a)]
+    if matches:
+        return max(matches, key=len)
     # Fall back to the basename, which is how the engine references flat assets.
     base = norm.rsplit("/", 1)[-1]
     for asset in media:

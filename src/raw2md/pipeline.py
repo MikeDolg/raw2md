@@ -70,8 +70,8 @@ from raw2md.media import (
     dedupe_repeated_images,
     drop_furniture_images,
     drop_nested_images,
-    flatten_pandoc_media,
     is_rewritable_target,
+    name_docx_pictures,
     rewrite_media_links,
 )
 from raw2md.output import (
@@ -513,7 +513,9 @@ def _finish_engine(
         _discard_result(target)
         return FileResult(Outcome.NO_RESULT, None)
 
-    body = _settle_media(source, target, result.body, result.media)
+    body = _settle_media(
+        source, target, result.body, result.media, charts=result.charts
+    )
     conversion = _Conversion(
         body=body,
         method=start.method,
@@ -536,17 +538,18 @@ def _settle_media(
     media: tuple[str, ...],
     *,
     dedupe: bool = True,
+    charts: tuple[str, ...] = (),
 ) -> str:
     """Run the `raw2md.media` steps in their order; return the linked body.
 
     `dedupe` is off for OCR crops: the source image objects say nothing about
-    which crop shows what.
+    which crop shows what. `charts` comes from `ConversionResult`.
     """
     body, media = drop_furniture_images(target.media_dir, media, body)
     if dedupe:
         body, media = dedupe_repeated_images(source, target.media_dir, media, body)
     body, media = drop_nested_images(target.media_dir, media, body)
-    media = flatten_pandoc_media(target.media_dir, media)
+    body, media = name_docx_pictures(target.media_dir, media, body, charts)
     body, media = convert_emf_media(target.media_dir, media, body)
     return rewrite_media_links(body, target, media)
 

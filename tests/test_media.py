@@ -21,7 +21,7 @@ from raw2md.media import (
     dedupe_repeated_images,
     drop_furniture_images,
     drop_nested_images,
-    flatten_pandoc_media,
+    name_docx_pictures,
     rewrite_media_links,
 )
 from raw2md.output import OutputTarget, resolve_output_target
@@ -431,63 +431,195 @@ def test_drop_furniture_images_drops_an_html_img_reference(tmp_path: Path) -> No
     assert "<img" not in new_body
 
 
-def test_flatten_pandoc_media_lifts_nested_files(tmp_path: Path) -> None:
+def _pandoc_media(tmp_path: Path, *names: str) -> tuple[Path, tuple[str, ...]]:
+    """Files as pandoc leaves them under `media/`; each holds its own old name."""
     media_dir = tmp_path / "doc"
-    nested = media_dir / "media"
-    nested.mkdir(parents=True)
-    (nested / "image1.png").write_bytes(b"a")
-    (nested / "image2.emf").write_bytes(b"b")
+    for name in names:
+        path = media_dir / "media" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+    return media_dir, tuple(f"media/{name}" for name in names)
 
-    new_media = flatten_pandoc_media(
-        media_dir, ("media/image1.png", "media/image2.emf")
+
+def _contents(media_dir: Path) -> dict[str, str]:
+    return {
+        path.relative_to(media_dir).as_posix(): path.read_text(encoding="utf-8")
+        for path in media_dir.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_docx_pictures_take_numbers_in_the_order_of_the_text(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(
+        tmp_path, "chart1.svg", "image1.png", "image10.jpeg", "image2.png"
+    )
+    body = (
+        "![a](/out/doc/media/image2.png) and\n"
+        '<img src="D:\\out\\doc\\media\\chart1.svg" style="width:1in" />\n\n'
+        "![b](/out/doc/media/image10.jpeg)\n\n"
+        '<img src="/out/doc/media/image1.png" />\n'
     )
 
-    assert new_media == ("image1.png", "image2.emf")
-    assert (media_dir / "image1.png").read_bytes() == b"a"
-    assert (media_dir / "image2.emf").read_bytes() == b"b"
-    assert not nested.exists()
+    new_body, new_media = name_docx_pictures(
+        media_dir, media, body, ("media/chart1.svg",)
+    )
+
+    assert rewrite_media_links(new_body, _target(tmp_path, "doc.docx"), new_media) == (
+        "![a](doc/Picture_1.png) and\n"
+        '<img src="doc/Chart_2.svg" style="width:1in" />\n\n'
+        "![b](doc/Picture_3.jpeg)\n\n"
+        '<img src="doc/Picture_4.png" />\n'
+    )
+    assert new_media == (
+        "Chart_2.svg",
+        "Picture_4.png",
+        "Picture_3.jpeg",
+        "Picture_1.png",
+    )
+    assert _contents(media_dir) == {
+        "Picture_1.png": "image2.png",
+        "Chart_2.svg": "chart1.svg",
+        "Picture_3.jpeg": "image10.jpeg",
+        "Picture_4.png": "image1.png",
+    }
+    assert not (media_dir / "media").exists()
 
 
-def test_flatten_pandoc_media_collision_leaves_file_nested(
+def test_a_docx_picture_used_twice_is_one_file_with_one_number(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "image1.png", "image2.png")
+    body = "![](media/image2.png)\n![](media/image2.png)\n![](media/image1.png)\n"
+
+    new_body, _ = name_docx_pictures(media_dir, media, body, ())
+
+    assert new_body == "![](Picture_1.png)\n![](Picture_1.png)\n![](Picture_2.png)\n"
+    assert _contents(media_dir) == {
+        "Picture_1.png": "image2.png",
+        "Picture_2.png": "image1.png",
+    }
+
+
+def test_docx_pictures_without_a_link_are_numbered_last(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "c.png", "b.png", "a.png")
+
+    new_body, _ = name_docx_pictures(media_dir, media, "![](media/c.png)\n", ())
+
+    assert new_body == "![](Picture_1.png)\n"
+    assert _contents(media_dir) == {
+        "Picture_1.png": "c.png",
+        "Picture_2.png": "a.png",
+        "Picture_3.png": "b.png",
+    }
+
+
+def test_docx_pictures_with_names_like_the_new_ones_are_not_mixed_up(
+    tmp_path: Path,
+) -> None:
+    # `chart1.svg` is a file of the docx here, not a chart that raw2md drew.
+    media_dir, media = _pandoc_media(
+        tmp_path, "Picture_2.png", "chart1.svg", "picture_1.png"
+    )
+    body = "![](media/Picture_2.png)\n![](media/picture_1.png)\n![](media/chart1.svg)\n"
+
+    new_body, _ = name_docx_pictures(media_dir, media, body, ())
+
+    assert new_body == "![](Picture_1.png)\n![](Picture_2.png)\n![](Picture_3.svg)\n"
+    assert _contents(media_dir) == {
+        "Picture_1.png": "Picture_2.png",
+        "Picture_2.png": "picture_1.png",
+        "Picture_3.svg": "chart1.svg",
+    }
+
+
+def test_a_docx_picture_in_a_subfolder_is_moved_up(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "a.png", "sub/media/a.png")
+    body = "![](/out/media/sub/media/a.png)\n![](/out/media/a.png)\n"
+
+    new_body, _ = name_docx_pictures(media_dir, media, body, ())
+
+    assert new_body == "![](/out/Picture_1.png)\n![](/out/Picture_2.png)\n"
+    assert _contents(media_dir) == {
+        "Picture_1.png": "sub/media/a.png",
+        "Picture_2.png": "a.png",
+    }
+    assert not (media_dir / "media").exists()
+
+
+def test_a_docx_picture_whose_new_name_is_taken_keeps_its_file(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    media_dir = tmp_path / "doc"
-    nested = media_dir / "media"
-    nested.mkdir(parents=True)
-    (media_dir / "image1.png").write_bytes(b"top-level")
-    (nested / "image1.png").write_bytes(b"nested")
-    (nested / "image2.png").write_bytes(b"lifts fine")
+    media_dir, media = _pandoc_media(tmp_path, "Picture_2.png", "image1.png")
+    (media_dir / "Picture_1.png").write_text("taken", encoding="utf-8")
+    body = "![](/out/doc/media/Picture_2.png)\n![](/out/doc/media/image1.png)\n"
 
     with caplog.at_level(logging.WARNING):
-        new_media = flatten_pandoc_media(
-            media_dir, ("media/image1.png", "media/image2.png")
-        )
+        new_body, new_media = name_docx_pictures(media_dir, media, body, ())
 
-    assert new_media == ("media/image1.png", "image2.png")
-    assert (nested / "image1.png").read_bytes() == b"nested"
-    assert (media_dir / "image1.png").read_bytes() == b"top-level"
-    assert (media_dir / "image2.png").read_bytes() == b"lifts fine"
-    assert "image1.png" in caplog.text
+    assert new_media == ("media/Picture_2.png", "Picture_2.png")
+    for order in (new_media, new_media[::-1]):
+        linked = rewrite_media_links(new_body, _target(tmp_path, "doc.docx"), order)
+        assert linked == "![](doc/media/Picture_2.png)\n![](doc/Picture_2.png)\n"
+    assert _contents(media_dir) == {
+        "Picture_1.png": "taken",
+        "media/Picture_2.png": "Picture_2.png",
+        "Picture_2.png": "image1.png",
+    }
+    assert "Picture_1.png already exists" in caplog.text
 
 
-def test_flatten_pandoc_media_no_nested_media_is_noop(tmp_path: Path) -> None:
+def test_a_remote_picture_of_a_docx_keeps_its_address_and_takes_no_number(
+    tmp_path: Path,
+) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "image1.png")
+    remote = (
+        '![](https://example.com/media/image1.png)\n<img src="https://a.b/c.png">\n'
+    )
+
+    new_body, _ = name_docx_pictures(
+        media_dir, media, remote + "![](media/image1.png)\n", ()
+    )
+
+    assert new_body == remote + "![](Picture_1.png)\n"
+
+
+def test_a_link_by_the_bare_name_of_a_docx_picture_is_renamed(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "image1.png")
+
+    new_body, _ = name_docx_pictures(
+        media_dir, media, "`![](image1.png)` `![](some/long/path/image1.png)`\n", ()
+    )
+
+    assert new_body == "`![](Picture_1.png)` `![](some/long/path/Picture_1.png)`\n"
+
+
+def test_an_emf_picture_keeps_its_number_as_a_png(tmp_path: Path) -> None:
+    media_dir, media = _pandoc_media(tmp_path, "image1.emf", "image1.png")
+    (media_dir / media[0]).write_bytes(_png_bytes())
+    body = "![](media/image1.png)\n![](media/image1.emf)\n"
+
+    body, media = name_docx_pictures(media_dir, media, body, ())
+    body, media = convert_emf_media(media_dir, media, body)
+
+    assert body == "![](Picture_1.png)\n![](Picture_2.png)\n"
+    assert media == ("Picture_2.png", "Picture_1.png")
+    assert {path.name for path in media_dir.iterdir()} == set(media)
+    assert (media_dir / "Picture_1.png").read_text(encoding="utf-8") == "image1.png"
+
+
+def test_engine_pictures_keep_their_names(tmp_path: Path) -> None:
     # The engine puts assets directly in media_dir, with no `media/` level.
     media_dir = tmp_path / "doc"
     media_dir.mkdir()
-    (media_dir / "_page_0_Picture_0.jpeg").write_bytes(b"x")
+    (media_dir / "_page_0_Chart_0.jpeg").write_bytes(b"x")
+    media = ("_page_0_Chart_0.jpeg",)
+    body = "![](_page_0_Chart_0.jpeg)\n"
 
-    new_media = flatten_pandoc_media(media_dir, ("_page_0_Picture_0.jpeg",))
+    assert name_docx_pictures(media_dir, media, body, ()) == (body, media)
+    assert (media_dir / media[0]).exists()
 
-    assert new_media == ("_page_0_Picture_0.jpeg",)
 
-
-def test_flatten_pandoc_media_missing_media_dir_is_noop(tmp_path: Path) -> None:
+def test_docx_picture_names_without_a_media_folder(tmp_path: Path) -> None:
     # --disable-image-extraction: no media folder exists.
-    media_dir = tmp_path / "doc"
-
-    new_media = flatten_pandoc_media(media_dir, ())
-
-    assert new_media == ()
+    assert name_docx_pictures(tmp_path / "doc", (), "Text.\n", ()) == ("Text.\n", ())
 
 
 def test_convert_emf_media_renders_and_renames(tmp_path: Path) -> None:
