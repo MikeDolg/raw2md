@@ -70,10 +70,11 @@ dependencies = [
     # minimal Linux image may lack one too. No upper bound: releases are
     # calendar-dated data with no API to break.
     "tzdata>=2023.3",
-    # Runs the bundled katex.min.js, the judge of formula validity, without
-    # Node and identically on every machine. Costs the 3.11 floor and ~23 MB.
+    # Runs the bundled katex.min.js, the judge of formula validity, and the
+    # bundled echarts.common.min.js, which draws charts, without Node and
+    # identically on every machine. Costs the 3.11 floor and ~23 MB.
     "quickjs-rs>=0.2.5,<0.5",
-    # raw2md.katex catches its abort by type. Unpinned: the quickjs-rs pin
+    # raw2md.katex and raw2md.echarts catch its abort by type. Unpinned: the quickjs-rs pin
     # decides which build installs.
     "wasmtime",
     # Reaches the TLS stack through httpx. 2026.10.19 is the first release

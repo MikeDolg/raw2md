@@ -42,6 +42,7 @@ The guide to each stage is in `docs/`.
 | `src/raw2md/keywords.yaml` | the words that the cleaning rules look for |
 | `src/raw2md/prompts.py` | the default prompts of the LLM stages |
 | `src/raw2md/katex.min.js` | KaTeX, which checks that a formula is valid |
+| `src/raw2md/echarts.common.min.js` | Apache ECharts, which draws a chart |
 | `tests/` | the tests; `tests/cleaning/` holds the tests of `src/raw2md/cleaning/`, and `tests/engine/` holds the tests of `src/raw2md_engine/` |
 | `tests/corpus/`, `tests/synthesis/` | the reference Markdown and the round-trip harness |
 | `benchmarks/` | the MPDocBench runner and its results |

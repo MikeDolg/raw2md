@@ -10,9 +10,10 @@
 # Scripts that must stay LF to run on Linux.
 *.sh text eol=lf
 
-# The vendored KaTeX bundle is minified onto a single 270 KB line: a text diff
-# of it prints the whole file and says nothing.
+# The vendored KaTeX and ECharts bundles are minified onto lines of hundreds of
+# kilobytes: a text diff of one prints the whole file and says nothing.
 src/raw2md/katex.min.js -diff
+src/raw2md/echarts.common.min.js -diff
 
 # Binary files: never normalize line endings, never diff as text.
 *.pdf  binary
