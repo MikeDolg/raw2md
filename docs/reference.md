@@ -56,7 +56,7 @@ set another folder with `-o`.
 | `-v` | `--version` | prints the version and exits | – |
 | `-h` | `--help` | prints the list of flags and exits | – |
 | – | `--llm-latex-fix` | lets inspection rewrite any formula; rejected without `-i` | off |
-| – | `--disable-image-extraction` | does not extract images; the links to them are deleted, and the captions stay | extracts |
+| – | `--disable-image-extraction` | does not extract images; the links to them are deleted, and the captions stay; the [charts of a Word file](#charts-of-a-word-file) leave no picture and no mark | extracts |
 | – | `--no-yaml` | removes the header from the result | with the header |
 | – | `--cuda on\|off` | `on`: the GPU if CUDA is available, otherwise the CPU with a log entry; `off`: the CPU only | `on` |
 | – | `--no-log-file` | does not write the detailed log | writes the log |
@@ -305,6 +305,53 @@ These limits apply:
 
 [Cleaning](cleaning.md#1-headings) reads the levels of the headings from this
 list.
+
+### Charts of a Word file
+
+A `docx` stores a chart as data, not as a picture. The tool draws the chart
+from this data and puts an SVG picture in its place. The pictures go into the
+image folder under the names `chart1.svg`, `chart2.svg`, and so on. A chart
+that the tool cannot draw leaves a mark in the text:
+
+| In the `docx` | In the result |
+|---|---|
+| A column, bar, line, area, pie, doughnut, or scatter chart | `<img src="report/chart1.svg" style="width:4.16667in;height:2.08333in" />` |
+| A chart of another type, such as a radar or a bubble chart | `[chart not converted: Pump flow by month]` |
+| The same chart without a title | `[chart not converted]` |
+| A SmartArt diagram | `[diagram not converted]` |
+
+A combination of column, bar, line, area, and scatter charts is one picture,
+also with a second value axis. If one type of the combination is not in the
+table, the whole chart becomes a mark. A 3D chart is drawn flat.
+
+The numbers, the names, and the categories are the values that Word saved with
+the chart. The tool does not open the Excel workbook inside the `docx`. The
+picture differs from the view in Word:
+
+- the fonts, the spacing, and the effects are not the same;
+- the trend lines and the error bars are absent;
+- the points of a date axis stand at equal distances, also when the dates do
+  not;
+- an empty point never becomes a zero.
+
+The tool also puts a mark when it cannot draw the data correctly. Examples are
+a chart without saved values, a pie with a negative value, and a logarithmic
+axis with a zero.
+
+A newer chart type, such as a waterfall, can have a replacement picture in the
+file. This picture then stays in the result, without a mark.
+
+For a file with marks, the log holds one warning with their number:
+
+```text
+WARNING: [2/14] report.docx: not converted, marked in the text: 2 charts, 1 diagram
+```
+
+The marks do not change the quality score. With `--disable-image-extraction`,
+the tool draws no charts and puts no marks.
+
+Only the main text of the `docx` gets pictures and marks. If the tool cannot
+put them there, it writes a warning and converts the file without the charts.
 
 ### Names
 
@@ -805,6 +852,8 @@ The console always shows:
   and their scores, and, if there is one, a [hint](quality.md#hints-in-the-log)
   from the quality evaluation guide;
 - the errors;
+- a warning for each `docx` with [marks](#charts-of-a-word-file) in place of its
+  charts or diagrams;
 - with `-s`, a line about each result that the tool kept;
 - the warnings about the [engine workers](#engine-workers);
 - the summary line: the number of files, the time, the speed in files per
