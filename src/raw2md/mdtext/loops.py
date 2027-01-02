@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from raw2md.mdtext.lines import mask_lost_object_marks
+from raw2md.mdtext.lines import lost_object_mark_ranges
 from raw2md.mdtext.links import mask_addresses
 from raw2md.mdtext.math_spans import math_span_ranges, math_spans
 from raw2md.mdtext.zones import mask_inline_code
@@ -154,12 +154,24 @@ def _collapse_math_loops(span: str) -> str:
 def _collapse_prose_loops(text: str) -> str:
     """Collapse the loops of `text` outside math.
 
-    Code, addresses, and marks of lost objects are masked.
+    Code and addresses are masked. A mark of a lost object bounds the search:
+    a mask would let a run start inside it and hide the real run that follows.
     """
-    masked = mask_lost_object_marks(mask_addresses(text))
-    return _collapse_loops(
-        text, _is_prose_loop_unit, _PROSE_LOOP_MIN_REPEATS, scan=masked
-    )
+    masked = mask_addresses(text)
+    out: list[str] = []
+    last = 0
+    for start, end in [*lost_object_mark_ranges(masked), (len(text), len(text))]:
+        out.append(
+            _collapse_loops(
+                text[last:start],
+                _is_prose_loop_unit,
+                _PROSE_LOOP_MIN_REPEATS,
+                scan=masked[last:start],
+            )
+        )
+        out.append(text[start:end])
+        last = end
+    return "".join(out)
 
 
 def _collapse_loops(

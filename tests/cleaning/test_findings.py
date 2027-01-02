@@ -520,6 +520,15 @@ def test_a_loop_beside_a_mark_on_one_line_is_still_cut() -> None:
     assert cleaned.count("contract") < 3
 
 
+@pytest.mark.parametrize("gap", ["", " "])
+def test_a_loop_touching_a_mark_is_still_cut(gap: str) -> None:
+    loop = "the contract of " * 10
+    for body in (f"{_DIAGRAM_MARK}{gap}{loop}shipment.\n", f"{loop}{_DIAGRAM_MARK}\n"):
+        cleaned = clean(body)
+        assert cleaned.count(_DIAGRAM_MARK) == 1
+        assert cleaned.count("contract") == 1
+
+
 def test_identical_blocks_across_prose_are_kept() -> None:
     caption = "Fig. 4. The bearing assembly"
     body = "\n\n".join(

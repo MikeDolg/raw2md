@@ -22,7 +22,7 @@ from docx_chart_xml import (
     title,
 )
 
-from raw2md.cleaner import clean_in_place
+from raw2md.cleaner import clean, clean_in_place
 from raw2md.cleaning.options import CleanOptions
 from raw2md.engines import (
     ConversionError,
@@ -555,7 +555,7 @@ def test_cleaning_keeps_each_mark_that_the_warning_counts(
     )
     body = _convert(tmp_path, source).body
 
-    cleaned = clean_in_place(body, CleanOptions(method=ConversionMethod.PANDOC))
+    cleaned = clean(body, CleanOptions(method=ConversionMethod.PANDOC))
 
     assert _warnings(caplog) == [
         "doc.docx: not converted, marked in the text: 3 diagrams"

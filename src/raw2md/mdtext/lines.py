@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import re
 
-from raw2md.mdtext.zones import blank_match
-
 _TABLE_SEPARATOR_CHARS = frozenset("|:- \t")
 _THEMATIC_BREAK_CHARS = "-*_"
 
@@ -87,9 +85,9 @@ def is_lost_object_line(core: str) -> bool:
     return _LOST_OBJECTS_RE.fullmatch(core) is not None
 
 
-def mask_lost_object_marks(text: str) -> str:
-    """`text` with each mark of a lost chart or diagram blanked; offsets stay."""
-    return _MARK_RE.sub(blank_match, text)
+def lost_object_mark_ranges(text: str) -> list[tuple[int, int]]:
+    """The `[start, end)` range of each mark of a lost chart or diagram."""
+    return [match.span() for match in _MARK_RE.finditer(text)]
 
 
 def is_html_media_wrapper_line(core: str) -> bool:
