@@ -1818,6 +1818,27 @@ def test_repeated_figure_wrappers_are_not_flagged() -> None:
     assert not _fired(ev, CheckId.REPEATS)
 
 
+@pytest.mark.parametrize(
+    "mark",
+    [
+        "[diagram not converted]",
+        "[chart not converted]",
+        "[chart not converted: Pump flow (max)]",
+        "[diagram not converted] [diagram not converted]",
+    ],
+)
+def test_repeated_marks_of_lost_objects_are_not_flagged(mark: str) -> None:
+    # Diagrams that follow each other leave equal marks, not a loop.
+    ev = evaluate("# Title\n\n" + f"{mark}\n\n" * 40 + "Text after the marks.\n")
+    assert not _fired(ev, CheckId.REPEATS)
+    assert ev.score == 100
+
+
+def test_repeated_line_with_a_mark_inside_is_flagged() -> None:
+    body = "# Title\n\n" + "See [diagram not converted] here.\n\n" * 3
+    assert _fired(evaluate(body), CheckId.REPEATS)
+
+
 def test_repeated_standalone_img_tag_is_not_flagged() -> None:
     body = (
         "Intro paragraph here with plenty of real words.\n\n"

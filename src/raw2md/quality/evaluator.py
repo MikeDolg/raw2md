@@ -39,6 +39,7 @@ from raw2md.keywords import Keywords, default_keywords
 from raw2md.mdtext.formulas import is_valid_math
 from raw2md.mdtext.lines import (
     is_html_media_wrapper_line,
+    is_lost_object_line,
     is_setext_underline,
     is_structural_symbol_line,
     is_table_separator,
@@ -1349,10 +1350,11 @@ def _junk_lines(structural: list[Segment]) -> tuple[list[int], int]:
 def _repeat_groups(structural: list[Segment], min_count: float) -> list[list[int]]:
     """Positions of each short line repeating `min_count` times or more.
 
-    Excluded as repeating by design: HTML image wrappers, math-only lines (an
-    axis label under each plot), headings, a single short connective word
-    between formulas, and table rows. So is a line whose occurrences spread
-    evenly, like a template field per product card.
+    Excluded as repeating by design: HTML image wrappers, marks of lost
+    charts and diagrams, math-only lines (an axis label under each plot),
+    headings, a single short connective word between formulas, and table rows.
+    So is a line whose occurrences spread evenly, like a template field per
+    product card.
     """
     positions: dict[str, list[int]] = {}
     for index, (line, protected) in enumerate(structural):
@@ -1366,6 +1368,7 @@ def _repeat_groups(structural: list[Segment], min_count: float) -> list[list[int
         words = core.split()
         if (
             is_html_media_wrapper_line(core)
+            or is_lost_object_line(core)
             or is_math_only_line(core)
             or HEADING_RE.match(line)
             or (len(words) == 1 and len(core) <= _REPEAT_CONNECTOR_MAX_LEN)

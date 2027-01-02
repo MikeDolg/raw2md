@@ -347,8 +347,8 @@ For a file with marks, the log holds one warning with their number:
 WARNING: [2/14] report.docx: not converted, marked in the text: 2 charts, 1 diagram
 ```
 
-The marks do not change the quality score. With `--disable-image-extraction`,
-the tool draws no charts and puts no marks.
+The quality evaluation does not count the marks as defects. With
+`--disable-image-extraction`, the tool draws no charts and puts no marks.
 
 Only the main text of the `docx` gets pictures and marks. If the tool cannot
 put them there, it writes a warning and converts the file without the charts.

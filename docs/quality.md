@@ -161,8 +161,9 @@ different depth.
 | `junk_lines` | non-empty lines that hold only structural symbols, as a share of the non-empty lines | 2% | the line `•••` |
 | `repeats` | one line of up to 80 characters repeats `3 / 1` times or more, and the median gap between the repeats is 3 lines at most | `0 / 1` repeated lines; one line that repeats more than 10 times the minimum is a veto | `Press the button.` three times in a row |
 
-Headings, table rows, lines of one formula, and HTML image wrappers
-(`<figure>`, `<img>`) do not count as repeats. A single word of up to 3 letters
+Headings, table rows, lines of one formula, HTML image wrappers (`<figure>`,
+`<img>`), and the [marks of lost charts and diagrams](reference.md#charts-of-a-word-file)
+do not count as repeats. A single word of up to 3 letters
 does not count either, and neither do lines spread evenly through the
 document. An example of the last kind is a field in each entry of a catalog.
 

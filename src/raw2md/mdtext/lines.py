@@ -64,9 +64,20 @@ def is_structural_symbol_line(core: str) -> bool:
     )
 
 
+# A mark title holds no square brackets: the converter replaces them.
+_LOST_OBJECTS_RE = re.compile(
+    r"\[(?:chart|diagram) not converted(?:: [^\[\]]*)?\]"
+    r"(?:\s*\[(?:chart|diagram) not converted(?:: [^\[\]]*)?\])*"
+)
+
 _FIGURE_OPEN_RE = re.compile(r"^<figure\b[^>]*>$", re.IGNORECASE)
 _FIGURE_CLOSE_RE = re.compile(r"^</figure\s*>$", re.IGNORECASE)
 _STANDALONE_IMG_RE = re.compile(r"^<img\b[^>]*/?>$", re.IGNORECASE)
+
+
+def is_lost_object_line(core: str) -> bool:
+    """True when `core` holds only the marks of charts and diagrams not converted."""
+    return _LOST_OBJECTS_RE.fullmatch(core) is not None
 
 
 def is_html_media_wrapper_line(core: str) -> bool:
