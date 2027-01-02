@@ -84,7 +84,7 @@ def _report_engines() -> int:
     # columns: label, engine, required
     engines = [
         (f"{DEFAULT_ENGINE} (pdf)", bundled, True),
-        ("pandoc (docx)", PandocEngine(), False),
+        ("pandoc (docx)", PandocEngine(temp_root), False),
         ("djvu chain", DjvuEngine(bundled, temp_root), False),
     ]
     print("engines:")

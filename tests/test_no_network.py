@@ -51,7 +51,7 @@ def test_the_guard_refuses_a_connection() -> None:
 
 @pytest.mark.usefixtures("no_network")
 def test_docx_conversion_opens_no_connection(tmp_path: Path) -> None:
-    if not PandocEngine().available():
+    if not PandocEngine(tmp_path).available():
         pytest.skip("pandoc is not available")
     draft = tmp_path / "draft.md"
     draft.write_text("# Heading\n\nA plain paragraph.\n", encoding="utf-8")
@@ -60,7 +60,7 @@ def test_docx_conversion_opens_no_connection(tmp_path: Path) -> None:
         ["pandoc", str(draft), "--output", str(source)], check=True
     )  # pandoc is a local tool; the fixture only builds the input
 
-    result = _run(source, EngineRegistry([PandocEngine()]))
+    result = _run(source, EngineRegistry([PandocEngine(tmp_path)]))
 
     assert result.outcome is Outcome.OK
     assert "A plain paragraph." in (tmp_path / "doc.md").read_text(encoding="utf-8")

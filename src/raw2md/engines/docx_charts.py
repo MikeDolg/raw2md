@@ -200,13 +200,27 @@ def _read_xml(archive: ZipFile, part: str) -> ET.Element | None:
         return None
 
 
+def relations(archive: ZipFile, part: str) -> Iterator[tuple[str, str, str]]:
+    """The id, the kind, and the target part of each relationship of a part.
+
+    The empty part stands for the package itself.
+    """
+    folder, name = posixpath.split(part)
+    links = _read_xml(archive, posixpath.join(folder, "_rels", f"{name}.rels"))
+    for link in _all(links, "Relationship"):
+        target = posixpath.join("/", folder, link.get("Target", ""))
+        yield (
+            link.get("Id", ""),
+            link.get("Type", "").rpartition("/")[2],
+            posixpath.normpath(target).lstrip("/"),
+        )
+
+
 def _related(archive: ZipFile, part: str, kind: str) -> ET.Element | None:
     """The part that `part` points to by a relationship of this kind."""
-    folder, name = posixpath.split(part)
-    for link in _all(_read_xml(archive, f"{folder}/_rels/{name}.rels"), "Relationship"):
-        if link.get("Type", "").endswith(f"/{kind}"):
-            target = posixpath.join("/", folder, link.get("Target", ""))
-            return _read_xml(archive, posixpath.normpath(target).lstrip("/"))
+    for _, found, target in relations(archive, part):
+        if found == kind:
+            return _read_xml(archive, target)
     return None
 
 

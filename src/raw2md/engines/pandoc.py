@@ -1,8 +1,10 @@
 """Pandoc conversion engine for docx files.
 
 The pandoc binary always runs as a subprocess under a timeout; pypandoc is
-never consulted. The conversion is two calls: pandoc reads the docx into its
-JSON tree, `pandoc_tables` folds the tables, and pandoc writes Markdown.
+never consulted. `docx_objects` puts the charts of the docx into a copy of it
+first, because pandoc skips them. The conversion is then two calls: pandoc reads
+the docx into its JSON tree, `pandoc_tables` folds the tables, and pandoc writes
+Markdown.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ from raw2md.engines.base import (
     ConvertOptions,
     Engine,
 )
+from raw2md.engines.docx_objects import file_for_pandoc, unescape_marks
 from raw2md.engines.pandoc_tables import flatten_table_cells
 from raw2md.header import ConversionMethod
 
@@ -143,7 +147,13 @@ def _write_markdown(tree: str, pandoc: str) -> str:
 
 
 class PandocEngine(Engine):
-    """Pandoc-based conversion engine for .docx files."""
+    """Pandoc-based conversion engine for .docx files.
+
+    `temp_root` holds the copy of a file with charts.
+    """
+
+    def __init__(self, temp_root: Path) -> None:
+        self._temp_root = temp_root
 
     @property
     def method(self) -> ConversionMethod:
@@ -172,7 +182,8 @@ class PandocEngine(Engine):
 
         pandoc writes media into a nested `media/` subfolder, so `media` names
         carry that prefix (`media/image1.png`) until the pipeline lifts them
-        flat. A source with no images leaves no folder.
+        flat. A source with no images leaves no folder. With `extract_media`
+        off a chart leaves no picture and no mark, like any other image.
         """
         pandoc = _pandoc_bin()
         if pandoc is None:
@@ -187,7 +198,15 @@ class PandocEngine(Engine):
             extra_args += ["--extract-media", str(media_dir)]
 
         try:
-            body = _write_markdown(_folded_tree(source, extra_args, pandoc), pandoc)
+            with (
+                file_for_pandoc(source, self._temp_root)
+                if options.extract_media
+                else nullcontext(source)
+            ) as path:
+                tree = _folded_tree(path, extra_args, pandoc)
+            body = _write_markdown(tree, pandoc)
+            if path != source:
+                body = unescape_marks(body)
         except ConversionError:
             _cleanup_media_dir(media_dir, media_dir_existed)
             raise

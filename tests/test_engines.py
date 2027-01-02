@@ -760,19 +760,19 @@ def _body_cells(table: dict[str, Any]) -> list[Any]:
 
 
 def test_pandoc_engine_method_and_extensions() -> None:
-    engine = PandocEngine()
+    engine = PandocEngine(Path())
     assert engine.method is ConversionMethod.PANDOC
     assert engine.extensions == frozenset({"docx"})
 
 
 def test_pandoc_engine_available_when_pandoc_in_path() -> None:
     with patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"):
-        assert PandocEngine().available() is True
+        assert PandocEngine(Path()).available() is True
 
 
 def test_pandoc_engine_unavailable_when_pandoc_missing() -> None:
     with patch("raw2md.engines.pandoc.shutil.which", return_value=None):
-        assert PandocEngine().available() is False
+        assert PandocEngine(Path()).available() is False
 
 
 def test_parse_pandoc_version_reads_plain_banner() -> None:
@@ -801,7 +801,7 @@ def test_pandoc_engine_unavailable_when_version_too_old() -> None:
         patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"),
         patch("raw2md.engines.pandoc._pandoc_version", return_value=(3, 1, 3)),
     ):
-        assert PandocEngine().available() is False
+        assert PandocEngine(Path()).available() is False
 
 
 def test_pandoc_engine_available_at_exactly_the_floor_version() -> None:
@@ -809,7 +809,7 @@ def test_pandoc_engine_available_at_exactly_the_floor_version() -> None:
         patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"),
         patch("raw2md.engines.pandoc._pandoc_version", return_value=(3, 1, 9)),
     ):
-        assert PandocEngine().available() is True
+        assert PandocEngine(Path()).available() is True
 
 
 def test_pandoc_engine_unavailable_when_version_cannot_be_read() -> None:
@@ -817,18 +817,18 @@ def test_pandoc_engine_unavailable_when_version_cannot_be_read() -> None:
         patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"),
         patch("raw2md.engines.pandoc._pandoc_version", return_value=None),
     ):
-        assert PandocEngine().available() is False
+        assert PandocEngine(Path()).available() is False
 
 
 def test_pandoc_engine_unavailable_reason_none_when_binary_missing() -> None:
     # doctor's plain "MISSING (optional)" already says this; no detail to add.
     with patch("raw2md.engines.pandoc.shutil.which", return_value=None):
-        assert PandocEngine().unavailable_reason() is None
+        assert PandocEngine(Path()).unavailable_reason() is None
 
 
 def test_pandoc_engine_unavailable_reason_none_when_version_is_fine() -> None:
     with patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"):
-        assert PandocEngine().unavailable_reason() is None
+        assert PandocEngine(Path()).unavailable_reason() is None
 
 
 def test_pandoc_engine_unavailable_reason_names_both_versions() -> None:
@@ -836,7 +836,7 @@ def test_pandoc_engine_unavailable_reason_names_both_versions() -> None:
         patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"),
         patch("raw2md.engines.pandoc._pandoc_version", return_value=(3, 1, 3)),
     ):
-        reason = PandocEngine().unavailable_reason()
+        reason = PandocEngine(Path()).unavailable_reason()
 
     assert reason is not None
     assert "3.1.3" in reason
@@ -854,7 +854,7 @@ def test_pandoc_engine_convert_raises_on_a_pandoc_too_old(tmp_path: Path) -> Non
         patch("raw2md.engines.pandoc.subprocess.run") as sp,
         pytest.raises(ConversionError) as exc_info,
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     # The version is what a reader can act on; pandoc is never called.
     assert "3.1.9" in str(exc_info.value)
@@ -870,7 +870,7 @@ def test_pandoc_engine_converts_via_cli(tmp_path: Path) -> None:
         patch("raw2md.engines.pandoc.shutil.which", return_value="/usr/bin/pandoc"),
         patch("raw2md.engines.pandoc.subprocess.run", side_effect=_fake_pandoc()) as sp,
     ):
-        result = PandocEngine().convert(source, media_dir, ConvertOptions())
+        result = PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     assert result.body == "## Title\n"
     assert sp.call_count == 2
@@ -905,7 +905,7 @@ def test_pandoc_engine_hands_the_folded_tree_to_the_writer(tmp_path: Path) -> No
             "raw2md.engines.pandoc.subprocess.run", side_effect=_fake_pandoc(tree=tree)
         ) as sp,
     ):
-        PandocEngine().convert(source, tmp_path / "doc", ConvertOptions())
+        PandocEngine(tmp_path).convert(source, tmp_path / "doc", ConvertOptions())
 
     written = json.loads(sp.call_args_list[1].kwargs["input"])
     cell = _body_cells(written["blocks"][0])[0]
@@ -925,7 +925,7 @@ def test_pandoc_engine_raises_when_the_tree_is_unreadable(tmp_path: Path) -> Non
         patch("raw2md.engines.pandoc.subprocess.run", return_value=completed),
         pytest.raises(ConversionError, match="unreadable document tree"),
     ):
-        PandocEngine().convert(source, tmp_path / "doc", ConvertOptions())
+        PandocEngine(tmp_path).convert(source, tmp_path / "doc", ConvertOptions())
 
 
 def test_pandoc_engine_raises_when_the_tree_is_not_a_document(tmp_path: Path) -> None:
@@ -941,7 +941,7 @@ def test_pandoc_engine_raises_when_the_tree_is_not_a_document(tmp_path: Path) ->
         patch("raw2md.engines.pandoc.subprocess.run", return_value=completed),
         pytest.raises(ConversionError, match="unknown shape"),
     ):
-        PandocEngine().convert(source, tmp_path / "doc", ConvertOptions())
+        PandocEngine(tmp_path).convert(source, tmp_path / "doc", ConvertOptions())
 
 
 def test_pandoc_engine_cli_raises_conversion_error_on_nonzero(tmp_path: Path) -> None:
@@ -958,7 +958,7 @@ def test_pandoc_engine_cli_raises_conversion_error_on_nonzero(tmp_path: Path) ->
         patch("raw2md.engines.pandoc.subprocess.run", return_value=completed),
         pytest.raises(ConversionError, match="pandoc failed"),
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
 
 def test_pandoc_engine_cli_raises_conversion_error_on_timeout(tmp_path: Path) -> None:
@@ -974,7 +974,7 @@ def test_pandoc_engine_cli_raises_conversion_error_on_timeout(tmp_path: Path) ->
         patch("raw2md.engines.pandoc.subprocess.run", side_effect=fake_run),
         pytest.raises(ConversionError, match="pandoc timed out"),
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
 
 def test_pandoc_engine_raises_when_pandoc_binary_missing(tmp_path: Path) -> None:
@@ -986,7 +986,7 @@ def test_pandoc_engine_raises_when_pandoc_binary_missing(tmp_path: Path) -> None
         patch("raw2md.engines.pandoc.shutil.which", return_value=None),
         pytest.raises(ConversionError, match="pandoc binary not found"),
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
 
 def test_pandoc_engine_skips_extract_media_when_disabled(tmp_path: Path) -> None:
@@ -1001,7 +1001,7 @@ def test_pandoc_engine_skips_extract_media_when_disabled(tmp_path: Path) -> None
             side_effect=_fake_pandoc(body="body\n"),
         ) as sp,
     ):
-        result = PandocEngine().convert(
+        result = PandocEngine(tmp_path).convert(
             source, media_dir, ConvertOptions(extract_media=False)
         )
 
@@ -1030,7 +1030,7 @@ def test_pandoc_engine_collects_extracted_media(tmp_path: Path) -> None:
             ),
         ),
     ):
-        result = PandocEngine().convert(source, media_dir, ConvertOptions())
+        result = PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     assert set(result.media) == {"media/img1.png", "media/img2.png"}
 
@@ -1047,7 +1047,7 @@ def test_pandoc_engine_does_not_precreate_media_dir(tmp_path: Path) -> None:
             side_effect=_fake_pandoc(body="body without images\n"),
         ),
     ):
-        result = PandocEngine().convert(source, media_dir, ConvertOptions())
+        result = PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     # A source with nothing to extract leaves no folder for pandoc to make.
     assert result.media == ()
@@ -1072,7 +1072,7 @@ def test_pandoc_engine_cleans_up_media_dir_on_failure(tmp_path: Path) -> None:
         patch("raw2md.engines.pandoc.subprocess.run", side_effect=fake_run),
         pytest.raises(ConversionError),
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     # media_dir was created by this call and must be removed on failure.
     assert not media_dir.exists()
@@ -1095,7 +1095,7 @@ def test_pandoc_engine_does_not_remove_preexisting_media_dir_on_failure(
         patch("raw2md.engines.pandoc.subprocess.run", return_value=completed),
         pytest.raises(ConversionError),
     ):
-        PandocEngine().convert(source, media_dir, ConvertOptions())
+        PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     # Caller owned media_dir; convert() must not delete it on failure.
     assert media_dir.exists()

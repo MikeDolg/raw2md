@@ -707,7 +707,7 @@ def build_default_registry(
         recognition_batch_size=recognition_batch_size,
         caption_labels=caption_labels,
     )
-    pandoc = PandocEngine()
+    pandoc = PandocEngine(temp_root)
     djvu = DjvuEngine(bundled, temp_root)
     return EngineRegistry([bundled, pandoc, djvu])
 

@@ -53,7 +53,7 @@ def _docx_with_media_target(tmp_path: Path, target: str) -> Path:
 def test_docx_media_names_stay_inside_the_media_folder(
     tmp_path: Path, target: str
 ) -> None:
-    if not PandocEngine().available():
+    if not PandocEngine(tmp_path).available():
         pytest.skip("pandoc is not available")
     workdir = tmp_path / "work"
     workdir.mkdir()
@@ -62,7 +62,7 @@ def test_docx_media_names_stay_inside_the_media_folder(
     media_dir.parent.mkdir()
     before = {p for p in tmp_path.rglob("*") if p.is_file()}
 
-    result = PandocEngine().convert(source, media_dir, ConvertOptions())
+    result = PandocEngine(tmp_path).convert(source, media_dir, ConvertOptions())
 
     created = {p for p in tmp_path.rglob("*") if p.is_file()} - before
     # Pandoc may skip a target it cannot resolve; either way nothing leaves.
