@@ -528,7 +528,7 @@ mode, the model invents images and links that the source does not have.
 |---|---|---|
 | `--disable-image-extraction` | `![Pump housing](missing.png)`, `<img src="missing.png" alt="Pump">` | the caption as a separate paragraph; the link deleted |
 | LLM-OCR: an image that the tool did not cut out of the page | `![Pump](img.png)` | deleted with its caption |
-| LLM-OCR: a figure that the tool cut out of the page | `![](book/_page_0_Figure_0.png)` | unchanged |
+| LLM-OCR: a figure that the tool cut out of the page | `![](book/_page_0_Picture_0.png)` | unchanged |
 | LLM-OCR: an external link | `[site](https://example.com)` | `site` |
 | LLM-OCR: a model placeholder in place of an image | `[Image of a pump]` | deleted; if it repeats the caption, the caption stays without the brackets |
 

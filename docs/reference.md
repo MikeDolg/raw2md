@@ -25,7 +25,7 @@ subcommand, give it as a path: `./resume`.
 
 | Input | Converter | Result |
 |---|---|---|
-| `pdf` | `raw2md-engine`, or the model from `-e` | `md` and an image folder; with `-e <model>`, only `md` |
+| `pdf` | `raw2md-engine`, or the model from `-e` | `md` and an image folder |
 | `djvu` | `ddjvu` to PDF, then as `pdf` | the same as for `pdf` |
 | `docx` | `pandoc` | `md` and an image folder |
 | `md` | none: the file goes to cleaning without conversion | `md` |
@@ -306,16 +306,48 @@ These limits apply:
 [Cleaning](cleaning.md#1-headings) reads the levels of the headings from this
 list.
 
+### Image names
+
+The name of an image file gives its type: `Chart` or `Picture`. To select the
+charts of a result, use the mask `*Chart_*`.
+
+| Converter | Image | File name |
+|---|---|---|
+| `raw2md-engine` | a chart | `_page_3_Chart_2.jpeg` |
+| `raw2md-engine` | any other image | `_page_3_Picture_4.jpeg` |
+| LLM-OCR | any image | `_page_3_Picture_0.png` |
+| `pandoc` | a chart that the tool draws from its data | `Chart_1.svg` |
+| `pandoc` | any other image | `Picture_2.png` |
+
+The last number does not depend on the type:
+
+- In a `pdf` or a `djvu`, the first number is the page, counted from 0:
+  `_page_3_` is the fourth page. The last number starts again on each page and
+  can have gaps.
+- In a `docx`, one count runs through the document from 1, in the order of the
+  text. The name has no page, because a `docx` has no fixed pages. An image that
+  the document uses twice is one file.
+
+The type has two limits:
+
+- The layout model of `raw2md-engine` decides what is a chart. It can take a
+  drawing for a chart, or miss a chart.
+- `Picture` does not exclude a chart. LLM-OCR does not know the type of an
+  image, and a `docx` can hold a chart as an ordinary image.
+
+The images of an `md` input keep their names.
+
 ### Charts of a Word file
 
 A `docx` stores a chart as data, not as a picture. The tool draws the chart
-from this data and puts an SVG picture in its place. The pictures go into the
-image folder under the names `chart1.svg`, `chart2.svg`, and so on. A chart
-that the tool cannot draw leaves a mark in the text:
+from this data and puts an SVG picture in its place. The picture goes into the
+image folder under a name with the word `Chart`, such as `Chart_1.svg` (see
+[Image names](#image-names)). A chart that the tool cannot draw leaves a mark
+in the text:
 
 | In the `docx` | In the result |
 |---|---|
-| A column, bar, line, area, pie, doughnut, or scatter chart | `<img src="report/chart1.svg" style="width:4.16667in;height:2.08333in" />` |
+| A column, bar, line, area, pie, doughnut, or scatter chart | `<img src="report/Chart_1.svg" style="width:4.16667in;height:2.08333in" />` |
 | A chart of another type, such as a radar or a bubble chart | `[chart not converted: Pump flow by month]` |
 | The same chart without a title | `[chart not converted]` |
 | A SmartArt diagram | `[diagram not converted]` |
