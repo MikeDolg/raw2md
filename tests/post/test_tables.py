@@ -163,6 +163,19 @@ def test_a_zone_whose_only_defect_is_a_slid_value_is_not_sent() -> None:
     assert "|  | 1.5 |" in result.body
 
 
+def test_a_row_that_dropped_the_mark_of_a_lost_object_is_refused() -> None:
+    zone = [
+        "| A | B |",
+        "| --- | --- |",
+        "| [diagram not converted] |",
+    ]
+    dropped = rows_reply((3, "|  |  |"))
+    op = make_op([dropped, dropped])
+    result = post_process(join_blocks(zone), op)
+    assert (result.repaired, result.reverted) == (0, 1)
+    assert "| [diagram not converted] |" in result.body
+
+
 def test_a_row_that_dropped_a_value_is_refused() -> None:
     zone = [
         "| A | B | C |",

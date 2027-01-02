@@ -1825,6 +1825,9 @@ def test_repeated_figure_wrappers_are_not_flagged() -> None:
         "[chart not converted]",
         "[chart not converted: Pump flow (max)]",
         "[diagram not converted] [diagram not converted]",
+        "- [diagram not converted]",
+        "1.  [diagram not converted]",
+        "> [diagram not converted]",
     ],
 )
 def test_repeated_marks_of_lost_objects_are_not_flagged(mark: str) -> None:

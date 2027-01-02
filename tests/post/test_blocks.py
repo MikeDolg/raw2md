@@ -99,6 +99,14 @@ def test_preserved_reply_is_applied() -> None:
     assert ZONE[0] not in result.body
 
 
+def test_a_reply_that_drops_the_mark_of_a_lost_object_reverts() -> None:
+    body = join_blocks([f"{ZONE[0]} [diagram not converted]"])
+    op = make_op([ZONE_FIXED, ZONE_FIXED])
+    result = post_process(body, op)
+    assert (result.repaired, result.reverted) == (0, 1)
+    assert result.body == body
+
+
 def test_word_change_reverts_after_one_retry() -> None:
     op = make_op(["a totally different sentence", "yet another wording entirely"])
     result = post_process(join_blocks(ZONE), op)

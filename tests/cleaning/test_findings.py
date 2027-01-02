@@ -11,6 +11,8 @@ import itertools
 import time
 from pathlib import Path
 
+import pytest
+
 from raw2md.cleaner import CleanOptions, clean, clean_in_place, clean_with_report
 from raw2md.cleaning import Finding, block_shows_defect
 from raw2md.mdtext.formulas import is_valid_math
@@ -478,6 +480,44 @@ def test_two_identical_blocks_are_kept() -> None:
 def test_two_identical_lines_are_kept() -> None:
     body = "Pneumatic feeders and gates\nPneumatic feeders and gates\n"
     assert clean(body) == body
+
+
+_DIAGRAM_MARK = "[diagram not converted]"
+_CHART_MARK = "[chart not converted: Pump flow]"
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        "\n\n".join([_DIAGRAM_MARK] * 3),
+        "\n\n".join([_DIAGRAM_MARK] * 40),
+        "\n\n".join([_CHART_MARK] * 12),
+        "\n".join([_DIAGRAM_MARK] * 3),
+        "\n".join([f"- {_DIAGRAM_MARK}"] * 3),
+        "\n".join([f"> {_DIAGRAM_MARK}"] * 3),
+        " ".join([_DIAGRAM_MARK] * 12),
+        laid_out_table("| A | B |", f"| {' '.join([_DIAGRAM_MARK] * 12)} | x |"),
+        "\n\n".join(["[chart not converted: Cost \\$x\\$ \\| flow]"] * 3),
+    ],
+)
+def test_equal_marks_of_lost_objects_are_all_kept(marks: str) -> None:
+    text = f"Text above.\n\n{marks.rstrip()}\n\nText below.\n"
+    once = clean(text)
+    assert once.count("not converted") == text.count("not converted")
+    assert clean(once) == once
+
+
+def test_a_repeated_line_beside_marks_is_still_cut() -> None:
+    copy = "The pressure holds at the rated value."
+    body = "\n".join([_DIAGRAM_MARK] * 3 + [copy] * 3) + "\n"
+    assert clean(body) == "\n".join([_DIAGRAM_MARK] * 3 + [copy]) + "\n"
+
+
+def test_a_loop_beside_a_mark_on_one_line_is_still_cut() -> None:
+    body = f"{_DIAGRAM_MARK} " + "the contract of " * 63 + "\n"
+    cleaned = clean(body)
+    assert cleaned.startswith(_DIAGRAM_MARK)
+    assert cleaned.count("contract") < 3
 
 
 def test_identical_blocks_across_prose_are_kept() -> None:

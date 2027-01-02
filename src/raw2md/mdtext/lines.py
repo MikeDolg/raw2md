@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from raw2md.mdtext.zones import blank_match
+
 _TABLE_SEPARATOR_CHARS = frozenset("|:- \t")
 _THEMATIC_BREAK_CHARS = "-*_"
 
@@ -65,9 +67,11 @@ def is_structural_symbol_line(core: str) -> bool:
 
 
 # A mark title holds no square brackets: the converter replaces them.
+_MARK = r"\[(?:chart|diagram) not converted(?:: [^\[\]]*)?\]"
+_MARK_RE = re.compile(_MARK)
+# Quote and list markers may stand ahead of the marks.
 _LOST_OBJECTS_RE = re.compile(
-    r"\[(?:chart|diagram) not converted(?:: [^\[\]]*)?\]"
-    r"(?:\s*\[(?:chart|diagram) not converted(?:: [^\[\]]*)?\])*"
+    rf"(?:>\s*|(?:\\?[-*+]|\d+\\?[.)])\s+)*{_MARK}(?:\s*{_MARK})*"
 )
 
 _FIGURE_OPEN_RE = re.compile(r"^<figure\b[^>]*>$", re.IGNORECASE)
@@ -76,8 +80,16 @@ _STANDALONE_IMG_RE = re.compile(r"^<img\b[^>]*/?>$", re.IGNORECASE)
 
 
 def is_lost_object_line(core: str) -> bool:
-    """True when `core` holds only the marks of charts and diagrams not converted."""
+    """True when `core` holds only the marks of charts and diagrams not converted.
+
+    Quote and list markers ahead of the marks count as part of such a line.
+    """
     return _LOST_OBJECTS_RE.fullmatch(core) is not None
+
+
+def mask_lost_object_marks(text: str) -> str:
+    """`text` with each mark of a lost chart or diagram blanked; offsets stay."""
+    return _MARK_RE.sub(blank_match, text)
 
 
 def is_html_media_wrapper_line(core: str) -> bool:

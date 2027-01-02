@@ -48,7 +48,7 @@ from raw2md.cleaning.segments import (
     skip_hyphen_gap,
 )
 from raw2md.mdtext.formulas import is_broken_math_span, math_unclosed_environment
-from raw2md.mdtext.lines import is_thematic_break
+from raw2md.mdtext.lines import is_lost_object_line, is_thematic_break
 from raw2md.mdtext.links import (
     HTML_IMG_RE,
     IMAGE_RE,
@@ -330,8 +330,14 @@ def _display_span_interior(lines: Sequence[str]) -> set[int]:
 
 
 def _repeats_may_be_cut(lines: Sequence[str]) -> bool:
-    """False for table rows: identical rows, empty ones too, are table data."""
-    return not any(has_cell_separator(line) for line in lines)
+    """False for table rows and for lines that hold only marks of lost objects.
+
+    Identical rows, empty ones too, are table data. Equal marks stand for
+    different objects.
+    """
+    if any(has_cell_separator(line) for line in lines):
+        return False
+    return not all(is_lost_object_line(line.strip()) for line in lines)
 
 
 def _detect_broken_formulas(seg_list: list[Segment]) -> set[int]:

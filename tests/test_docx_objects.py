@@ -34,6 +34,7 @@ from raw2md.engines import (
 )
 from raw2md.engines.docx_objects import file_for_pandoc
 from raw2md.header import ConversionMethod, ResultStatus, strip_own_header
+from raw2md.mdtext.lines import is_lost_object_line
 from raw2md.pipeline import RunContext, process_file
 from raw2md.queue import QueueItem
 
@@ -524,6 +525,50 @@ def test_a_deleted_object_leaves_no_mark(
     with file_for_pandoc(source, tmp_path / "temp") as path:
         assert path == source
     assert _warnings(caplog) == []
+
+
+_NUMBERING = (
+    '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/'
+    '2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+    '<w:numFmt w:val="bullet"/><w:lvlText w:val="-"/></w:lvl></w:abstractNum>'
+    '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+)
+
+
+@pytest.mark.parametrize("place", ["paragraphs", "list", "cell"])
+def test_cleaning_keeps_each_mark_that_the_warning_counts(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, place: str
+) -> None:
+    paragraph = _paragraph(_run(_DIAGRAM))
+    item = (
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+        f"</w:pPr>{_run(_DIAGRAM)}</w:p>"
+    )
+    table = (
+        "<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid>"
+        f"<w:tr><w:tc>{_paragraph(_run(_text('one')))}</w:tc></w:tr>"
+        f"<w:tr><w:tc>{paragraph * 3}</w:tc></w:tr></w:tbl>"
+    )
+    content = {"paragraphs": paragraph * 3, "list": item * 3, "cell": table}
+    source = _docx(
+        tmp_path, content[place], extra={"word/numbering.xml": _NUMBERING.encode()}
+    )
+    body = _convert(tmp_path, source).body
+
+    cleaned = clean_in_place(body, CleanOptions(method=ConversionMethod.PANDOC))
+
+    assert _warnings(caplog) == [
+        "doc.docx: not converted, marked in the text: 3 diagrams"
+    ]
+    assert cleaned.count("[diagram not converted]") == 3
+    marked = [
+        part.strip(" |")
+        for line in cleaned.splitlines()
+        for part in line.split("<br>")
+        if "not converted" in part
+    ]
+    assert len(marked) == 3
+    assert all(is_lost_object_line(part) for part in marked)
 
 
 @pytest.mark.parametrize("relation", ["rId1", "rId2"])

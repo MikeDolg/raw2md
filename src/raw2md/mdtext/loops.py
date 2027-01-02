@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from raw2md.mdtext.lines import mask_lost_object_marks
 from raw2md.mdtext.links import mask_addresses
 from raw2md.mdtext.math_spans import math_span_ranges, math_spans
 from raw2md.mdtext.zones import mask_inline_code
@@ -151,8 +152,11 @@ def _collapse_math_loops(span: str) -> str:
 
 
 def _collapse_prose_loops(text: str) -> str:
-    """Collapse the loops of `text` outside math; code and addresses are masked."""
-    masked = mask_addresses(text)
+    """Collapse the loops of `text` outside math.
+
+    Code, addresses, and marks of lost objects are masked.
+    """
+    masked = mask_lost_object_marks(mask_addresses(text))
     return _collapse_loops(
         text, _is_prose_loop_unit, _PROSE_LOOP_MIN_REPEATS, scan=masked
     )
