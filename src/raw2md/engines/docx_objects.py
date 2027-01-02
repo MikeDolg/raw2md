@@ -44,6 +44,10 @@ _KINDS = {"chart": "chart", "chartex": "chart", "diagram": "diagram"}
 _HINT_RE = re.compile(rb"uri\s*=\s*[\"'][^\"']*/(?:chart|chartex|diagram)[\"']")
 
 _TAG_RE = re.compile(rb"</?([^\s/>]+)(?:[^\"'>]+|\"[^\"]*\"|'[^']*')*>")
+# An attribute of a tag; the group is the name of a namespace declaration.
+_ATTRIBUTE_RE = re.compile(
+    rb"\s(?:(xmlns(?::[^\s=]+)?)|[^\s=/>]+)\s*=\s*(?:\"[^\"]*\"|'[^']*')"
+)
 
 # pandoc takes many times the size of this part in memory, so a larger one does
 # not convert anyway.
@@ -268,15 +272,18 @@ class _Editor:
 
     def __init__(self, archive: ZipFile, part: str, data: bytes) -> None:
         self._archive = archive
+        self._part = part
         self._data = data
+        links = list(relations(archive, part))
         self._charts = {
             relation: target
-            for relation, kind, target in relations(archive, part)
+            for relation, kind, target in links
             if kind.lower() in _KINDS
         }
+        # A new picture gives its name to a file and to a relationship.
         self._taken = {
             posixpath.basename(name).casefold() for name in archive.namelist()
-        }
+        } | {relation.casefold() for relation, _, _ in links}
         self._drawn: dict[tuple[str, int, int], tuple[str | None, str | None]] = {}
         self.edits: list[_Edit] = []
         # The SVG by the name of its file, which is also its relationship.
@@ -299,8 +306,7 @@ class _Editor:
             and fallback is not None
             and fallback.has("blip", "imagedata")
         ):
-            inner = fallback.children
-            content = self._data[inner[0].start : inner[-1].end]
+            content = self._unwrapped(target, fallback)
             self.edits.append(_Edit(target.start, target.end, content))
             return
         if not item.hidden:
@@ -324,6 +330,30 @@ class _Editor:
             position = edit.end
         return b"".join((*parts, self._data[position:]))
 
+    def _unwrapped(self, target: _Node, fallback: _Node) -> bytes:
+        """The content of the fallback, fit to stand without its wrappers.
+
+        Each child takes the namespaces that the wrappers declare.
+        """
+        declared: dict[bytes, bytes] = {}
+        for node in (target, fallback):
+            tag = _TAG_RE.match(self._data, node.start)
+            assert tag is not None
+            for found in _ATTRIBUTE_RE.finditer(tag[0]):
+                if found[1]:
+                    declared[found[1]] = found[0]
+        parts: list[bytes] = []
+        position = fallback.children[0].start
+        for child in fallback.children:
+            tag = _TAG_RE.match(self._data, child.start)
+            assert tag is not None
+            own = {found[1] for found in _ATTRIBUTE_RE.finditer(tag[0])}
+            added = (text for name, text in declared.items() if name not in own)
+            parts += (self._data[position : tag.end(1)], *added)
+            position = tag.end(1)
+        parts.append(self._data[position : fallback.children[-1].end])
+        return b"".join(parts)
+
     def _picture(self, item: _Object) -> tuple[str | None, str | None]:
         """The file name of the drawn chart, if it is drawn, and its title."""
         reference = item.graphic.child("chart")
@@ -334,7 +364,7 @@ class _Editor:
         width, height = (round(side / _EMU_PER_PX) for side in item.extent)
         key = (part, width, height)
         if key not in self._drawn:
-            chart = read_chart(self._archive, part, width, height)
+            chart = read_chart(self._archive, part, width, height, document=self._part)
             svg = draw(chart.option, width, height) if chart.option else None
             name = None
             if svg is not None:
@@ -402,7 +432,8 @@ class _Editor:
         ):
             tag = _TAG_RE.match(self._data, run.start)
             assert tag is not None
-            opening, closing = b"<" + tag[1] + b">", b"</" + tag[1] + b">"
+            # The whole tag, with the namespaces that the run may declare.
+            opening, closing = tag[0], b"</" + tag[1] + b">"
             style = run.child("rPr")
             kept = self._data[style.start : style.end] if style else b""
             text = closing + opening + text + closing + opening + kept

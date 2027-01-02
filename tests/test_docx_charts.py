@@ -592,6 +592,19 @@ def test_series_colors(fill: str, color: str) -> None:
     assert _bar_color(fill, **THEME) == color
 
 
+def test_theme_of_a_main_part_with_another_name() -> None:
+    parts = {
+        "word/_rels/main.xml.rels": relation("theme", "theme/theme1.xml"),
+        "word/theme/theme1.xml": theme(accent1="336699"),
+    }
+    source = archive(chart(_columns(series("N", [1]))), **parts)
+
+    option: Any = read_chart(source, PART, *SIZE, document="word/main.xml").option
+
+    assert option is not None
+    assert option["series"][0]["itemStyle"]["color"] == "#336699"
+
+
 def test_office_colors_without_a_theme() -> None:
     assert _bar_color(solid('<a:schemeClr val="accent1"/>')) == "#4472c4"
 
@@ -682,6 +695,14 @@ NO_CACHE = "<c:numRef><c:f>Sheet1!$B$2:$B$4</c:f></c:numRef>"
                 series("N", [1]).replace('ptCount val="1"', 'ptCount val="4000000000"')
             ),
             id="too many points",
+        ),
+        pytest.param(
+            _columns(
+                series("N", [1])
+                .replace('<c:ptCount val="1"/>', "")
+                .replace('idx="0"><c:v>1<', 'idx="3999999999"><c:v>1<')
+            ),
+            id="far point without a count",
         ),
         pytest.param(
             _columns(*(series("N", [1], index=index) for index in range(256))),

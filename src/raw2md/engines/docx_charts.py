@@ -1365,6 +1365,16 @@ def _add_legend(
     layout.add_legend(shown, "b" if below else _value(legend, "legendPos") or "r")
 
 
+def _stated_points(node: ET.Element) -> int:
+    """The length of the point list that this element of a cache asks for."""
+    stated = _value(node, "ptCount")
+    if stated is not None:
+        return _count(stated)
+    # Without a count, the highest `idx` sets the length.
+    indexes = (_count(point.get("idx")) for point in _all(node, "pt"))
+    return max(indexes, default=-1) + 1
+
+
 def _option(
     root: ET.Element, title: str, palette: _Palette, width: int, height: int
 ) -> Json:
@@ -1372,8 +1382,7 @@ def _option(
     area = _find(chart, "plotArea")
     if chart is None or area is None:
         raise _RefusalError("no plot area")
-    counts = [node.get("val") for node in root.iter() if _name(node) == "ptCount"]
-    if sum(map(_count, counts)) > _MAX_POINTS:
+    if sum(map(_stated_points, root.iter())) > _MAX_POINTS:
         raise _RefusalError("too many points")
     groups = _read_groups(area)
     layout = _Layout(width, height)
@@ -1393,7 +1402,14 @@ def _option(
     return {"backgroundColor": "#fff", **layout.option, **option}
 
 
-def read_chart(archive: ZipFile, part: str, width: int, height: int) -> WordChart:
+def read_chart(
+    archive: ZipFile,
+    part: str,
+    width: int,
+    height: int,
+    *,
+    document: str = _DOCUMENT,
+) -> WordChart:
     """Read a chart part of a Word file for a picture of this size, in pixels.
 
     The option is None when the part is unreadable, holds no cached values, or
@@ -1406,7 +1422,7 @@ def read_chart(archive: ZipFile, part: str, width: int, height: int) -> WordChar
         return WordChart(None, None)
     title = _chart_title(chart)
     palette = _Palette(
-        _related(archive, _DOCUMENT, "theme"),
+        _related(archive, document, "theme"),
         _related(archive, part, "themeOverride"),
         _find(root, "clrMapOvr"),
     )

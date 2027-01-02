@@ -290,6 +290,19 @@ def test_a_chart_shares_its_run_with_text_and_another_chart(tmp_path: Path) -> N
     ]
 
 
+def test_a_split_run_keeps_the_namespaces_that_it_declares(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    after = '<w:t q:id="1">After.</w:t>'
+    run = _run(_chart(), after).replace("<w:r>", '<w:r xmlns:q="urn:q">')
+    source = _docx(tmp_path, _paragraph(run))
+
+    result = _convert(tmp_path, source)
+
+    assert result.media == ("media/chart1.svg",)
+    assert _warnings(caplog) == []
+
+
 def test_the_description_of_a_chart_stays_with_the_picture(tmp_path: Path) -> None:
     source = _docx(tmp_path, _paragraph(_run(_chart(alt='Flow "A" < B & C'))))
 
@@ -310,6 +323,26 @@ def test_a_taken_picture_name_is_not_reused(tmp_path: Path) -> None:
     assert parts["word/media/Chart1.SVG"] == b"<svg/>"
     assert parts["media/chart2.svg"] == b"<svg/>"
     assert b"Pump flow" in parts["word/media/chart3.svg"]
+
+
+def test_a_picture_name_is_not_the_id_of_a_relationship(tmp_path: Path) -> None:
+    source = _docx(tmp_path, _paragraph(_run(_chart())))
+    parts = _parts(source)
+    links = "word/_rels/document.xml.rels"
+    taken = (
+        f'<Relationship Id="chart1.svg" Type="{OFFICE_RELATION}/image" '
+        'Target="media/photo.png"/></Relationships>'
+    )
+    parts[links] = parts[links].replace(b"</Relationships>", taken.encode())
+    with ZipFile(source, "w", ZIP_DEFLATED) as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+    with file_for_pandoc(source, tmp_path / "temp") as path:
+        copy = _parts(path)
+
+    assert copy[links].count(b'Id="chart1.svg"') == 1
+    assert b"Pump flow" in copy["word/media/chart2.svg"]
 
 
 def test_a_chart_in_a_group_stands_ahead_of_its_paragraph(tmp_path: Path) -> None:
@@ -422,6 +455,23 @@ def test_the_fallback_picture_of_a_newer_chart_type_stays(
 
     assert result.media == ("media/photo.png",)
     assert _blocks(result) == ["<photo.png width:4.16667in;height:2.08333in>"]
+    assert _warnings(caplog) == []
+
+
+def test_the_fallback_picture_keeps_the_namespaces_of_its_wrappers(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    picture = _PHOTO.replace("<w:drawing>", '<w:drawing q:id="1">')
+    wrapped = _alternate(_WATERFALL, picture).replace(
+        "<mc:Fallback>", '<mc:Fallback xmlns:q="urn:q">'
+    )
+    source = _docx(
+        tmp_path, _paragraph(_run(wrapped)), _paragraph(_run(_chart("rId1")))
+    )
+
+    result = _convert(tmp_path, source)
+
+    assert sorted(result.media) == ["media/chart1.svg", "media/photo.png"]
     assert _warnings(caplog) == []
 
 
